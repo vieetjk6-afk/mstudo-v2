@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { requireStudio } from "@/lib/auth-guards";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
+import { canActOnContract } from "@/lib/studio-roles";
+import { loadContractForActor } from "@/lib/contract-scope";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -19,19 +21,22 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   const profile = await requireStudio();
   if (!profile) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Kế toán chỉ đọc hợp đồng — giao album (tạo album + nhắn khách) không phải việc của họ.
+  if (profile.actingRole === "accountant") return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   const { contractId } = (await req.json().catch(() => ({}))) as { contractId?: string };
   if (!contractId) return NextResponse.json({ error: "bad_request" }, { status: 400 });
 
   const db = createAdminClient();
-  const { data: c } = await db
-    .from("studio_contracts")
-    .select("id, owner_id, assigned_to, gallery_album_id")
-    .eq("id", contractId)
-    .maybeSingle();
+  const c = await loadContractForActor<{ id: string; owner_id: string; assigned_to: string | null; gallery_album_id: string | null }>(
+    db,
+    contractId,
+    "id, owner_id, assigned_to, gallery_album_id",
+  );
   if (!c || c.owner_id !== profile.id) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  // Nhân viên thường chỉ giao khách hợp đồng ĐƯỢC GIAO cho mình (giống contract-crew).
-  if (profile.actingRole === "staff" && c.assigned_to !== profile.actingUserId) {
+  // Nhân viên thường chỉ giao khách hợp đồng ĐƯỢC GIAO cho mình; quản lý chi
+  // nhánh chỉ hợp đồng của chi nhánh mình (mỗi lần bấm là một tin nhắn tới khách).
+  if (!canActOnContract(profile, c)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 

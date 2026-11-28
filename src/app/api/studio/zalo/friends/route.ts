@@ -9,7 +9,11 @@ export const maxDuration = 30;
 /** Danh sách bạn bè Zalo của studio (để chọn tay người nhận). Kênh cá nhân. */
 export async function GET() {
   const profile = await requireStudio("full");
-  if (!profile) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Danh bạ Zalo cá nhân của chủ studio — chỉ những vai trò được gửi tin (cùng
+  // danh sách với /api/studio/zalo/send) mới cần chọn người nhận từ đây.
+  if (!profile || !["owner", "admin", "manager", "branch_manager", "staff"].includes(profile.actingRole as string)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
 
   const row = await loadZalo(profile.id);
   if (!row || row.status !== "connected") return NextResponse.json({ error: "not_connected" }, { status: 200 });

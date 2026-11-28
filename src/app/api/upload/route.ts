@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth-guards";
 import { uploadToAdminDrive } from "@/lib/mstudo-drive";
-import { sniffImageType } from "@/lib/upload-guard";
+import { sniffImageType, UPLOADS_PER_DAY } from "@/lib/upload-guard";
+import { durableAllowed } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,6 +20,14 @@ export async function POST(req: Request) {
   const supabase = await createClient();
   const user = await requireUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  // Trần mỗi tài khoản / ngày — mọi tài khoản đã đăng nhập (kể cả đăng ký miễn
+  // phí bằng Google) đều gọi được route này, và file nằm trong Drive CHUNG của
+  // admin, nơi cũng giữ bản sao lưu hằng đêm. Không trần thì một tài khoản rác
+  // lấp đầy Drive là hỏng cả upload của mọi studio lẫn sao lưu. Đếm bền trong
+  // Postgres (failClosed) để không lách được bằng cách rải request.
+  if (!(await durableAllowed(`upload:${user.id}`, UPLOADS_PER_DAY, 24 * 3600_000, true))) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");

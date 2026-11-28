@@ -4,6 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { autoNotify } from "@/lib/zalo/notify";
 import { showLabel, crewPortalUrl } from "@/lib/crew-show";
 import { fmtDate } from "@/lib/date";
+import { canActOnContract } from "@/lib/studio-roles";
+import { loadContractForActor } from "@/lib/contract-scope";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -36,24 +38,35 @@ type CrewInput = {
   eventId?: string;
 };
 
-/** Hợp đồng này có thuộc studio đang đăng nhập không. */
+/** Hợp đồng này có thuộc studio đang đăng nhập không — và người này có được sửa đội ngũ của nó không. */
 async function loadContract(contractId: string) {
   const profile = await requireStudio();
   if (!profile) return { error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
+  // Kế toán chỉ ĐỌC hợp đồng và đánh dấu đã trả công (README "Phân quyền").
+  // Route này ghi bằng service role nên KHÔNG qua trigger
+  // guard_contract_crew_accountant dưới DB (trigger chỉ chạy khi có auth.uid()):
+  // trước đây kế toán gọi thẳng route là sửa được LƯƠNG hoặc thêm thợ "ma" rồi
+  // tự đánh dấu đã trả ở màn Đối soát tiền công.
+  if (profile.actingRole === "accountant") {
+    return { error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
+  }
   const db = createAdminClient();
-  const { data: contract } = await db
-    .from("studio_contracts")
-    .select("id, owner_id, assigned_to, title, event_date, event_time, location")
-    .eq("id", contractId)
-    .maybeSingle();
+  const contract = await loadContractForActor<{
+    id: string;
+    owner_id: string;
+    assigned_to: string | null;
+    title: string;
+    event_date: string | null;
+    event_time: string | null;
+    location: string | null;
+  }>(db, contractId, "id, owner_id, assigned_to, title, event_date, event_time, location");
   if (!contract || contract.owner_id !== profile.id) {
     return { error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
   }
-  // Nhân viên thường CHỈ sửa nhân sự/lương của hợp đồng ĐƯỢC GIAO cho mình —
-  // giống cách contracts-list lọc theo assigned_to. Trước đây route chỉ kiểm
-  // "thuộc studio", nên một nhân viên gọi thẳng API có thể sửa đội ngũ và LƯƠNG
-  // của bất kỳ hợp đồng nào trong studio. Quản lý/kế toán/chủ không bị giới hạn.
-  if (profile.actingRole === "staff" && contract.assigned_to !== profile.actingUserId) {
+  // Nhân viên thường CHỈ sửa nhân sự/lương của hợp đồng ĐƯỢC GIAO cho mình,
+  // quản lý chi nhánh chỉ hợp đồng của chi nhánh mình — cùng hàng rào với trang
+  // hợp đồng (canActOnContract).
+  if (!canActOnContract(profile, contract)) {
     return { error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
   }
   return { db, contract, ownerId: profile.id };
@@ -115,7 +128,9 @@ export async function GET(req: Request) {
     if (!a.contract || a.contract.status === "cancelled" || a.event_id) continue;
     if (exclude && a.contract.id === exclude) continue; // hợp đồng đang mở thì không tự báo trùng chính nó
     const p = digits(a.phone);
-    if (p) (busy[p] ||= []).push(`Hợp đồng “${a.contract.title}”`);
+    // Nhân viên thường chỉ thấy hợp đồng được giao: tên hợp đồng khác (thường
+    // chứa tên khách) không lộ qua đường cảnh báo trùng lịch — chỉ báo "bận".
+    if (p) (busy[p] ||= []).push(profile.actingRole === "staff" ? "Bận hợp đồng khác" : `Hợp đồng “${a.contract.title}”`);
   }
 
   return NextResponse.json({ busy });
@@ -202,8 +217,22 @@ export async function POST(req: Request) {
     let assignId = c.id ?? null;
     const isNew = !assignId;
     if (assignId) {
-      const { error } = await db.from("contract_crew").update(row).eq("id", assignId).eq("contract_id", contract.id);
+      const { data: hit, error } = await db
+        .from("contract_crew")
+        .update(row)
+        .eq("id", assignId)
+        .eq("contract_id", contract.id)
+        .select("id");
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      // id không thuộc hợp đồng này: UPDATE khớp 0 dòng mà KHÔNG báo lỗi. Trước
+      // đây code chạy tiếp với id lạ đó — đọc dòng của hợp đồng khác và ghi đè mốc
+      // crew_unavailable của studio khác (tìm theo contract_crew_id). Dừng ở đây.
+      if (!hit?.length) {
+        return NextResponse.json(
+          { error: "Danh sách nhân sự đã thay đổi ở nơi khác — tải lại trang rồi lưu lại." },
+          { status: 409 },
+        );
+      }
     } else {
       const { data, error } = await db
         .from("contract_crew")

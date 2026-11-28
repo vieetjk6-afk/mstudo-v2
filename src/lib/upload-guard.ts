@@ -44,3 +44,10 @@ export function sniffImageType(buf: Buffer): string | null {
 
   return null;
 }
+
+/**
+ * Trần số lượt upload mỗi tài khoản / 24 giờ cho /api/upload và /api/upload/large
+ * (chung một bộ đếm). Dư cho studio dựng website / thiệp cưới cả ngày; chặn một
+ * tài khoản rác lấp đầy Drive chung của admin (nơi giữ cả bản sao lưu hằng đêm).
+ */
+export const UPLOADS_PER_DAY = 300;

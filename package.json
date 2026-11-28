@@ -86,6 +86,7 @@
     "test:client-boundary": "node --experimental-strip-types desktop/test/client-boundary.mjs",
     "test:album-order": "node --experimental-strip-types desktop/test/album-order.mjs",
     "test:gcal-sync": "node --experimental-strip-types desktop/test/gcal-sync.mjs",
+    "test:phan-quyen-route": "node desktop/test/phan-quyen-route.mjs",
     "test:studio-nav": "node --experimental-strip-types desktop/test/studio-nav.mjs",
     "test:contract-cancel": "node --experimental-strip-types desktop/test/contract-cancel.mjs",
     "test:bank-reconcile": "node --experimental-strip-types desktop/test/bank-reconcile.mjs",

@@ -162,6 +162,8 @@ export async function POST(req: Request) {
     const contract = typeof b.contractId === "string" ? await loadContract(db, b.contractId, profile) : null;
     if (!contract) return NextResponse.json({ error: "contract_not_found" }, { status: 404 });
     if (b.action === "contract_loyalty") {
+      // Kế toán chỉ đọc hợp đồng: % ưu đãi riêng của một hợp đồng là sửa hợp đồng.
+      if (profile.actingRole === "accountant") return NextResponse.json({ error: "forbidden" }, { status: 403 });
       // null = theo chương trình · 0 = tắt riêng hợp đồng này · n = n% riêng
       const p = b.percent == null || b.percent === "" ? null : Math.max(0, Math.min(100, Math.round(Number(b.percent) || 0)));
       const { error } = await db.from("studio_contracts").update({ loyalty_percent: p }).eq("id", contract.id);

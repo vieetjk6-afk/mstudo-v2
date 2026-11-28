@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireStudio } from "@/lib/auth-guards";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { canActOnContract } from "@/lib/studio-roles";
+import { loadContractForActor } from "@/lib/contract-scope";
 import { ensureContractDriveTree } from "@/lib/studio-drive";
 
 export const dynamic = "force-dynamic";
@@ -31,22 +33,25 @@ const folderUrl = (id: string) => `https://drive.google.com/drive/folders/${id}`
 export async function POST(req: Request) {
   const profile = await requireStudio();
   if (!profile) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Kế toán chỉ đọc hợp đồng — không tạo thư mục Drive.
+  if (profile.actingRole === "accountant") return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   const body = (await req.json().catch(() => null)) as { contractId?: string; all?: boolean } | null;
   const db = createAdminClient();
 
   // ── Một hợp đồng ────────────────────────────────────────────────────
   if (body?.contractId) {
-    const { data: ct } = await db
-      .from("studio_contracts")
-      .select(`${COLS}, owner_id, assigned_to`)
-      .eq("id", body.contractId)
-      .maybeSingle();
-    if (!ct || (ct as { owner_id: string }).owner_id !== profile.id) {
+    const ct = await loadContractForActor<{ owner_id: string; assigned_to: string | null }>(
+      db,
+      body.contractId,
+      `${COLS}, owner_id, assigned_to`,
+    );
+    if (!ct || ct.owner_id !== profile.id) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
-    // Nhân viên thường chỉ tạo thư mục cho hợp đồng ĐƯỢC GIAO cho mình.
-    if (profile.actingRole === "staff" && (ct as { assigned_to?: string | null }).assigned_to !== profile.actingUserId) {
+    // Nhân viên thường chỉ tạo thư mục cho hợp đồng ĐƯỢC GIAO cho mình; quản lý
+    // chi nhánh chỉ hợp đồng của chi nhánh mình.
+    if (!canActOnContract(profile, ct)) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
     const res = await ensureContractDriveTree(profile.id, ct as never);
@@ -70,7 +75,10 @@ export async function POST(req: Request) {
   if (!body?.all) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   // Tạo thư mục HÀNG LOẠT cho cả studio là việc của quản lý/chủ, không phải của
   // một nhân viên — chặn vai trò staff ở đường này.
-  if (profile.actingRole === "staff") return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Quản lý chi nhánh cũng không: "hàng loạt" quét hợp đồng của MỌI chi nhánh.
+  if (profile.actingRole === "staff" || profile.actingRole === "branch_manager") {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
 
   const { data: cts } = await db
     .from("studio_contracts")

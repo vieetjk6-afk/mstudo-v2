@@ -30,6 +30,8 @@ function normTime(v: string | null | undefined): string | null {
 async function guard(phoneRaw: string | undefined) {
   const profile = await requireStudio();
   if (!profile) return { error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
+  // Kế toán không có quyền vào lịch (README "Phân quyền") — không xếp/xoá lịch bận của thợ.
+  if (profile.actingRole === "accountant") return { error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
   const phone = digits(phoneRaw);
   if (!phone) return { error: NextResponse.json({ error: "no_phone" }, { status: 400 }) };
 

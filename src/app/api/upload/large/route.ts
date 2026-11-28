@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth-guards";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { durableAllowed } from "@/lib/rate-limit";
+import { UPLOADS_PER_DAY } from "@/lib/upload-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,11 @@ const BUCKETS = ["logos"];
 export async function POST(req: Request) {
   const user = await requireUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  // Cùng một trần với /api/upload (chung bộ đếm): mỗi URL ký sẵn là một file
+  // tới 25 MB đi vào Drive chung của admin.
+  if (!(await durableAllowed(`upload:${user.id}`, UPLOADS_PER_DAY, 24 * 3600_000, true))) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   const body = (await req.json().catch(() => null)) as { ext?: string; bucket?: string } | null;
   const raw = (body?.ext || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
