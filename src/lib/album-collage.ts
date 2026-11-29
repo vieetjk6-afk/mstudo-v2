@@ -1,4 +1,5 @@
 import "server-only";
+import { albumOwnerId } from "@/lib/album-print";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -71,11 +72,14 @@ type AlbumRow = {
  * đồng cho cả cờ lẫn SĐT; chỉ album lẻ mới đọc thêm cột của album.
  */
 export async function loadCollageSetting(db: SupabaseClient, albumId: string): Promise<{ enabled: boolean; phones: string[] }> {
+  // Chỉ hợp đồng của chính chủ album (xem albumOwnerId ở @/lib/album-print).
+  const owner = await albumOwnerId(db, albumId);
   const q = (cols: string) =>
     db
       .from("studio_contracts")
       .select(cols)
       .or(`selection_album_id.eq.${albumId},gallery_album_id.eq.${albumId}`)
+      .eq("owner_id", owner ?? "00000000-0000-0000-0000-000000000000")
       .limit(5);
   let res = await q("collage_enabled, client_phone, bride_phone, groom_phone");
   // DB chưa chạy migration SĐT cô dâu / chú rể (hop-dong-co-dau-ngay-phu.sql).

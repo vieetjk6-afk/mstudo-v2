@@ -15,12 +15,26 @@ export type { PrintState };
  * Hai truy vấn riêng: DB chưa chạy migration của nơi nào thì nơi đó tính 0,
  * nơi còn lại vẫn chạy.
  */
+/**
+ * Chủ của album — mọi truy vấn "hợp đồng nào dùng album này" phải lọc theo chủ
+ * này. RLS chỉ kiểm owner_id của DÒNG hợp đồng, không kiểm album nó trỏ tới thuộc
+ * ai: tài khoản khác tự tạo được hợp đồng trỏ vào album của studio này để nâng
+ * số ảnh in tặng hay thêm SĐT của mình vào danh sách được chọn ảnh in.
+ */
+export async function albumOwnerId(db: SupabaseClient, albumId: string): Promise<string | null> {
+  const { data } = await db.from("albums").select("owner_id").eq("id", albumId).maybeSingle();
+  return ((data as { owner_id?: string | null } | null)?.owner_id as string | null) ?? null;
+}
+
 export async function loadPrintQuota(db: SupabaseClient, albumId: string): Promise<number> {
+  const owner = await albumOwnerId(db, albumId);
+  if (!owner) return 0;
   const [contracts, album] = await Promise.all([
     db
       .from("studio_contracts")
       .select("print_quota")
       .or(`selection_album_id.eq.${albumId},gallery_album_id.eq.${albumId}`)
+      .eq("owner_id", owner)
       .limit(5),
     db.from("albums").select("print_quota").eq("id", albumId).maybeSingle(),
   ]);
@@ -37,11 +51,14 @@ export async function loadPrintQuota(db: SupabaseClient, albumId: string): Promi
  * null = không đọc được hợp đồng — người gọi phải TỪ CHỐI, không coi là rỗng.
  */
 export async function loadPrintPhones(db: SupabaseClient, albumId: string): Promise<string[] | null> {
+  const owner = await albumOwnerId(db, albumId);
+  if (!owner) return null;
   const q = (cols: string) =>
     db
       .from("studio_contracts")
       .select(cols)
       .or(`selection_album_id.eq.${albumId},gallery_album_id.eq.${albumId}`)
+      .eq("owner_id", owner)
       .limit(5);
   let res = await q("client_phone, bride_phone, groom_phone");
   if (res.error) res = await q("client_phone");

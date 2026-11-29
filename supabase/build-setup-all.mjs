@@ -131,6 +131,7 @@ const ORDER = [
   // Siết RLS họ hợp đồng theo vai trò + chi nhánh + is_active. PHẢI đứng CUỐI:
   // nó thay policy mà schema.sql, rls_thanh_vien_hop_dong, contract_addenda…
   // đã tạo, và hàm is_studio_member mà nhiều file khai lại.
+  ["migrations/ra_soat_28_11_2026.sql", "Rà soát 28/11/2026: hợp đồng / thiệp / Love Story chỉ gắn album / hợp đồng của chính studio, chữ ký khách chỉ máy chủ ghi, chấm công mở theo (studio, SĐT), desktop_devices chỉ đọc, chỉ mục cột trỏ ảnh"],
   ["migrations/phan_quyen_vai_tro_hop_dong.sql", "Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)"],
 ];
 
@@ -208,6 +209,7 @@ const MOI = [
   "migrations/ma_so_khong_trung.sql",
   "migrations/hop_dong_cap_nhat_theo_con.sql",
   "migrations/bao_mat_ra_soat_11_2026.sql",
+  "migrations/ra_soat_28_11_2026.sql",
   "migrations/phan_quyen_vai_tro_hop_dong.sql",
 ];
 

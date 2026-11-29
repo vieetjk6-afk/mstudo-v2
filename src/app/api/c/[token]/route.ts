@@ -285,7 +285,11 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     // Chữ ký PHẢI là data-URL ảnh base64 hợp lệ — chặn nhồi HTML/JS (XSS vào bản
     // in hợp đồng mà chủ studio mở). Không hợp lệ → bỏ chữ ký (vẫn ký được).
     const validSig = !!signature && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/.test(signature);
-    const { error } = await db
+    // Ký là UPDATE CÓ ĐIỀU KIỆN `client_signed_at is null` (cùng khuôn với ký phụ
+    // lục): khách bấm đúp, hay hai máy cùng ký một lúc, thì chỉ MỘT lượt thắng.
+    // Trước đây kiểm tra ở trên rồi ghi vô điều kiện — lượt thứ hai ghi đè chữ ký
+    // và chạy lại tạo thư mục Drive / album, thông báo, đồng bộ lịch.
+    const { data: signedRows, error } = await db
       .from("studio_contracts")
       .update({
         client_signed_name: name,
@@ -293,8 +297,11 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
         client_signed_at: new Date().toISOString(),
         status: contract.status === "draft" || contract.status === "sent" ? "approved" : contract.status,
       })
-      .eq("id", contract.id);
+      .eq("id", contract.id)
+      .is("client_signed_at", null)
+      .select("id");
     if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
+    if (!signedRows?.length) return NextResponse.json({ error: "already_signed" }, { status: 409 });
     await notify("signed", `${name} đã ký hợp đồng “${contract.title}”`, true);
     // Tự tạo thư mục Drive + album ngay khi ký (nếu studio đã kết nối Drive).
     // Thư mục trên MÁY do app desktop tạo. Lỗi Drive không được chặn việc ký.
@@ -376,12 +383,24 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
         .order("appt_date"),
       // Album gắn kèm (album giao khách / chọn ảnh) — xem luật ở dưới.
       linkedIds.length
-        ? db.from("albums").select("id, slug, title, status, is_gallery, phase").in("id", linkedIds).then((r) => (r.data ?? []) as LinkedRow[])
+        ? db
+            .from("albums")
+            .select("id, slug, title, status, is_gallery, phase")
+            .in("id", linkedIds)
+            // Chỉ album CỦA CHÍNH studio này. RLS cho mọi tài khoản tự tạo hợp
+            // đồng của mình với gallery_album_id trỏ tới album của studio KHÁC
+            // (khoá ngoại chỉ kiểm tồn tại) — thiếu lọc này là tài khoản miễn phí
+            // lấy trọn ảnh album có mật khẩu của người khác qua cổng của chính nó.
+            .eq("owner_id", ownerId)
+            .then((r) => (r.data ?? []) as LinkedRow[])
         : Promise.resolve([] as LinkedRow[]),
       // Free wedding-invitation gift linked to this contract (if the studio made one).
-      db.from("wedding_invitations").select("slug, edit_token, published").eq("contract_id", cId).maybeSingle(),
+      // owner_id: cùng lý do với album ở trên — RLS chỉ kiểm owner_id của DÒNG,
+      // nên studio/tài khoản khác chèn được thiệp trỏ contract_id vào hợp đồng
+      // này (vd thiệp mang mã QR mừng cưới của kẻ gian hiện trong cổng khách).
+      db.from("wedding_invitations").select("slug, edit_token, published").eq("contract_id", cId).eq("owner_id", ownerId).limit(1).maybeSingle(),
       // Free Love Story page linked to this contract (if the studio made one).
-      db.from("story_pages").select("slug, edit_token, published").eq("contract_id", cId).maybeSingle(),
+      db.from("story_pages").select("slug, edit_token, published").eq("contract_id", cId).eq("owner_id", ownerId).limit(1).maybeSingle(),
       getFeatureFlags(),
       // Link album / video hoàn thiện studio dán tay trên hợp đồng — đọc gộp cả
       // cột file gốc trong MỘT câu (trước đây hai câu trên cùng một dòng). Câu gộp
@@ -511,6 +530,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       .from("albums")
       .select("id, slug, title, cover_url, download_enabled, watermark_delivery, watermark_text, status")
       .eq("id", deliveredAlbumId)
+      .eq("owner_id", contract.owner_id as string)
       .maybeSingle();
     if (!a || a.status !== "published") return null;
     const [allPhotos, { data: srcs }] = await Promise.all([

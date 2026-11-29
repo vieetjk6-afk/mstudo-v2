@@ -169,15 +169,19 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
   const [{ data: payments }, { data: payPlan }, { data: appts }, { data: inv }, { data: albums }] = await Promise.all([
     db.from("contract_payments").select("amount").eq("contract_id", cId),
     db.from("contract_payment_plan").select("due_date, paid").eq("contract_id", cId),
+    // owner_id: RLS các bảng này chỉ kiểm owner_id của DÒNG, không kiểm
+    // contract_id thuộc ai — tài khoản khác gắn được lịch hẹn / thiệp vào hợp
+    // đồng này. Chỉ hiện dòng của đúng studio (cùng hàng rào với /api/c).
     db.from("studio_appointments")
       .select("id, kind, title, appt_date, start_time, location, room, status")
       .eq("contract_id", cId)
+      .eq("owner_id", contract.owner_id as string)
       .eq("client_visible", true)
       .neq("status", "cancelled")
       .order("appt_date"),
-    db.from("wedding_invitations").select(INV_COLS).eq("contract_id", cId).maybeSingle(),
+    db.from("wedding_invitations").select(INV_COLS).eq("contract_id", cId).eq("owner_id", contract.owner_id as string).limit(1).maybeSingle(),
     linkedIds.length
-      ? db.from("albums").select("id, slug, status, phase, is_gallery").in("id", linkedIds)
+      ? db.from("albums").select("id, slug, status, phase, is_gallery").in("id", linkedIds).eq("owner_id", contract.owner_id as string)
       : Promise.resolve({ data: [] }),
   ]);
 

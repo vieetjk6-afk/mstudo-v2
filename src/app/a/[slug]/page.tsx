@@ -83,6 +83,10 @@ export default async function PublicAlbumPage(
       .from("studio_contracts")
       .select("gallery_album_id")
       .eq("selection_album_id", album.id)
+      // Chỉ hợp đồng của CHÍNH chủ album: tài khoản khác tự tạo được hợp đồng
+      // trỏ selection_album_id vào album này (RLS chỉ kiểm owner_id của dòng) —
+      // thiếu lọc này là cướp được link khách sang album của kẻ gian.
+      .eq("owner_id", album.owner_id)
       .order("created_at", { ascending: false })
       .limit(1);
     const galleryId = (contracts?.[0] as { gallery_album_id?: string | null } | undefined)?.gallery_album_id;
@@ -91,6 +95,7 @@ export default async function PublicAlbumPage(
         .from("albums")
         .select("id, slug, status, is_gallery, phase")
         .eq("id", galleryId)
+        .eq("owner_id", album.owner_id)
         .maybeSingle();
       // Luật chung ở @/lib/contract-album: album giao riêng đang giao khách +
       // đã xuất bản thì thắng album này (album này chưa ở giai đoạn giao khách).

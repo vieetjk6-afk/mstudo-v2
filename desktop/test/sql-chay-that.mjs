@@ -841,5 +841,79 @@ console.log("\n— Mã hợp đồng / báo giá không trùng —");
   vaiTro("anon");
 }
 
+// ── Rà soát 28/11/2026: ràng buộc chéo studio + khoá chữ ký khách ─────────────
+// (migrations/ra_soat_28_11_2026.sql). Chạy dưới superuser: RLS không chặn ở
+// đây, nên mọi ca dưới đây đo đúng phần TRIGGER — hàng rào còn lại khi một tài
+// khoản ghi thẳng qua PostgREST.
+{
+  console.log("\n— Rà soát 28/11/2026: chéo studio + chữ ký khách —");
+  const B = "00000000-0000-0000-0000-00000000bb01";
+  const ALB_A = "00000000-0000-0000-0000-00000000ab0a";
+  const ALB_B = "00000000-0000-0000-0000-00000000ab0b";
+  const CT_B = "00000000-0000-0000-0000-00000000cb01";
+  // Hợp đồng đã ký RIÊNG của khối này — SIGNED ở trên đã bị một ca trước xoá.
+  const CT_KY = "00000000-0000-0000-0000-00000000ca01";
+  q(
+    "moi",
+    "set session_replication_role = replica; " +
+      `insert into public.profiles (id, email) values ('${B}', 'studio-b@test') on conflict do nothing; ` +
+      `insert into public.albums (id, owner_id, slug, title) values ('${ALB_A}', '${P}', 'rs-alb-a', 'A'), ('${ALB_B}', '${B}', 'rs-alb-b', 'B') on conflict do nothing; ` +
+      `insert into public.studio_contracts (id, owner_id, title, client_token) values ('${CT_B}', '${B}', 'HĐ studio B', 'tok-rs-b') on conflict do nothing; ` +
+      `insert into public.studio_contracts (id, owner_id, title, client_token, client_signed_at, client_signed_name) values ('${CT_KY}', '${P}', 'HĐ đã ký (rà soát)', 'tok-rs-ky', now(), 'Lan') on conflict do nothing`
+  );
+  const asP = `set test.uid = '${P}'; `;
+  const asServer = "set test.uid = ''; ";
+  ok(
+    "Tài khoản khác KHÔNG gắn được album của studio B vào hợp đồng của mình",
+    threw(asP + `insert into public.studio_contracts (owner_id, title, client_token, gallery_album_id) values ('${P}', 'lấy ảnh', 'tok-rs-x', '${ALB_B}')`).includes("album_not_in_studio")
+  );
+  ok(
+    "…kể cả bằng cách sửa hợp đồng sẵn có (selection_album_id)",
+    threw(asP + `update public.studio_contracts set selection_album_id = '${ALB_B}' where id = '${OPEN}'`).includes("album_not_in_studio")
+  );
+  ok(
+    "Gắn album CỦA CHÍNH studio vẫn được",
+    threw(asP + `update public.studio_contracts set gallery_album_id = '${ALB_A}' where id = '${OPEN}'`) === ""
+  );
+  ok(
+    "Thiệp cưới không gắn được hợp đồng của studio khác",
+    threw(asP + `insert into public.wedding_invitations (owner_id, slug, edit_token, contract_id) values ('${P}', 'rs-thiep-x', 'rs-edit-x', '${CT_B}')`).includes("contract_not_in_studio")
+  );
+  ok(
+    "…còn thiệp gắn hợp đồng của chính studio thì được",
+    threw(asP + `insert into public.wedding_invitations (owner_id, slug, edit_token, contract_id) values ('${P}', 'rs-thiep-a', 'rs-edit-a', '${OPEN}')`) === ""
+  );
+  ok(
+    "Người dùng KHÔNG tự đóng dấu 'khách đã ký'",
+    threw(asP + `update public.studio_contracts set client_signed_at = now(), client_signed_name = 'Giả' where id = '${OPEN}'`).includes("client_signature_server_only")
+  );
+  ok(
+    "…và KHÔNG gỡ được chữ ký của hợp đồng đã ký (lách khoá giá)",
+    threw(asP + `update public.studio_contracts set client_signed_at = null where id = '${CT_KY}'`).includes("client_signature_server_only")
+  );
+  ok(
+    "Sửa cột khác của hợp đồng đã ký vẫn được (chữ ký giữ nguyên)",
+    threw(asP + `update public.studio_contracts set title = 'Đổi tên' where id = '${CT_KY}'`) === "" &&
+      q("moi", `select title || '/' || (client_signed_at is not null) from public.studio_contracts where id = '${CT_KY}'`) === "Đổi tên/true"
+  );
+  ok(
+    "Máy chủ (cổng khách ký) vẫn ghi được chữ ký",
+    threw(asServer + `update public.studio_contracts set client_signed_at = now(), client_signed_name = 'Lan' where id = '${OPEN}'`) === ""
+  );
+  q("moi", `insert into public.crew_timesheet (owner_id, phone) values ('${B}', '0909000111')`);
+  ok(
+    "Chấm công: dòng mở của studio khác không chặn thợ chấm công ở studio này",
+    threw(`insert into public.crew_timesheet (owner_id, phone) values ('${P}', '0909000111')`) === ""
+  );
+  ok(
+    "…nhưng một studio vẫn chỉ có MỘT dòng mở cho mỗi SĐT",
+    threw(`insert into public.crew_timesheet (owner_id, phone) values ('${P}', '0909000111')`).includes("crew_timesheet_one_open_idx")
+  );
+  ok(
+    "Có chỉ mục cho các cột trỏ tới ảnh",
+    q("moi", "select count(*) from pg_indexes where indexname in ('selections_photo_idx','dislikes_photo_idx','print_picks_photo_idx','photos_source_idx','studio_contracts_gallery_album_idx')") === "5"
+  );
+}
+
 console.log(fail === 0 ? "\nTất cả kiểm thử đạt" : `\n${fail} kiểm thử KHÔNG đạt`);
 process.exit(fail === 0 ? 0 : 1);

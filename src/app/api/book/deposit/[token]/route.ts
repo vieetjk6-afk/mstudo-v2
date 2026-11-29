@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { sniffImageType } from "@/lib/upload-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { driveImageUrlOrNull } from "@/lib/mstudo-drive";
 import { sendPushToOwner } from "@/lib/push";
@@ -47,17 +48,22 @@ export async function POST(req: NextRequest, props: { params: Promise<{ token: s
     const EXT: Record<string, string> = {
       "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic",
     };
-    const ext = EXT[file.type] ?? "jpg";
     const buf = Buffer.from(await file.arrayBuffer());
+    // Loại ảnh lấy từ "magic bytes" của chính file, không tin MIME trình duyệt
+    // khai (cùng cách với ảnh chuyển khoản ở cổng hợp đồng): khai image/png mà
+    // gửi HTML là có một trang tuỳ ý nằm trong bucket công khai.
+    const sniffed = sniffImageType(buf);
+    if (!sniffed) return NextResponse.json({ error: "not_image" }, { status: 400 });
+    const ext = EXT[sniffed] ?? "jpg";
     // Ưu tiên Drive của admin (không tốn dung lượng Supabase), hỏng thì fallback.
-    const driveUrl = await driveImageUrlOrNull(buf, `coc-${booking.id}-${Date.now()}.${ext}`, file.type, true);
+    const driveUrl = await driveImageUrlOrNull(buf, `coc-${booking.id}-${Date.now()}.${ext}`, sniffed, true);
     if (driveUrl) {
       proofUrl = driveUrl;
     } else {
       const path = `booking/${booking.id}/${Date.now()}.${ext}`;
       const { error: upErr } = await db.storage
         .from("payment-proofs")
-        .upload(path, buf, { contentType: file.type, upsert: false });
+        .upload(path, buf, { contentType: sniffed, upsert: false });
       if (upErr) return NextResponse.json({ error: "upload_failed" }, { status: 500 });
       proofUrl = db.storage.from("payment-proofs").getPublicUrl(path).data.publicUrl;
     }

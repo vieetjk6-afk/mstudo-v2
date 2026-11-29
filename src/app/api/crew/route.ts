@@ -114,10 +114,16 @@ export async function POST(req: Request) {
 
     // Dòng đang mở của thợ này (nếu có). Bảng có unique index trên (phone) khi
     // ended_at is null, nên nhiều nhất là MỘT.
+    // Dòng mở CỦA STUDIO NÀY. Trước đây tìm theo SĐT trên mọi studio, và chỉ
+    // mục duy nhất cũng chỉ theo SĐT: một tài khoản bất kỳ chèn sẵn một dòng mở
+    // cho SĐT của thợ (RLS cho phép) là thợ không chấm công được ở studio thật,
+    // còn giờ ra của thợ bị ghi vào dòng của kẻ đó. Chỉ mục nay theo
+    // (owner_id, phone) — migrations/ra_soat_28_11_2026.sql.
     const { data: openRows } = await db
       .from("crew_timesheet")
       .select("id, started_at, work_date")
       .eq("phone", phone)
+      .eq("owner_id", studioId)
       .is("ended_at", null)
       .limit(1);
     const open = (openRows ?? [])[0] as { id: string; started_at: string | null; work_date: string } | undefined;
