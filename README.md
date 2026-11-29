@@ -749,6 +749,9 @@ chỗ app còn thiếu để đủ vòng, kèm phần "ĐÃ LÀM" ghi lại **v�
 [`docs/goi-y-tinh-nang-vong-2.md`](docs/goi-y-tinh-nang-vong-2.md) là vòng tiếp theo:
 khoá giá sau ký + phụ lục, nhật ký thao tác, voucher, xác thực 2 lớp (đã làm) và
 những mục còn lại — kèm lý do dựng từng tính năng như vậy.
+[`docs/ra-soat-28-11-2026.md`](docs/ra-soat-28-11-2026.md) là lượt rà soát toàn hệ
+thống 28/11/2026: những gì đã vá (bảo mật, tiền, Google Lịch, tài nguyên), việc cần
+làm sau deploy, danh sách còn lại xếp theo ưu tiên và gợi ý tính năng mới.
 
 ## Xem & chụp giao diện mà không cần đăng nhập
 
