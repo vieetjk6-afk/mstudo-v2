@@ -1,4 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
+import { todayVN } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +46,31 @@ export async function GET(_req: Request, props: { params: Promise<{ token: strin
   const { data: owner } = await db.from("profiles").select("id, full_name").eq("calendar_token", params.token).maybeSingle();
   if (!owner) return new Response("Not found", { status: 404 });
 
-  const [{ data: contracts }, { data: events }] = await Promise.all([
-    db.from("studio_contracts").select("id, title, client_name, event_date, event_time, location, status").eq("owner_id", owner.id).not("event_date", "is", null).in("status", ["approved", "in_progress", "post_production", "completed"]),
-    db.from("studio_events").select("id, title, event_date, event_time, note, contract:studio_contracts(title, event_date)").eq("owner_id", owner.id),
+  // Cửa sổ 180 ngày trước → tương lai, lật trang, thứ tự tổng. Trước đây đọc
+  // TOÀN BỘ lịch sử không lật trang: quá 1000 dòng thì một phần ngẫu nhiên buổi
+  // chụp — kể cả buổi sắp tới — biến khỏi lịch Google/Apple đã đăng ký, và mỗi
+  // lượt ứng dụng lịch hỏi lại là một lượt đọc cả lịch sử.
+  const since = new Date(Date.parse(`${todayVN()}T00:00:00Z`) - 180 * 86_400_000).toISOString().slice(0, 10);
+  const [contracts, events] = await Promise.all([
+    fetchAllRows((a, b) =>
+      db
+        .from("studio_contracts")
+        .select("id, title, client_name, event_date, event_time, location, status")
+        .eq("owner_id", owner.id)
+        .gte("event_date", since)
+        .in("status", ["approved", "in_progress", "post_production", "completed"])
+        .order("id")
+        .range(a, b),
+    ),
+    fetchAllRows((a, b) =>
+      db
+        .from("studio_events")
+        .select("id, title, event_date, event_time, note, contract:studio_contracts(title, event_date)")
+        .eq("owner_id", owner.id)
+        .gte("event_date", since)
+        .order("id")
+        .range(a, b),
+    ),
   ]);
 
   const now = new Date();
@@ -71,7 +95,9 @@ export async function GET(_req: Request, props: { params: Promise<{ token: strin
   return new Response(body.join("\r\n"), {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Cache-Control": "public, max-age=300",
+      // s-maxage: CDN của Vercel giữ bản đã dựng (URL mang token riêng của
+      // studio) — ứng dụng lịch hỏi lại liên tục mà không chạy lại function.
+      "Cache-Control": "public, max-age=300, s-maxage=900, stale-while-revalidate=3600",
     },
   });
 }

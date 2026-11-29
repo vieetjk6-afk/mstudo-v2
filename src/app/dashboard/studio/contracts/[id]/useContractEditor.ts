@@ -1306,7 +1306,18 @@ export function useContractEditor(props: ContractEditorProps) {
    *     phiếu của ba tháng trước sẽ hiện số luỹ kế của hôm nay — sai. Giờ cộng
    *     đúng những lần thu TỚI thời điểm của phiếu đó.
    */
+  // Bấm đúp "In phiếu" trước đây xin HAI số phiếu và có thể in số khác số đã lưu.
+  const receiptBusyRef = useRef<Set<string>>(new Set());
   async function printReceipt(p: ContractPayment) {
+    if (receiptBusyRef.current.has(p.id)) return;
+    receiptBusyRef.current.add(p.id);
+    try {
+      await printReceiptInner(p);
+    } finally {
+      receiptBusyRef.current.delete(p.id);
+    }
+  }
+  async function printReceiptInner(p: ContractPayment) {
     // Đã có số thì giữ nguyên; chưa có thì xin DB cấp. Chỉ cấp KHI IN — studio
     // ghi rồi xoá một khoản là chuyện thường, mà dãy số phiếu thủng lỗ chỗ thì
     // kế toán không giải thích được.
@@ -1323,11 +1334,20 @@ export function useContractEditor(props: ContractEditorProps) {
         return;
       }
       no = receiptNo(seq, year);
-      await supabase
+      // Chỉ ghi khi khoản thu CHƯA có số (máy khác vừa in thì giữ số của họ) —
+      // rồi in đúng số đang nằm trong DB.
+      const { data: upd } = await supabase
         .from("contract_payments")
         .update({ receipt_no: no, receipt_at: new Date().toISOString() })
-        .eq("id", p.id);
-      setPayments((prev) => prev.map((x) => (x.id === p.id ? { ...x, receipt_no: no } : x)));
+        .eq("id", p.id)
+        .is("receipt_no", null)
+        .select("receipt_no");
+      if (!upd?.length) {
+        const { data: cur } = await supabase.from("contract_payments").select("receipt_no").eq("id", p.id).maybeSingle();
+        if (cur?.receipt_no) no = cur.receipt_no as string;
+      }
+      const stored = no;
+      setPayments((prev) => prev.map((x) => (x.id === p.id ? { ...x, receipt_no: stored } : x)));
     }
 
     // Đã thu TRƯỚC phiếu này: cộng những lần thu có mốc ≤ mốc của phiếu này.
@@ -1822,6 +1842,16 @@ export function useContractEditor(props: ContractEditorProps) {
   // Đợt đang ghi dở — chặn bấm "Ghi thu" lần hai trước khi lần đầu xong (mỗi
   // lần là một dòng contract_payments: doanh thu bị đếm đôi).
   const planBusyRef = useRef<Set<string>>(new Set());
+  /** Đọc lại kế hoạch thu + các lần thu từ DB (cùng thứ tự với trang server). */
+  async function reloadMoney() {
+    const [{ data: pl }, { data: ps }] = await Promise.all([
+      supabase.from("contract_payment_plan").select("*").eq("contract_id", contract.id).order("due_date", { nullsFirst: false }),
+      supabase.from("contract_payments").select("*").eq("contract_id", contract.id).order("paid_at", { ascending: false }),
+    ]);
+    if (pl) setPlan(pl as ContractPaymentPlan[]);
+    if (ps) setPayments(ps as ContractPayment[]);
+  }
+
   // Mark an instalment collected → records a real payment; un-marking removes it.
   async function markPlanPaid(it: ContractPaymentPlan, method: PaymentMethod | null = null) {
     if (planBusyRef.current.has(it.id)) return;
@@ -1852,18 +1882,42 @@ export function useContractEditor(props: ContractEditorProps) {
     } else {
       const amount = Math.max(0, Math.round(Number(it.amount) || 0));
       const nowIso = new Date().toISOString();
+      // GIỮ ĐỢT TRƯỚC rồi mới ghi khoản thu (cùng khuôn với nút "Đã thu" ở Tổng
+      // quan và SePay tự ghi): cập nhật có điều kiện `paid = false`. Màn hợp đồng
+      // không tự tải lại kế hoạch thu — khách chuyển khoản, SePay đã ghi thu đợt
+      // này, studio bấm "Đã thu" trên trang mở từ trước (hay trên máy khác) thì
+      // trước đây sinh khoản thu THỨ HAI: doanh thu đếm đôi, khách có thể nhận tin
+      // "đã thanh toán đủ" sai.
+      const { data: claimed, error: claimErr } = await supabase
+        .from("contract_payment_plan")
+        .update({ paid: true, paid_at: nowIso })
+        .eq("id", it.id)
+        .eq("paid", false)
+        .select("id");
+      if (claimErr) {
+        toast(claimErr.message);
+        return;
+      }
+      if (!claimed?.length) {
+        toast("Đợt này đã được ghi thu ở nơi khác (chuyển khoản tự động hoặc máy khác) — đã tải lại.");
+        await reloadMoney();
+        return;
+      }
       const { data: payment, error } = await supabase
         .from("contract_payments")
         .insert({ contract_id: contract.id, amount, kind: "installment", method, paid_at: today(), note: it.label })
         .select("*")
         .single();
       if (error || !payment) {
+        // Ghi khoản thu hỏng → trả đợt về "chưa thu", đừng để đợt đã đánh dấu mà
+        // không có tiền nào trong sổ.
+        await supabase.from("contract_payment_plan").update({ paid: false, paid_at: null }).eq("id", it.id).is("payment_id", null);
         toast(error?.message || "Không ghi được lần thu.");
         return;
       }
       const pid = (payment as ContractPayment).id;
       setPayments((p) => [payment as ContractPayment, ...p]);
-      await supabase.from("contract_payment_plan").update({ paid: true, paid_at: nowIso, payment_id: pid }).eq("id", it.id);
+      await supabase.from("contract_payment_plan").update({ payment_id: pid }).eq("id", it.id);
       setPlan((p) => p.map((x) => (x.id === it.id ? { ...x, paid: true, paid_at: nowIso, payment_id: pid } : x)));
       approveIfDeposited();
       paymentZalo(amount, it.label);

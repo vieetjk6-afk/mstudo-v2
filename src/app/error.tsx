@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { reportClientError } from "@/lib/report-client-error";
 
 // Runtime errors: show a readable message, then (after a short grace period so
@@ -24,6 +23,10 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
     (async () => {
       let signedIn = false;
       try {
+        // Nạp thư viện Supabase KHI CẦN: error.tsx là ranh giới lỗi của MỌI route,
+        // import tĩnh ở đầu file kéo ~220 KB (≈60 KB nén) supabase-js vào gói JS
+        // của mọi trang công khai, dù chỉ dùng khi đã có lỗi.
+        const { createClient } = await import("@/lib/supabase/client");
         const { data: { user } } = await createClient().auth.getUser();
         signedIn = !!user;
       } catch {

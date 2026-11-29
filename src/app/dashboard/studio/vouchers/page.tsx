@@ -1,5 +1,6 @@
 import { requireStudio } from "@/lib/auth-guards";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { brandFrom } from "@/lib/studio-brand";
 import { getStudioHost } from "@/lib/studio-site";
 import { PRICE_LISTS } from "@/lib/pricelist-seeds";
@@ -24,8 +25,23 @@ export default async function VouchersPage() {
   if (!ROLES.includes(profile.actingRole as string)) return <StudioDenied />;
 
   const supabase = await createClient();
-  const q = (cols: string) =>
-    supabase.from("studio_vouchers").select(cols).eq("owner_id", profile.id).order("created_at", { ascending: false }).limit(1000);
+  // Lật trang qua trần 1000 hàng: voucher ưu đãi tặng MỖI hợp đồng một thẻ, nên
+  // studio lâu năm vượt 1000 thẻ là chuyện bình thường — trước đây số "còn nợ
+  // khách" ở đầu màn thiếu các thẻ cũ nhất.
+  const q = async (cols: string) => {
+    const probe = await supabase.from("studio_vouchers").select(cols).eq("owner_id", profile.id).limit(1);
+    if (probe.error) return { data: null, error: probe.error };
+    const rows = await fetchAllRows((a, b) =>
+      supabase
+        .from("studio_vouchers")
+        .select(cols)
+        .eq("owner_id", profile.id)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(a, b),
+    );
+    return { data: rows, error: null };
+  };
   // Chưa chạy studio_vouchers_loyalty.sql thì đọc bộ cột cũ — thẻ quà vẫn hiện.
   let { data, error } = await q(VOUCHER_COLS);
   if (error) ({ data, error } = await q(VOUCHER_COLS_BASE));

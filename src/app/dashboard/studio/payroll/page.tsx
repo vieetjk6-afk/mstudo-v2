@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { requireStudio } from "@/lib/auth-guards";
 import { brandFrom } from "@/lib/studio-brand";
 import PayrollView, { type PayrollRow } from "./PayrollView";
@@ -34,16 +35,24 @@ export default async function PayrollPage() {
   const supabase = await createClient();
   // Tiền công là dữ liệu nhạy cảm nhất của màn này — phải theo phạm vi chi nhánh.
   const scope = await getBranchScope(profile.id, profile.actingBranchId as string | null, profile.actingRole as string);
-  const { data } = await applyBranch(
-    supabase
-      .from("contract_crew")
-      .select(
-        "id, name, phone, role, salary, status, paid, contract:studio_contracts!inner(id, owner_id, title, code, event_date, branch_id)"
-      )
-      .eq("contract.owner_id", profile.id),
-    scope.selected,
-    "contract.branch_id"
-  ).order("created_at", { ascending: false });
+  // Lật trang qua trần 1000 hàng: mặc định màn này xem "Tất cả thời gian", và
+  // trước đây studio có hơn 1000 dòng phân công thì tổng tiền công / "còn phải
+  // trả" lặng lẽ thiếu các dòng cũ nhất.
+  const data = await fetchAllRows((a, b) =>
+    applyBranch(
+      supabase
+        .from("contract_crew")
+        .select(
+          "id, name, phone, role, salary, status, paid, contract:studio_contracts!inner(id, owner_id, title, code, event_date, branch_id)"
+        )
+        .eq("contract.owner_id", profile.id),
+      scope.selected,
+      "contract.branch_id"
+    )
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(a, b),
+  );
 
   // Giờ làm THỰC TẾ + đơn giá giờ. Query RIÊNG và bọc try/catch: project chưa
   // chạy supabase/migrations/crew_timesheet.sql thì hai thứ này chưa tồn tại, và
@@ -52,12 +61,18 @@ export default async function PayrollPage() {
   const rates: Record<string, number> = {};
   try {
     const [{ data: ts }, { data: crew }] = await Promise.all([
-      supabase
-        .from("crew_timesheet")
-        .select("id, phone, name, contract_id, work_date, started_at, ended_at, note")
-        .eq("owner_id", profile.id)
-        .order("work_date", { ascending: false })
-        .limit(2000),
+      // 2000 dòng mới nhất — `.limit(2000)` một mình vẫn bị cắt ở 1000 hàng.
+      fetchAllRows((a, b) =>
+        a >= 2000
+          ? Promise.resolve({ data: [], error: null })
+          : supabase
+              .from("crew_timesheet")
+              .select("id, phone, name, contract_id, work_date, started_at, ended_at, note")
+              .eq("owner_id", profile.id)
+              .order("work_date", { ascending: false })
+              .order("id")
+              .range(a, b),
+      ).then((rows) => ({ data: rows })),
       supabase.from("studio_crew").select("phone, hourly_rate").eq("owner_id", profile.id),
     ]);
     sheet = ((ts ?? []) as {

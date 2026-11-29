@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { createClient } from "@/lib/supabase/client";
 import type { XlsxSheet } from "@/lib/xlsx";
 import { vnd, paymentMethodLabel } from "@/lib/types";
@@ -33,24 +34,39 @@ export function useAccountingExport(ownerId: string, initialClosedUntil: string 
 
   /** Nạp đúng ba khối số liệu của kỳ. */
   async function loadPeriod() {
-    const [{ data: pay }, { data: exp }, { data: con }] = await Promise.all([
-      supabase
-        .from("contract_payments")
-        .select("amount, kind, method, paid_at, note, contract:studio_contracts!inner(owner_id, code, title, client_name)")
-        .eq("contract.owner_id", ownerId)
-        .gte("paid_at", from)
-        .lte("paid_at", to),
-      supabase
-        .from("studio_expenses")
-        .select("title, amount, category, spent_at")
-        .eq("owner_id", ownerId)
-        .gte("spent_at", from)
-        .lte("spent_at", to),
-      supabase
-        .from("studio_contracts")
-        .select("id, code, title, client_name, event_date, status, contract_items(qty, unit_price), contract_payments(amount)")
-        .eq("owner_id", ownerId)
-        .limit(1000),
+    // Lật trang qua trần 1000 hàng của Supabase (fetchAllRows + thứ tự tổng theo
+    // id): trước đây xuất quý / năm của studio đông khách ra sheet "Thu" thiếu
+    // dòng và TỔNG THU sai, còn sheet "Công nợ" bỏ sót ngẫu nhiên hợp đồng khi
+    // studio có hơn 1000 hợp đồng.
+    const [pay, exp, con] = await Promise.all([
+      fetchAllRows((a, b) =>
+        supabase
+          .from("contract_payments")
+          .select("amount, kind, method, paid_at, note, contract:studio_contracts!inner(owner_id, code, title, client_name)")
+          .eq("contract.owner_id", ownerId)
+          .gte("paid_at", from)
+          .lte("paid_at", to)
+          .order("id")
+          .range(a, b),
+      ),
+      fetchAllRows((a, b) =>
+        supabase
+          .from("studio_expenses")
+          .select("title, amount, category, spent_at")
+          .eq("owner_id", ownerId)
+          .gte("spent_at", from)
+          .lte("spent_at", to)
+          .order("id")
+          .range(a, b),
+      ),
+      fetchAllRows((a, b) =>
+        supabase
+          .from("studio_contracts")
+          .select("id, code, title, client_name, event_date, status, contract_items(qty, unit_price), contract_payments(amount)")
+          .eq("owner_id", ownerId)
+          .order("id")
+          .range(a, b),
+      ),
     ]);
 
     type PayRow = {

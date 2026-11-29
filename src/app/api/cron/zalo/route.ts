@@ -1,4 +1,5 @@
 import { fetchAllRows } from "@/lib/fetch-all-rows";
+import { chunk } from "@/lib/photos";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { autoNotify } from "@/lib/zalo/notify";
@@ -214,10 +215,40 @@ async function run(req: NextRequest) {
     .not("contract.status", "in", "(draft,cancelled)")
     .order("id").range(from, to));
 
+  // SỐ DƯ THẬT của từng hợp đồng có đợt tới hạn (tổng hạng mục − mọi lần thu).
+  // Số tiền của đợt chưa thu KHÔNG tự giảm khi khách trả ngoài kế hoạch (chuyển
+  // dư qua QR cọc, dùng thẻ quà, "Thêm & đã thu"), nên trước đây khách đã trả đủ
+  // vẫn nhận "nhắc thanh toán 15.000.000đ" mỗi 3 ngày. Số dư ≤ 0 → không nhắc;
+  // còn thiếu → nhắc tối đa bằng số dư. Đọc hỏng thì giữ cách cũ (nhắc theo đợt).
+  const balance = new Map<string, number>();
+  const dueIds = [...new Set(((dues ?? []) as any[]).map((d) => d.contract?.id as string | undefined).filter(Boolean))] as string[];
+  for (const ids of chunk(dueIds, 150)) {
+    try {
+      const [items, pays] = await Promise.all([
+        fetchAllRows((from, to) => db.from("contract_items").select("contract_id, qty, unit_price").in("contract_id", ids).order("id").range(from, to)),
+        fetchAllRows((from, to) => db.from("contract_payments").select("contract_id, amount").in("contract_id", ids).order("id").range(from, to)),
+      ]);
+      const sum = new Map<string, number>(ids.map((id) => [id, 0]));
+      for (const it of (items ?? []) as { contract_id: string; qty: number; unit_price: number }[]) {
+        sum.set(it.contract_id, (sum.get(it.contract_id) ?? 0) + (Number(it.qty) || 0) * (Number(it.unit_price) || 0));
+      }
+      for (const p of (pays ?? []) as { contract_id: string; amount: number }[]) {
+        sum.set(p.contract_id, (sum.get(p.contract_id) ?? 0) - (Number(p.amount) || 0));
+      }
+      for (const [id, v] of sum) balance.set(id, v);
+    } catch {
+      /* đọc số dư hỏng → các hợp đồng này nhắc theo số của đợt như trước */
+    }
+  }
+
   for (const d of (dues ?? []) as any[]) {
     const c = d.contract;
     if (!c || !(c.client_phone || c.client_email)) continue;
     if (c.status === "draft" || c.status === "cancelled") continue;
+    const bal = balance.get(c.id);
+    if (bal !== undefined && bal <= 0) continue;
+    const dueAmount = Math.min(Number(d.amount) || 0, bal ?? Number.POSITIVE_INFINITY);
+    if (dueAmount <= 0) continue;
     if (await alreadySent(c.owner_id, c.id, "payment_due", 3)) continue;
     const studio = await studioName(c.owner_id);
     const r = await autoNotify({
@@ -229,7 +260,7 @@ async function run(req: NextRequest) {
       toName: c.client_name,
       body: paymentDueMessage({
         name: c.client_name,
-        amount: vnd(Number(d.amount) || 0),
+        amount: vnd(dueAmount),
         title: c.title,
         link: c.client_token ? await clientUrl(c.owner_id, `/c/${c.client_token}`) : null,
         overdue: d.due_date < today,

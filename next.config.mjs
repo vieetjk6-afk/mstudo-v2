@@ -83,6 +83,10 @@ const nextConfig = {
     // shells for 3 min, while still revalidating reasonably often.
   },
   images: {
+    // App không dùng next/image (ảnh đi qua /api/img → CDN Google). Để bộ tối ưu
+    // ảnh mở thì ai cũng gọi được /_next/image?url=… với ảnh Google — Vercel tính
+    // tiền theo từng ảnh nguồn. Tắt hẳn.
+    unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "drive.google.com" },
       { protocol: "https", hostname: "lh3.googleusercontent.com" },

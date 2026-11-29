@@ -1,4 +1,4 @@
-import { fetchInChunks } from "@/lib/fetch-all-rows";
+import { fetchAllRows, fetchInChunks } from "@/lib/fetch-all-rows";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPushToOwner } from "@/lib/push";
@@ -71,9 +71,17 @@ async function run(req: NextRequest) {
   // cấu hình vẫn được chạy các luật `onByDefault` — nhưng để làm được điều đó
   // mà không quét toàn bộ tài khoản mstudo mỗi ngày, ta chỉ xét studio có hợp
   // đồng đang chạy (truy vấn dưới đây đã lọc theo trạng thái).
-  const { data: cfgRows } = await db
-    .from("studio_automations")
-    .select("owner_id, rule, enabled, offset_days, message");
+  // Lật trang: mỗi studio lưu thẻ cấu hình là 9 dòng, nên quá ~111 studio thì
+  // trần 1000 hàng cắt mất cấu hình của một số studio — luật của họ lặng lẽ về
+  // mặc định (vd "tặng thiệp" mặc định BẬT vẫn gửi cho khách của studio đã tắt).
+  const cfgRows = await fetchAllRows((a, b) =>
+    db
+      .from("studio_automations")
+      .select("owner_id, rule, enabled, offset_days, message")
+      .order("owner_id")
+      .order("rule")
+      .range(a, b),
+  );
 
   const cfgByOwner = new Map<string, Record<string, AutomationConfig>>();
   for (const r of (cfgRows ?? []) as {

@@ -61,9 +61,16 @@ export async function activatePlan(opts: {
   saleAmount: number;
 }): Promise<void> {
   const { db, userId, userEmail, plan, cycle, saleAmount } = opts;
+  // GIA HẠN SỚM cùng gói: cộng tiếp từ ngày hết hạn hiện tại, không phải từ hôm
+  // nay. Trước đây gói hết hạn 10/12, gia hạn tháng ngày 3/12 thì hạn mới là 3/1
+  // — studio mất 7 ngày đã trả tiền (gia hạn năm sớm 2 tháng mất 2 tháng). Nâng
+  // gói (gói khác) vẫn tính từ hôm nay như cũ.
+  const { data: cur } = await db.from("profiles").select("plan, plan_expires_at").eq("id", userId).maybeSingle();
+  const curExp = cur?.plan_expires_at ? new Date(cur.plan_expires_at as string) : null;
+  const from = cur?.plan === plan && curExp && curExp.getTime() > Date.now() ? curExp : new Date();
   await db
     .from("profiles")
-    .update({ ...planProfilePatch(plan), plan_cycle: cycle, plan_expires_at: planExpiry(cycle) })
+    .update({ ...planProfilePatch(plan), plan_cycle: cycle, plan_expires_at: planExpiry(cycle, from) })
     .eq("id", userId);
   await creditAffiliateCommission(db, userId, userEmail, plan, cycle, saleAmount);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { vnDate } from "@/lib/bank-reconcile";
 import { useRouter } from "next/navigation";
 import { REDEEM_ERROR_TEXT } from "@/lib/vouchers";
 import { createClient } from "@/lib/supabase/client";
@@ -197,7 +198,9 @@ export function useBookings({ ownerId, token, initial, studioHost = null, assign
         amount: b.deposit_amount,
         kind: "deposit",
         method: "transfer",
-        paid_at: (b.deposit_paid_at || new Date().toISOString()).slice(0, 10),
+        // Ngày theo giờ VN: cắt chuỗi UTC thì cọc xác nhận lúc 00:00–07:00 rơi về
+        // HÔM TRƯỚC (ngày 1 thì sang tháng trước — trigger khoá sổ có thể từ chối).
+        paid_at: vnDate(b.deposit_paid_at),
         note: `Cọc giữ ngày khi đặt lịch${b.deposit_code ? ` · mã ${b.deposit_code}` : ""}`,
         ...(b.deposit_proof_url ? { proof_url: b.deposit_proof_url } : {}),
       }).select("id").single();

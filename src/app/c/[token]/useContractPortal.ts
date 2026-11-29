@@ -447,7 +447,10 @@ export function useContractPortal(
   // Khoản cần chuyển tiếp theo: đợt chưa thu sớm nhất, không có thì là phần
   // còn lại của hợp đồng. Phần trăm tính từ chính số tiền đó, không viết tay.
   const nextDue = plan.find((p) => !p.paid) ?? null;
-  const dueAmount = nextDue ? nextDue.amount : balance;
+  // Không quá số còn lại: số của đợt chưa thu không tự giảm khi khách trả ngoài
+  // kế hoạch (chuyển dư qua QR cọc, thẻ quà) — trước đây cổng hiện "Còn lại 0đ"
+  // cạnh mã QR đòi nguyên số của đợt.
+  const dueAmount = nextDue ? Math.min(nextDue.amount, Math.max(0, balance)) : balance;
   const duePct = total > 0 ? Math.round((dueAmount / total) * 100) : 0;
   const contractRef = (contract?.code || contract?.title || "").slice(0, 25);
   /** Nội dung chuyển khoản: số HĐ (tuỳ studio kèm ngày), thêm mã đợt khi studio bật SePay. */
