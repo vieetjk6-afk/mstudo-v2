@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, Bell, BellOff, CalendarDays, CalendarPlus, Camera, Check, Copy, FileText, Link2, MapPin, Phone,
+  AlertTriangle, Bell, BellOff, CalendarDays, ChevronRight, CalendarPlus, Camera, Check, Copy, FileText, Link2, MapPin, Phone,
   Plus, RefreshCw, Trash2, Users,
 } from "lucide-react";
 import { Avatar, Callout, Card, Empty, Field, InfoList, btn, iconBtn, inputCls } from "@/components/v2/kit";
@@ -43,6 +44,8 @@ import {
 
 type View = "month" | "week" | "list" | "people";
 
+const contractHref = (id: string) => `/dashboard/studio/contracts/${id}`;
+
 const statusTone = (s: string) => CONTRACT_STATUS_TONE[s as ContractStatus] ?? CONTRACT_STATUS_TONE.draft;
 const statusLabel = (s: string) => CONTRACT_STATUS_LABEL[s as ContractStatus] ?? s;
 
@@ -63,6 +66,7 @@ function money(c: ContractMarker) {
 
 export default function CalendarV2({ ownerId, initialEvents, contracts, loadedRange, feedUrl, gcal, crewRoles = [], tabs }: CalendarViewProps) {
   const todayStr = todayVN();
+  const router = useRouter();
   const cal = useShootCalendar({ ownerId, initialEvents, contracts, todayStr, loadedRange });
   const { events, contractList, eventsOn, contractsOn, upcoming, gcalMsg, setGcalMsg } = cal;
 
@@ -165,7 +169,8 @@ export default function CalendarV2({ ownerId, initialEvents, contracts, loadedRa
         color: "var(--bl)",
         icon: e.remind ? Bell : BellOff,
         meta: <span className="v2-badge" style={{ background: "var(--blS)", color: "var(--bl)" }}>Mốc</span>,
-        onOpen: () => openDay(d),
+        // Mốc phụ của một hợp đồng (đãi trước, thử đồ…) → bấm ra thẳng hợp đồng gốc.
+        onOpen: () => (e.contract_id ? router.push(contractHref(e.contract_id)) : openDay(d)),
       })),
     ];
   }
@@ -469,13 +474,30 @@ function DayDetail({
       {events.map((e) => (
         <div key={e.id} className="flex items-start gap-2.5 rounded-[12px] p-3" style={{ background: "var(--blS)" }}>
           {e.remind ? <Bell size={15} className="mt-0.5 flex-none" style={{ color: "var(--bl)" }} /> : <BellOff size={15} className="mt-0.5 flex-none" style={{ color: "var(--tx3)" }} />}
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-[13.5px] font-semibold">
-              {eventLabel(e)}
-              {e.event_time ? <span className="tnum font-normal" style={{ color: "var(--tx2)" }}> · {e.event_time}</span> : null}
-            </p>
-            {e.note && <p className="break-words text-[12.5px]" style={{ color: "var(--tx2)" }}>{e.note}</p>}
-          </div>
+          {(() => {
+            const body = (
+              <>
+                <p className="break-words text-[13.5px] font-semibold">
+                  {eventLabel(e)}
+                  {e.event_time ? <span className="tnum font-normal" style={{ color: "var(--tx2)" }}> · {e.event_time}</span> : null}
+                </p>
+                {e.note && <p className="break-words text-[12.5px]" style={{ color: "var(--tx2)" }}>{e.note}</p>}
+                {e.contract_id && (
+                  <span className="mt-1 inline-flex items-center gap-0.5 text-[12px] font-medium" style={{ color: "var(--bl)" }}>
+                    <FileText size={12} className="mr-0.5" /> Mở hợp đồng gốc <ChevronRight size={13} />
+                  </span>
+                )}
+              </>
+            );
+            // Mốc phụ gắn với hợp đồng → cả thẻ bấm được, ra hợp đồng gốc.
+            return e.contract_id ? (
+              <Link href={contractHref(e.contract_id)} className="block min-w-0 flex-1 rounded-[8px] hover:opacity-80">
+                {body}
+              </Link>
+            ) : (
+              <div className="min-w-0 flex-1">{body}</div>
+            );
+          })()}
           {confirm === e.id ? (
             <span className="flex flex-none items-center gap-1">
               <button type="button" className={btn("danger", "sm")} onClick={() => { setConfirm(null); onDelete(e.id); }}>Xoá</button>
@@ -586,7 +608,7 @@ function ShootDrawer({
               })}
             />
           )}
-          <Link href={`/dashboard/studio/contracts/${c.id}`} className={btn("primary")}>
+          <Link href={contractHref(c.id)} className={btn("primary")}>
             <FileText size={16} /> Mở hợp đồng
           </Link>
         </>
