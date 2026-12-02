@@ -50,7 +50,7 @@ Cột **Xử lý** đọc thế này:
 | `NEXT_PUBLIC_ADMIN_HOST` | 🟢 | `admin.mstudo.com` |
 | `NEXT_PUBLIC_APP_HOST` | ⚪ | đã ngừng dùng |
 | `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` | 🟢 | để trống → nút tải rơi về trang GitHub Releases |
-| `NEXT_PUBLIC_DESKTOP_RELEASES_REPO` | ⚪ | để trống → `vieetjk01/Studio`; **phải là repo công khai** |
+| `NEXT_PUBLIC_DESKTOP_RELEASES_REPO` | ⚪ | để trống → `vieetjk6-afk/mstudo-desktop` (kênh tự cập nhật); **phải là repo công khai** |
 | `NEXT_PUBLIC_GOOGLE_API_KEY` | 🟢 | |
 | `NEXT_PUBLIC_GOOGLE_APP_ID` | 🟢 | |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | 🟢 | |
@@ -323,7 +323,7 @@ thông báo phải đăng ký lại**. Cố lấy đúng cặp cũ; mất hẳn 
 | `NEXT_PUBLIC_IMG_DIRECT` | ảnh hiển thị trỏ **thẳng** CDN Google, 0 lượt gọi Vercel mỗi ảnh (mặc định) | **để trống** — xem ghi chú dưới |
 | `CSP_REPORT_ONLY` | header CSP-Report-Only **TẮT** (mặc định) | **để trống** — xem ghi chú dưới |
 | `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` | nút tải rơi về trang GitHub Releases | để trống được |
-| `NEXT_PUBLIC_DESKTOP_RELEASES_REPO` | dùng `vieetjk01/Studio` (repo cũ, công khai) | **để trống** cho tới khi có repo công khai mới chứa bản cài |
+| `NEXT_PUBLIC_DESKTOP_RELEASES_REPO` | dùng `vieetjk6-afk/mstudo-desktop` (kênh tự cập nhật, công khai) | **để trống**; repo cũ `vieetjk01/Studio` đã thôi nhận bản mới |
 | `VERCEL_PROJECT_ID` | tính năng "studio gắn tên miền riêng" chỉ **lưu domain + chỉ dẫn DNS thủ công**, không tự đăng ký | project MỚI → Settings → General → Project ID *(giữ project cũ thì giữ nguyên)* |
 | `VERCEL_TOKEN` 🔒 | như trên | vercel.com/account/tokens → tạo token mới (token cũ vẫn sống) |
 | `VERCEL_TEAM_ID` | như trên | **để trống** nếu là tài khoản cá nhân |
