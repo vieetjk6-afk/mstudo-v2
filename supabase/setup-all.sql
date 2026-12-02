@@ -2782,6 +2782,46 @@ alter table public.studio_code_seq enable row level security;
 
 
 -- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/yeu_cau_sua_anh.sql — Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ============================================================================
+-- YÊU CẦU SỬA ẢNH — khách KHOANH chỗ cần sửa ngay trên ảnh
+--
+-- Thay cho tin nhắn "tấm 245 làm mịn da giúp em": khách mở ảnh trong album,
+-- khoanh một hay vài vùng, ghi chú, gửi. Studio thấy đúng tấm, đúng chỗ; sửa
+-- xong dán link file đã sửa → khách xem TRƯỚC/SAU rồi bấm Duyệt hoặc Sửa tiếp.
+--
+-- Trạng thái: moi → dang_sua → da_sua → duyet
+--             (da_sua → moi khi khách bấm "Sửa tiếp")
+-- Luật chuyển trạng thái nằm ở src/lib/photo-edit.ts (có kiểm thử).
+--
+-- marks: [{x, y, rx, ry}] — tâm và bán kính hình elip, chuẩn hoá 0…1 theo
+-- khung ảnh, nên vẽ lại đúng chỗ ở mọi cỡ ảnh.
+--
+-- Chạy trong Supabase SQL Editor. An toàn khi chạy lại.
+-- ============================================================================
+create table if not exists public.photo_edit_requests (
+  id                  uuid primary key default gen_random_uuid(),
+  album_id            uuid not null references public.albums (id) on delete cascade,
+  photo_id            uuid not null references public.photos (id) on delete cascade,
+  marks               jsonb not null default '[]'::jsonb,
+  note                text not null default '',
+  status              text not null default 'moi'
+                        check (status in ('moi', 'dang_sua', 'da_sua', 'duyet')),
+  -- File đã sửa trên Google Drive (studio dán link) → khách xem trước/sau.
+  after_drive_file_id text,
+  -- Lời nhắn của studio cho khách ("đã làm sáng mặt, giữ nguyên nền").
+  studio_reply        text,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now()
+);
+
+-- RLS: chủ album (và admin) đọc/ghi; khách ghi qua service role trong API route.
+alter table public.photo_edit_requests enable row level security;
+
+
+-- ══════════════════════════════════════════════════════════════════════════
 -- PHẦN 2 — CỘT BỔ SUNG, CHỈ MỤC, HÀM, TRIGGER, DỮ LIỆU MẶC ĐỊNH
 -- ══════════════════════════════════════════════════════════════════════════
 
@@ -9056,6 +9096,53 @@ create trigger sites_guard_domain
 
 
 -- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/tim_theo_chu.sql — Tìm ảnh theo số BIB / chữ trên ảnh (album sự kiện)
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ============================================================================
+-- TÌM ẢNH THEO SỐ BIB / CHỮ TRÊN ẢNH (album sự kiện: giải chạy, hội thao…)
+--
+-- Studio bấm "Quét chữ" ở trang album → TRÌNH DUYỆT STUDIO đọc chữ trên từng
+-- ảnh (OCR, @/lib/photo-text-browser) rồi gửi lên đúng danh sách TỪ KHOÁ đã
+-- chuẩn hoá. Máy chủ không chạy OCR, không tốn CPU Vercel. Khách gõ "1234" là
+-- ra những tấm có số áo 1234.
+--
+-- Chỉ là HAI CỘT trên photos, không phải bảng mới:
+--   • text_tokens     — từ khoá đã chuẩn hoá (IN HOA, bỏ dấu). Rỗng = quét rồi
+--                       mà không thấy chữ nào.
+--   • text_scanned_at — dấu "đã quét". Phải có riêng vì ảnh không có chữ cũng
+--                       là đã quét (cùng lý do với faces_scanned_at).
+--
+-- Album không bao giờ được quét chữ thì hai cột này để trống: không tốn gì.
+-- Chạy trong Supabase SQL Editor. An toàn khi chạy lại.
+-- ============================================================================
+
+alter table public.photos
+  add column if not exists text_tokens text[] not null default '{}';
+
+alter table public.photos
+  add column if not exists text_scanned_at timestamptz;
+
+-- Khách tìm: photos.album_id = ? AND text_tokens @> '{1234}'. Chỉ mục ĐẦY ĐỦ,
+-- không phải chỉ mục một phần (where text_tokens <> '{}'): Postgres không tự
+-- suy ra "@> '{1234}'" kéo theo "mảng khác rỗng", nên chỉ mục một phần sẽ không
+-- bao giờ được dùng. Mảng rỗng gần như không chiếm chỗ trong GIN.
+create index if not exists photos_text_tokens_gin
+  on public.photos using gin (text_tokens);
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/yeu_cau_sua_anh.sql — Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau
+-- ══════════════════════════════════════════════════════════════════════════
+
+create index if not exists photo_edit_requests_album_idx
+  on public.photo_edit_requests (album_id, created_at desc);
+
+create index if not exists photo_edit_requests_open_idx
+  on public.photo_edit_requests (album_id) where status in ('moi', 'dang_sua');
+
+
+-- ══════════════════════════════════════════════════════════════════════════
 -- ▶ migrations/phan_quyen_vai_tro_hop_dong.sql — Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)
 -- ══════════════════════════════════════════════════════════════════════════
 
@@ -11136,6 +11223,23 @@ create policy crew_shift_plan_read on public.crew_shift_plan
       where sc.phone = crew_shift_plan.phone
         and public.is_studio_member(sc.owner_id)
     )
+  );
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/yeu_cau_sua_anh.sql — Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau
+-- ══════════════════════════════════════════════════════════════════════════
+
+drop policy if exists photo_edit_requests_owner_rw on public.photo_edit_requests;
+
+create policy photo_edit_requests_owner_rw on public.photo_edit_requests
+  for all using (
+    exists (select 1 from public.albums a
+            where a.id = album_id and (a.owner_id = auth.uid() or public.is_admin()))
+  )
+  with check (
+    exists (select 1 from public.albums a
+            where a.id = album_id and (a.owner_id = auth.uid() or public.is_admin()))
   );
 
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { fmtDate } from "@/lib/date";
 import { useTheme } from "@/lib/theme";
 import FaceFinder from "@/app/a/[slug]/FaceFinder";
+import TextSearchBar from "@/components/album/TextSearchBar";
 import {
   Lock, ChevronLeft, ChevronRight, X, Download, Calendar, Star, Send, Check, Play, Heart, Share2,
 } from "lucide-react";
@@ -35,6 +36,9 @@ import { CollageCardV1, CollageLayer } from "./collage/CollageCard";
 export default function GalleryView(props: GalleryViewProps) {
   const { gallery, shareIds, studioName = "Studio", logoUrl = null, studioHost = null } = props;
   const {
+    textSearch,
+    textFilter,
+    setTextFilter,
     tr,
     wm,
     unlocked,
@@ -198,6 +202,12 @@ export default function GalleryView(props: GalleryViewProps) {
             Cùng khối với album chọn ảnh: máy chủ đã gom sẵn nên bấm một mặt chỉ
             là tra bảng, khách không tải mô hình nào. */}
         <FaceFinder people={people} activeId={personId} onPick={setPersonId} driveIdOf={driveIdOf} slug={gallery.slug} password={password} scan={scan} />
+        {/* TÌM THEO SỐ BIB / CHỮ — album sự kiện studio đã quét chữ. */}
+        {textSearch && !shareMode && (
+          <div className="mt-4">
+            <TextSearchBar slug={gallery.slug} password={password} active={textFilter} shown={visible.length} onChange={setTextFilter} />
+          </div>
+        )}
 
         {tabSources.length > 1 && (
           <div className="mt-6 flex flex-wrap gap-2">

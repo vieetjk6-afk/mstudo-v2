@@ -57,6 +57,8 @@
     "migrations/ma_so_khong_trung.sql",
     "migrations/hop_dong_cap_nhat_theo_con.sql",
     "migrations/bao_mat_ra_soat_11_2026.sql",
+    "migrations/tim_theo_chu.sql",
+    "migrations/yeu_cau_sua_anh.sql",
     "migrations/phan_quyen_vai_tro_hop_dong.sql"
   ],
   "muc": [
@@ -1052,6 +1054,23 @@
       "mo_ta": "Mã hợp đồng / báo giá không trùng: bộ đếm nguyên tử theo studio + tháng (chạy SAU schema.sql)",
       "bang": [
         "studio_code_seq"
+      ],
+      "cot": []
+    },
+    {
+      "file": "migrations/tim_theo_chu.sql",
+      "mo_ta": "Tìm ảnh theo số BIB / chữ trên ảnh (album sự kiện)",
+      "bang": [],
+      "cot": [
+        "photos.text_scanned_at",
+        "photos.text_tokens"
+      ]
+    },
+    {
+      "file": "migrations/yeu_cau_sua_anh.sql",
+      "mo_ta": "Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau",
+      "bang": [
+        "photo_edit_requests"
       ],
       "cot": []
     }

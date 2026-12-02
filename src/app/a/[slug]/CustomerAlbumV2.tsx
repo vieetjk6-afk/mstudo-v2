@@ -38,6 +38,7 @@ import { useCustomerAlbum, type CustomerAlbumProps } from "./useCustomerAlbum";
 import { TOI_ID, useFaceSearch } from "./useFaceSearch";
 import { useDuplicateScan } from "./useDuplicateScan";
 import FaceFinderV2, { FaceAvatar, faceToolAvailable } from "./FaceFinderV2";
+import TextSearchBar from "@/components/album/TextSearchBar";
 import DuplicatesV2 from "./DuplicatesV2";
 import { AlbumHeroV2, ChipRow, ChipV2, LangToggleV2, LockScreenV2, SelectDot, ToastV2, ViewerV2, useAlbumImg } from "./album-v2-ui";
 
@@ -326,6 +327,13 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
         {/* Điện thoại: công cụ là hàng hai nút chia đôi ngay dưới bộ lọc. */}
         {(showFaces || showDups) && (
           <div className={`mt-1 grid gap-2 ${a.shareMode ? "mt-3 sm:flex" : "sm:hidden"} ${showFaces && showDups ? "grid-cols-2" : "grid-cols-1"}`}>{toolButtons}</div>
+        )}
+
+        {/* TÌM THEO SỐ BIB / CHỮ — chỉ khi studio đã quét chữ album này. */}
+        {a.textSearch && !a.shareMode && (
+          <div className="mt-3">
+            <TextSearchBar slug={album.slug} password={a.password} active={a.textFilter} shown={a.visiblePhotos.length} onChange={a.setTextFilter} />
+          </div>
         )}
 
         {a.tabSources.length > 1 && (

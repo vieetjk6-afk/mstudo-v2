@@ -33,6 +33,7 @@ import { CustomerHeaderV2, CustomerRootV2 } from "@/components/v2/customer";
 import { Callout, Empty, Field, GroupLabel, Progress, Section, btn, inputCls } from "@/components/v2/kit";
 import { Switch } from "@/components/v2/kit-client";
 import FaceFinderV2, { FaceAvatar, faceToolAvailable } from "@/app/a/[slug]/FaceFinderV2";
+import TextSearchBar from "@/components/album/TextSearchBar";
 import { TOI_ID, useFaceSearch } from "@/app/a/[slug]/useFaceSearch";
 import { AlbumHeroV2, ChipRow, ChipV2, LockScreenV2, SelectDot, ViewerV2, useAlbumImg } from "@/app/a/[slug]/album-v2-ui";
 import { PrintVerifyDialog, printCardText, useCardInView, type PrintPicks } from "./PrintPicker";
@@ -214,6 +215,13 @@ export default function GalleryViewV2(props: GalleryViewProps) {
                 Tìm ảnh có mặt bạn
               </button>
             )}
+          </div>
+        )}
+
+        {/* TÌM THEO SỐ BIB / CHỮ — album sự kiện studio đã quét chữ. */}
+        {g.textSearch && !g.shareMode && (
+          <div className="mt-3">
+            <TextSearchBar slug={gallery.slug} password={g.password} active={g.textFilter} shown={g.visible.length} onChange={g.setTextFilter} />
           </div>
         )}
 

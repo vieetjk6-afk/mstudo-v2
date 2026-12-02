@@ -173,6 +173,15 @@ export function planAllowsFaceSearch(plan: Plan, isAdmin = false): boolean {
 }
 
 /**
+ * TÌM ẢNH THEO SỐ BIB / CHỮ (album sự kiện) — cùng hai gói với tìm theo khuôn
+ * mặt. Không đi theo công tắc FACE_SEARCH_ENABLED: OCR chạy trên máy studio, máy
+ * chủ không tốn gì nên không cần công tắc tắt khẩn.
+ */
+export function planAllowsTextSearch(plan: Plan, isAdmin = false): boolean {
+  return isAdmin || plan === "studio" || plan === "photographer_plus";
+}
+
+/**
  * GHÉP LAYOUT ẢNH ĐĂNG MẠNG XÃ HỘI trong album giao khách — chỉ Photographer
  * Plus và Studio. Cùng gói với tìm theo khuôn mặt, và không chỉ vì giá: phần
  * gợi ý ảnh (cô dâu / chú rể / ảnh chung / decor) đọc chính dữ liệu khuôn mặt

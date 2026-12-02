@@ -133,6 +133,9 @@
     "test:rate-limit-pg": "node --experimental-strip-types desktop/test/rate-limit-pg.mjs",
     "test:public-cache": "node --experimental-strip-types desktop/test/public-cache.mjs",
     "test:drive-img": "node --experimental-strip-types desktop/test/drive-img.mjs",
+    "test:photo-text": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/photo-text.mjs",
+    "test:photo-text-browser": "node --experimental-strip-types desktop/test/photo-text-browser.mjs",
+    "test:photo-edit": "node --experimental-strip-types desktop/test/photo-edit.mjs",
     "test:thong-bao-dich-den": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/thong-bao-dich-den.mjs",
     "inbox:zalo-worker": "node scripts/zalo-inbox-worker.mjs",
     "ui:shot": "node scripts/chup-giao-dien.mjs",
@@ -163,6 +166,7 @@
     "@supabase/supabase-js": "^2.45.4",
     "@tensorflow/tfjs": "^4.22.0",
     "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "@vladmandic/face-api": "^1.7.15",
     "bcryptjs": "^2.4.3",
     "googleapis": "^173.0.0",
@@ -175,6 +179,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "tesseract.js": "^7.0.0",
     "web-push": "^3.6.7"
   },
   "optionalDependencies": {
