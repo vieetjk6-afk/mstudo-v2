@@ -30,10 +30,11 @@ import ShareButton from "@/components/ShareButton";
 import ShareDialog from "@/components/ShareDialog";
 import Turnstile from "@/components/Turnstile";
 import { CustomerHeaderV2, CustomerRootV2 } from "@/components/v2/customer";
-import { Callout, Empty, Field, GroupLabel, Progress, Section, btn, inputCls } from "@/components/v2/kit";
+import { Callout, Empty, Field, GroupLabel, Progress, Section, btn, iconBtn, inputCls } from "@/components/v2/kit";
 import { Switch } from "@/components/v2/kit-client";
 import FaceFinderV2, { FaceAvatar, faceToolAvailable } from "@/app/a/[slug]/FaceFinderV2";
 import TextSearchBar from "@/components/album/TextSearchBar";
+import PhotoEditButton from "@/components/album/PhotoEditRequest";
 import { TOI_ID, useFaceSearch } from "@/app/a/[slug]/useFaceSearch";
 import { AlbumHeroV2, ChipRow, ChipV2, LockScreenV2, SelectDot, ViewerV2, useAlbumImg } from "@/app/a/[slug]/album-v2-ui";
 import { PrintVerifyDialog, printCardText, useCardInView, type PrintPicks } from "./PrintPicker";
@@ -384,6 +385,11 @@ export default function GalleryViewV2(props: GalleryViewProps) {
           gridW={gridW}
           fullW={g.fullW}
           reserve={g.shareMode && !g.allowDownload ? 80 : 168}
+          topActions={
+            !g.shareMode && !isVideo(lb) ? (
+              <PhotoEditButton slug={gallery.slug} password={g.password} photo={lb} wm={g.wm} className={iconBtn()} style={{ color: "#fff" }} />
+            ) : null
+          }
           actions={<GalleryViewerActions g={g} photo={lb} />}
         />
       )}

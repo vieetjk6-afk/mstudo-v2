@@ -5,6 +5,7 @@ import { fmtDate } from "@/lib/date";
 import { useTheme } from "@/lib/theme";
 import FaceFinder from "@/app/a/[slug]/FaceFinder";
 import TextSearchBar from "@/components/album/TextSearchBar";
+import PhotoEditButton from "@/components/album/PhotoEditRequest";
 import {
   Lock, ChevronLeft, ChevronRight, X, Download, Calendar, Star, Send, Check, Play, Heart, Share2,
 } from "lucide-react";
@@ -363,6 +364,9 @@ export default function GalleryView(props: GalleryViewProps) {
           <div className="flex flex-shrink-0 items-center gap-3 px-4 py-3.5 md:px-7" style={{ borderBottom: "1px solid var(--border)" }}>
             <span className="text-[13px]" style={{ color: "var(--text2)" }}>{lbIdx + 1} / {visible.length}</span>
             <div className="flex-1" />
+            {!shareMode && !isVideo(lb) && (
+              <PhotoEditButton slug={gallery.slug} password={password} photo={lb} wm={wm} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }} />
+            )}
             {gallery.allowDownload !== false && (
               isVideo(lb) ? (
                 <a href={`https://drive.google.com/file/d/${lb.drive_file_id}/view`} target="_blank" rel="noopener noreferrer" aria-label={tr.dlPhoto} title={tr.dlPhoto} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }}><Download size={17} /></a>

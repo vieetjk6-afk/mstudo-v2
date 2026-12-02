@@ -29,6 +29,7 @@ import { thumbnailUrl, fullImageUrl, originalImageUrl, retryViaProxy, stripExten
 import PhotoZoom, { type PhotoZoomHandle } from "@/components/PhotoZoom";
 import FaceFinder from "./FaceFinder";
 import TextSearchBar from "@/components/album/TextSearchBar";
+import PhotoEditButton from "@/components/album/PhotoEditRequest";
 import { syncBadge, type AlbumLedger, type SaveActivity } from "@/lib/album-offline";
 import { downloadImage } from "@/lib/download";
 import { useMasonry } from "@/lib/masonry";
@@ -700,6 +701,9 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
               {lbIdx + 1} / {lbPhotos.length}
             </span>
             <div className="flex-1" />
+            {!shareMode && (
+              <PhotoEditButton slug={album.slug} password={password} photo={lbPhoto} wm={wm} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }} />
+            )}
             {album.allowDownload && (
               <button
                 type="button"

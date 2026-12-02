@@ -135,7 +135,7 @@
     "test:drive-img": "node --experimental-strip-types desktop/test/drive-img.mjs",
     "test:photo-text": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/photo-text.mjs",
     "test:photo-text-browser": "node --experimental-strip-types desktop/test/photo-text-browser.mjs",
-    "test:photo-edit": "node --experimental-strip-types desktop/test/photo-edit.mjs",
+    "test:photo-edit": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/photo-edit.mjs",
     "test:thong-bao-dich-den": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/thong-bao-dich-den.mjs",
     "inbox:zalo-worker": "node scripts/zalo-inbox-worker.mjs",
     "ui:shot": "node scripts/chup-giao-dien.mjs",

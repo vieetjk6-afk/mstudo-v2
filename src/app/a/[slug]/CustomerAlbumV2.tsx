@@ -39,6 +39,7 @@ import { TOI_ID, useFaceSearch } from "./useFaceSearch";
 import { useDuplicateScan } from "./useDuplicateScan";
 import FaceFinderV2, { FaceAvatar, faceToolAvailable } from "./FaceFinderV2";
 import TextSearchBar from "@/components/album/TextSearchBar";
+import PhotoEditButton from "@/components/album/PhotoEditRequest";
 import DuplicatesV2 from "./DuplicatesV2";
 import { AlbumHeroV2, ChipRow, ChipV2, LangToggleV2, LockScreenV2, SelectDot, ToastV2, ViewerV2, useAlbumImg } from "./album-v2-ui";
 
@@ -574,7 +575,12 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
           fullW={a.fullW}
           reserve={a.shareMode && !album.allowNotes ? 80 : noteOpen ? 270 : 186}
           topActions={
-            album.allowDownload ? (
+            <>
+            {/* Khoanh chỗ cần sửa — không có ở link chia sẻ (người xem không phải khách). */}
+            {!a.shareMode && (
+              <PhotoEditButton slug={album.slug} password={a.password} photo={lbPhoto} wm={a.wm} className={iconBtn()} style={{ color: "#fff" }} />
+            )}
+            {album.allowDownload ? (
               <button
                 type="button"
                 onClick={() => downloadImage(lbPhoto.drive_file_id, lbPhoto.name, a.wm)}
@@ -585,7 +591,8 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
               >
                 <Download size={19} />
               </button>
-            ) : null
+            ) : null}
+            </>
           }
           hint={
             // Điện thoại: nhấn giữ ảnh để lưu vào thư viện — chỉ khi KHÔNG có watermark.

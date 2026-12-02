@@ -507,6 +507,8 @@ export type NotificationKind =
   | "intake"
   // Key AI hết tiền / hỏng (lib/vieetjk/provider-alert): key chung → admin,
   // key riêng của studio → chủ studio. Bấm mở đúng chỗ nhập key.
+  // Khách khoanh chỗ cần sửa trên một tấm ảnh album (photo_edit_requests).
+  | "photo_edit"
   | "ai_key_shared"
   | "ai_key_own"
   | "info";
