@@ -118,3 +118,28 @@ copy(
   join(ROOT, "public", "face-model"),
   ["tfjs-backend-wasm.wasm", "tfjs-backend-wasm-simd.wasm", "tfjs-backend-wasm-threaded-simd.wasm"]
 );
+
+// OCR cho "Tìm theo số BIB / chữ" (@/lib/photo-text-browser). Cùng lý do tự phục
+// vụ như MediaPipe: tesseract.js mặc định nạp worker, lõi WASM và dữ liệu ngôn
+// ngữ từ jsdelivr — CSP chặn âm thầm. Chỉ chép ba bản lõi LSTM (trình duyệt tải
+// MỘT bản hợp máy) và dữ liệu tiếng Anh bản best_int (2,9 MB, nhỏ hơn bản đầy
+// đủ 11 MB mà đọc số/chữ in hoa trên áo, băng rôn không kém). Chữ Việt in hoa bỏ
+// dấu vẫn đọc được bằng bộ tiếng Anh; dấu thì vốn bị bỏ ở bước chuẩn hoá (@/lib/photo-text).
+copy(
+  "tesseract.js (worker) → public/ocr",
+  join(ROOT, "node_modules", "tesseract.js", "dist"),
+  join(ROOT, "public", "ocr"),
+  ["worker.min.js"]
+);
+copy(
+  "tesseract.js-core (WASM) → public/ocr",
+  join(ROOT, "node_modules", "tesseract.js-core"),
+  join(ROOT, "public", "ocr"),
+  ["tesseract-core-lstm.wasm.js", "tesseract-core-simd-lstm.wasm.js", "tesseract-core-relaxedsimd-lstm.wasm.js"]
+);
+copy(
+  "dữ liệu OCR tiếng Anh → public/ocr",
+  join(ROOT, "node_modules", "@tesseract.js-data", "eng", "4.0.0_best_int"),
+  join(ROOT, "public", "ocr"),
+  ["eng.traineddata.gz"]
+);

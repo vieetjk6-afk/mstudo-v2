@@ -1,8 +1,9 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { effectivePlan, planAllowsDelivery, planAllowsFaceSearch, planAllowsWatermark, type Plan } from "@/lib/plans";
+import { effectivePlan, planAllowsDelivery, planAllowsFaceSearch, planAllowsTextSearch, planAllowsWatermark, type Plan } from "@/lib/plans";
 import { khachTuQuetBat } from "@/lib/face-kho-server";
+import { albumCoChu } from "@/lib/photo-text-server";
 import CustomerAlbum from "./CustomerAlbum";
 import CustomerAlbumV2 from "./CustomerAlbumV2";
 import AlbumUnavailableV2 from "./AlbumUnavailableV2";
@@ -247,6 +248,10 @@ export default async function PublicAlbumPage(
     if (canFaceSearch && people.length === 0) faceScan = await tienDoChoKhach(admin, album.id);
   }
 
+  // Ô tìm theo số BIB / chữ: chỉ khi gói cho phép VÀ studio đã quét chữ album
+  // này (câu đếm một dòng trên chỉ mục GIN). Album cưới không ai quét → ẩn.
+  const textSearch = planAllowsTextSearch(ownerPlan, isAdminOwner) && (await albumCoChu(admin, album.id));
+
   // Hai bản nhận ĐÚNG cùng một bộ prop (logic chung ở ./useCustomerAlbum).
   const Album = v2 ? CustomerAlbumV2 : CustomerAlbum;
   return (
@@ -276,6 +281,7 @@ export default async function PublicAlbumPage(
         initialPeople={people}
         faceScan={faceScan}
         faceSelfScan={canFaceSearch && khachTuQuetBat()}
+        textSearch={textSearch}
         studioName={studioName}
         logoUrl={brand.logoUrl}
         studioHost={studioHost}

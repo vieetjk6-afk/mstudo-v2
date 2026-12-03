@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import EditRequestsCard from "./EditRequestsCard";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -191,6 +192,9 @@ function AlbumEditorV1({
           (tốn CPU Vercel): việc quét chạy trên máy studio, ở thẻ "Tìm theo
           khuôn mặt" của tab Giao khách — CHỈ có ở giao diện mới
           (./FaceScanCardV2). */}
+
+      {/* Khách khoanh chỗ cần sửa — tự ẩn khi chưa có yêu cầu nào. */}
+      <EditRequestsCard albumId={album.id} />
 
       {/* Hợp đồng đồng bộ Drive có HAI album. Khi album giao khách đã sẵn sàng,
           link khách của album chọn ảnh tự chuyển sang đó — nhìn ở màn này thì

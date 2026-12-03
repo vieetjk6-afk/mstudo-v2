@@ -27,6 +27,7 @@ const sessionLabel = (id: string, name?: string | null) =>
   name || (id === "shared" ? "Lựa chọn của khách" : `Mã ${shortCode(id)}`);
 import { AlbumCollageCardV2, type AlbumCollageInfo } from "./AlbumCollageCard";
 import FaceScanCardV2 from "./FaceScanCardV2";
+import TextScanCardV2 from "./TextScanCardV2";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Các tab còn lại của màn album (giao diện mới): Khách chọn · Chia sẻ ·
@@ -594,6 +595,9 @@ export function DeliverTabV2({
 
       {/* Quét khuôn mặt chạy trên máy studio — thẻ tự hỏi máy chủ gói + tiến độ. */}
       <FaceScanCardV2 albumId={album.id} />
+
+      {/* Đọc số BIB / chữ — chỉ chạy khi studio bấm (album sự kiện). */}
+      <TextScanCardV2 albumId={album.id} />
 
       {collageInfo && <AlbumCollageCardV2 albumId={album.id} info={collageInfo} />}
 

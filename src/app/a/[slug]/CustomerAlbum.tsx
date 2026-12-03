@@ -28,6 +28,8 @@ import ShareDialog from "@/components/ShareDialog";
 import { thumbnailUrl, fullImageUrl, originalImageUrl, retryViaProxy, stripExtension, rawImageUrl } from "@/lib/drive";
 import PhotoZoom, { type PhotoZoomHandle } from "@/components/PhotoZoom";
 import FaceFinder from "./FaceFinder";
+import TextSearchBar from "@/components/album/TextSearchBar";
+import PhotoEditButton from "@/components/album/PhotoEditRequest";
 import { syncBadge, type AlbumLedger, type SaveActivity } from "@/lib/album-offline";
 import { downloadImage } from "@/lib/download";
 import { useMasonry } from "@/lib/masonry";
@@ -48,6 +50,9 @@ import { useCustomerAlbum, type CustomerAlbumProps } from "./useCustomerAlbum";
 export default function CustomerAlbum(props: CustomerAlbumProps) {
   const { album, shareIds, studioName = "Studio", logoUrl = null } = props;
   const {
+    textSearch,
+    textFilter,
+    setTextFilter,
     t,
     unlocked,
     photos,
@@ -283,6 +288,12 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
           <p className="mt-2 text-[12.5px]" style={{ color: "var(--text3)" }}>
             {t("personHint")}
           </p>
+        )}
+        {/* TÌM THEO SỐ BIB / CHỮ — chỉ khi studio đã quét chữ album này. */}
+        {textSearch && !shareMode && (
+          <div className="mt-4">
+            <TextSearchBar slug={album.slug} password={password} active={textFilter} shown={visiblePhotos.length} onChange={setTextFilter} />
+          </div>
         )}
 
         {/* Sticky toolbar */}
@@ -690,6 +701,9 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
               {lbIdx + 1} / {lbPhotos.length}
             </span>
             <div className="flex-1" />
+            {!shareMode && (
+              <PhotoEditButton slug={album.slug} password={password} photo={lbPhoto} wm={wm} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }} />
+            )}
             {album.allowDownload && (
               <button
                 type="button"

@@ -74,6 +74,7 @@ export const BACKUP_TABLES = [
   "story_wishes",
   "story_uploads",
   "dislikes",
+  "photo_edit_requests",
   "crew_shift_plan",
   "album_designs",
   "studio_drive",

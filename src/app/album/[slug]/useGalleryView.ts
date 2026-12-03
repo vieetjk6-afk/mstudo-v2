@@ -3,6 +3,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CollageBrandPublic } from "@/lib/collage/brand";
 import { filterByPerson, type PersonChip } from "@/lib/face-people";
+import type { TextFilter } from "@/components/album/TextSearchBar";
 import type { TienDoQuet } from "@/lib/face-pending";
 import { studioUrl } from "@/lib/hosts";
 import { fullImageUrl } from "@/lib/drive";
@@ -102,6 +103,8 @@ export type GalleryViewProps = {
   faceScan?: TienDoQuet | null;
   /** Khách được tự tìm ảnh có mình trên máy (không cần studio quét trước). */
   faceSelfScan?: boolean;
+  /** Album đã được studio quét chữ (số BIB) → hiện ô tìm theo chữ. */
+  textSearch?: boolean;
   totalPhotos?: number | null;
   initialSources: GallerySource[] | null;
   initialDriveFolders?: GalleryDriveFolder[];
@@ -124,7 +127,7 @@ export type GalleryViewProps = {
 export type GallerySection = { id: string; name: string; items: { p: GalleryPhoto; i: number }[]; ids: string[] };
 
 export function useGalleryView({
-  gallery, initialPhotos, initialPeople, faceScan = null, faceSelfScan = false, totalPhotos = null, initialSources, initialDriveFolders = [], initialOriginalFolders = [], feedback, shareIds, studioHost = null, print = null,
+  gallery, initialPhotos, initialPeople, faceScan = null, faceSelfScan = false, textSearch = false, totalPhotos = null, initialSources, initialDriveFolders = [], initialOriginalFolders = [], feedback, shareIds, studioHost = null, print = null,
 }: GalleryViewProps) {
   const wm = gallery.watermark || null;
   const [unlocked, setUnlocked] = useState(!gallery.hasPassword);
@@ -136,6 +139,8 @@ export function useGalleryView({
   }, []);
   /** Khuôn mặt đang lọc. null = xem cả album. */
   const [personId, setPersonId] = useState<string | null>(null);
+  /** Lọc theo số BIB / chữ trên ảnh. null = không lọc. */
+  const [textFilter, setTextFilter] = useState<TextFilter | null>(null);
   const [sources, setSources] = useState<GallerySource[]>(initialSources ?? []);
   const [driveFolders, setDriveFolders] = useState<GalleryDriveFolder[]>(initialDriveFolders);
   // Link Drive file gốc ở giai đoạn chọn ảnh (JPG Goc) — hiện trong album hoàn thiện.
@@ -347,8 +352,9 @@ export function useGalleryView({
     else if (!printing && onlyHearts) base = base.filter((p) => selected.has(p.id));
     // Lọc theo khuôn mặt SAU cùng: nó là câu hỏi "cho tôi xem ảnh của mẹ tôi",
     // còn tab nguồn và chế độ chia sẻ là phạm vi đang xem.
+    if (textFilter) base = base.filter((p) => textFilter.ids.has(p.id));
     return filterByPerson(base, activePerson);
-  }, [photos, activeTab, shareSet, activePerson, printing, pp.onlyPicked, pp.picks, onlyHearts, selected]);
+  }, [photos, activeTab, shareSet, activePerson, textFilter, printing, pp.onlyPicked, pp.picks, onlyHearts, selected]);
   const sections = useMemo((): GallerySection[] => {
     const idx = visible.map((p, i) => ({ p, i }));
     const keo = (id: string, name: string, items: { p: GalleryPhoto; i: number }[]) => ({ id, name, items, ids: items.map((x) => x.p.id) });
@@ -439,6 +445,9 @@ export function useGalleryView({
     people,
     upsertPerson,
     selfScan: faceSelfScan,
+    textSearch,
+    textFilter,
+    setTextFilter,
     scan,
     personId,
     setPersonId,

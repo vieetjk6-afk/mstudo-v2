@@ -1,7 +1,7 @@
 import {
   PenLine, MessageSquare, UserCheck, UserX, Star, Wallet, Bell, FileCheck, Megaphone,
   UserPlus, ArrowUpCircle, Mail, ImageDown, AlarmClock, CalendarCog, UserPlus2,
-  FilePlus2, Crown, WalletCards, ClipboardList, Printer, KeyRound,
+  FilePlus2, Crown, WalletCards, ClipboardList, Printer, KeyRound, Brush,
   type LucideIcon,
 } from "lucide-react";
 import type { NotificationKind, StudioNotification } from "@/lib/types";
@@ -52,6 +52,7 @@ export const NOTIFICATION_KIND_META: Record<NotificationKind, NotificationMeta> 
   intake: { Icon: ClipboardList, fg: "var(--tl)", soft: "var(--tlS)", label: "Thông tin buổi chụp" },
   ai_key_shared: { Icon: KeyRound, fg: "var(--rd)", soft: "var(--rdS)", label: "Key AI chung" },
   ai_key_own: { Icon: KeyRound, fg: "var(--rd)", soft: "var(--rdS)", label: "Key AI riêng" },
+  photo_edit: { Icon: Brush, fg: "var(--am)", soft: "var(--amS)", label: "Yêu cầu sửa ảnh" },
   info: { Icon: Bell, fg: "var(--tx3)", soft: "var(--sf2)", label: "Thông tin" },
 };
 
@@ -102,6 +103,7 @@ export function notificationHref(
   n: Pick<StudioNotification, "kind" | "contract_id" | "album_id"> & { message?: string }
 ): string | null {
   if (isIntake(n)) return intakeViewHref(n.contract_id!);
+  if (n.album_id && n.kind === "photo_edit") return `/dashboard/albums/${n.album_id}#yeu-cau-sua`;
   if (n.album_id) return `/dashboard/albums/${n.album_id}`;
   if (n.contract_id) return `/dashboard/studio/contracts/${n.contract_id}`;
   if (n.kind === "quote_accepted") return "/dashboard/studio/quotes";

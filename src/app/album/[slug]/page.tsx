@@ -12,8 +12,9 @@ import GalleryViewV2 from "./GalleryViewV2";
 import AlbumUnavailableV2 from "@/app/a/[slug]/AlbumUnavailableV2";
 import { customerUiV2 } from "@/lib/ui-server";
 import { buildAlbumMetadata } from "@/lib/album-meta";
-import { effectivePlan, planAllowsFaceSearch, planAllowsWatermark, type Plan } from "@/lib/plans";
+import { effectivePlan, planAllowsFaceSearch, planAllowsTextSearch, planAllowsWatermark, type Plan } from "@/lib/plans";
 import { khachTuQuetBat } from "@/lib/face-kho-server";
+import { albumCoChu } from "@/lib/photo-text-server";
 import { getOriginalFolders } from "@/lib/album-original";
 import type { Feedback } from "@/lib/types";
 import { loadPrintState } from "@/lib/album-print";
@@ -223,6 +224,10 @@ export default async function GalleryPage(
     originalFolders = await getOriginalFolders(admin, album.id, s ?? []);
   }
 
+  // Ô tìm theo số BIB / chữ: chỉ khi gói cho phép VÀ studio đã quét chữ album
+  // này (câu đếm một dòng trên chỉ mục GIN). Album cưới không ai quét → ẩn.
+  const textSearch = planAllowsTextSearch(ownerPlan, owner?.role === "admin") && (await albumCoChu(admin, album.id));
+
   // Hai bản nhận ĐÚNG cùng một bộ prop (logic chung ở ./useGalleryView).
   const Gallery = v2 ? GalleryViewV2 : GalleryView;
   return (
@@ -246,6 +251,7 @@ export default async function GalleryPage(
         initialPeople={people}
         faceScan={faceScan}
         faceSelfScan={canFaceSearch && khachTuQuetBat()}
+        textSearch={textSearch}
         totalPhotos={totalPhotos}
         initialSources={sources}
         initialDriveFolders={driveFolders}
