@@ -111,7 +111,12 @@ async function run(req: NextRequest) {
       if (!data || data.length < PAGE) return { data: rows, error: null };
     }
   };
-  let res = await load(`${BASE}, ${GIFT}, gift_invitation`);
+  let res = await load(`${BASE}, ${GIFT}, gift_invitation, gift_invitation_off, gift_invitation_zalo`);
+  // Chưa chạy migration thiep_tuy_chon_hop_dong.sql → chưa có hai công tắc tắt
+  // tặng / tắt Zalo. Coi như mặc định (tặng, có gửi Zalo).
+  if (res.error && (isMissingColumn(res.error, "gift_invitation_off") || isMissingColumn(res.error, "gift_invitation_zalo"))) {
+    res = await load(`${BASE}, ${GIFT}, gift_invitation`);
+  }
   // Chưa chạy migration thiep_tang_tu_dong.sql → chưa có cột lựa chọn tặng thiệp
   // của từng hợp đồng. Vẫn chạy được: mọi hợp đồng coi như "theo gói".
   if (res.error && isMissingColumn(res.error, "gift_invitation")) res = await load(`${BASE}, ${GIFT}`);
@@ -132,6 +137,8 @@ async function run(req: NextRequest) {
     shoot_type: string | null; service_id: string | null; event_time: string | null; location: string | null;
     intake_type: string | null; groom: string | null; bride: string | null;
     gift_invitation?: boolean | null;
+    gift_invitation_off?: boolean | null;
+    gift_invitation_zalo?: boolean | null;
   }[];
   if (list.length === 0) return NextResponse.json({ ok: true, contracts: 0, done: 0 });
 
@@ -174,7 +181,7 @@ async function run(req: NextRequest) {
   // tên hạng mục → có phải gói phóng sự; thiệp đã có → không tạo thêm.
   const giftRule = RULE_BY_KEY.gift_invitation;
   const inviteCands = list.filter((c) => {
-    if (!giftReady || !c.event_date || fired.has(`gift_invitation:${c.id}`)) return false;
+    if (!giftReady || c.gift_invitation_off || !c.event_date || fired.has(`gift_invitation:${c.id}`)) return false;
     const eff = effectiveConfig(giftRule, cfgByOwner.get(c.owner_id)?.[giftRule.key]);
     const left = daysBetween(today, c.event_date);
     return eff.enabled && left !== null && left >= 0 && left <= eff.days;
@@ -280,6 +287,7 @@ ${link ? `<p><a href="${link}">Mở trang của bạn →</a></p>` : ""}
       reportage: reportage.has(c.id),
       giftInvitation: giftReady ? c.gift_invitation ?? null : false,
       hasInvitation: hasInvitation.has(c.id),
+      giftOff: !!c.gift_invitation_off,
     };
     for (const a of dueActions(snap, cfgByOwner.get(c.owner_id) ?? {}, fired, today)) {
       pending.push({ ...a, ownerId: c.owner_id });
@@ -324,7 +332,10 @@ ${link ? `<p><a href="${link}">Mở trang của bạn →</a></p>` : ""}
     const khach = c.client_name || "khách";
 
     let sentVia: "Zalo" | "email" | null = null;
-    if (zaloReady.has(a.ownerId) && a.toPhone) {
+    // Studio tắt "gửi link thiệp qua Zalo" cho hợp đồng này → bỏ Zalo, chỉ email
+    // (không có email thì giao studio việc gửi link tay như bình thường).
+    const zaloOn = c.gift_invitation_zalo !== false;
+    if (zaloOn && zaloReady.has(a.ownerId) && a.toPhone) {
       const z = await sendZalo({
         ownerId: a.ownerId,
         toPhone: a.toPhone,
@@ -352,7 +363,9 @@ ${link ? `<p><a href="${link}">Mở trang của bạn →</a></p>` : ""}
       await ring(
         a.ownerId,
         a.contractId,
-        `Đã tạo thiệp cưới online cho ${khach} nhưng chưa gửi được (chưa nối Zalo / thiếu email khách) — gửi link giúp khách nhé.`,
+        zaloOn
+          ? `Đã tạo thiệp cưới online cho ${khach} nhưng chưa gửi được (chưa nối Zalo / thiếu email khách) — gửi link giúp khách nhé.`
+          : `Đã tạo thiệp cưới online cho ${khach} (hợp đồng tắt gửi qua Zalo, không có email khách) — gửi link giúp khách nhé.`,
         `auto-${a.rule}-${a.contractId}`,
       );
     }

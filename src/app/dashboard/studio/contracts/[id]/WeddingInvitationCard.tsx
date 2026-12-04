@@ -42,6 +42,10 @@ export type WeddingInvitationProps = {
   clientMessenger: string;
   /** Lựa chọn riêng của hợp đồng: true tặng, false không tặng, null/undefined theo gói. */
   giftInvitation?: boolean | null;
+  /** Studio tắt hẳn tặng thiệp cho hợp đồng này (`gift_invitation_off`). */
+  giftOff?: boolean | null;
+  /** Tự tặng thiệp có nhắn link qua Zalo không (`gift_invitation_zalo`, null = có). */
+  giftZalo?: boolean | null;
   /** Hợp đồng là gói phóng sự cưới (mặc định được tặng). */
   reportage: boolean;
   /** Chế độ Quà cưới: thiệp nằm trong trang kế hoạch cưới của khách. */
@@ -49,7 +53,7 @@ export type WeddingInvitationProps = {
 };
 
 /** Logic thẻ thiệp cưới online — dùng chung cho bản cũ và WeddingInvitationCardV2. */
-export function useWeddingInvitation({ contract, clientName, giftInvitation, reportage }: WeddingInvitationProps) {
+export function useWeddingInvitation({ contract, clientName, giftInvitation, giftOff, giftZalo, reportage }: WeddingInvitationProps) {
   const supabase = createClient();
   const [inv, setInv] = useState<Existing>(null);
   const [loading, setLoading] = useState(true);
@@ -59,6 +63,38 @@ export function useWeddingInvitation({ contract, clientName, giftInvitation, rep
   const [gift, setGift] = useState<boolean | null>(giftInvitation ?? null);
   const [savingGift, setSavingGift] = useState(false);
   const autoOn = gift ?? reportage;
+  // Công tắc chính "Tặng thiệp cho hợp đồng này" + công tắc "gửi link qua Zalo".
+  const [off, setOff] = useState(!!giftOff);
+  const [zalo, setZalo] = useState(giftZalo !== false);
+
+  /** Lưu một cột tuỳ chọn thiệp; thiếu cột thì nhắc chạy migration. */
+  async function saveOpt(col: "gift_invitation_off" | "gift_invitation_zalo", value: boolean): Promise<boolean> {
+    setSavingGift(true);
+    setErr(null);
+    const { error } = await supabase.from("studio_contracts").update({ [col]: value }).eq("id", contract.id);
+    setSavingGift(false);
+    if (error) {
+      setErr(
+        isMissingColumn(error, col)
+          ? "Cần cập nhật cơ sở dữ liệu (chạy supabase/cap-nhat.sql) để lưu lựa chọn này."
+          : error.message,
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /** Tắt/bật HẲN tặng thiệp: tắt thì không tự tạo/gửi và khách không thấy thiệp. */
+  async function toggleOff() {
+    const next = !off;
+    if (await saveOpt("gift_invitation_off", next)) setOff(next);
+  }
+
+  /** Tự tặng thiệp có nhắn link cho khách qua Zalo không. */
+  async function toggleZalo() {
+    const next = !zalo;
+    if (await saveOpt("gift_invitation_zalo", next)) setZalo(next);
+  }
 
   /**
    * Bật/tắt tự tặng cho hợp đồng này. Chọn trùng với mặc định của gói thì lưu
@@ -130,12 +166,12 @@ export function useWeddingInvitation({ contract, clientName, giftInvitation, rep
     setTimeout(() => setCopied(null), 1500);
   }
 
-  return { inv, loading, creating, copied, err, savingGift, autoOn, toggleGift, create, editUrl, viewUrl, copy };
+  return { inv, loading, creating, copied, err, savingGift, autoOn, toggleGift, off, toggleOff, zalo, toggleZalo, create, editUrl, viewUrl, copy };
 }
 
 export default function WeddingInvitationCard(props: WeddingInvitationProps) {
   const { clientMessenger, reportage, combo = false } = props;
-  const { inv, loading, creating, copied, err, savingGift, autoOn, toggleGift, create, editUrl, viewUrl, copy } = useWeddingInvitation(props);
+  const { inv, loading, creating, copied, err, savingGift, autoOn, toggleGift, off, toggleOff, zalo, toggleZalo, create, editUrl, viewUrl, copy } = useWeddingInvitation(props);
 
   if (loading) return null;
 
@@ -157,14 +193,26 @@ export default function WeddingInvitationCard(props: WeddingInvitationProps) {
                 : "Tạo thiệp cưới online miễn phí — khách tự điền nội dung & ảnh, chia sẻ cho quan khách."}
           </p>
         </div>
-        {!inv && (
+        {!inv && !off && (
           <button onClick={create} disabled={creating} className="btn-primary px-3 py-2 text-xs disabled:opacity-50">
             {creating ? <Loader2 size={14} className="animate-spin" /> : <Heart size={14} />} Tạo thiệp cưới
           </button>
         )}
       </div>
 
-      {!inv && (
+      <label className="mt-3 flex cursor-pointer items-start gap-2.5 border-t pt-3 text-[12.5px]" style={{ borderColor: "var(--border)" }}>
+        <input type="checkbox" className="mt-0.5" checked={!off} disabled={savingGift} onChange={toggleOff} />
+        <span>
+          <span className="font-semibold" style={{ color: "var(--text1, var(--text))" }}>Tặng thiệp cưới online cho hợp đồng này</span>
+          <span className="mt-0.5 block text-[11.5px] leading-relaxed" style={{ color: "var(--text3)" }}>
+            {off
+              ? "Đang tắt — không tự tạo, không gửi khách, và khách không thấy thiệp trong trang hợp đồng / Quà cưới."
+              : "Bỏ chọn để tắt hẳn: không tự tạo / gửi thiệp, ẩn thiệp khỏi trang của khách."}
+          </span>
+        </span>
+      </label>
+
+      {!inv && !off && (
         <label className="mt-3 flex cursor-pointer items-start gap-2.5 border-t pt-3 text-[12.5px]" style={{ borderColor: "var(--border)" }}>
           <input type="checkbox" className="mt-0.5" checked={autoOn} disabled={savingGift} onChange={toggleGift} />
           <span>
@@ -177,7 +225,21 @@ export default function WeddingInvitationCard(props: WeddingInvitationProps) {
               {reportage
                 ? "Gói phóng sự cưới — được tặng sẵn. Bỏ chọn nếu không muốn tặng hợp đồng này."
                 : "Gói này không phải phóng sự cưới — chọn để tặng thiệp cho khách."}{" "}
-              Gửi link sửa qua Zalo, chưa nối Zalo thì gửi email. Đổi số ngày hoặc tắt cho mọi hợp đồng ở Dịch vụ → Việc tự động.
+              {zalo ? "Gửi link sửa qua Zalo, chưa nối Zalo thì gửi email." : "Chỉ gửi link qua email (đã tắt Zalo)."} Đổi số ngày hoặc tắt cho mọi hợp đồng ở Dịch vụ → Việc tự động.
+            </span>
+          </span>
+        </label>
+      )}
+
+      {!inv && !off && autoOn && (
+        <label className="mt-3 flex cursor-pointer items-start gap-2.5 border-t pt-3 text-[12.5px]" style={{ borderColor: "var(--border)" }}>
+          <input type="checkbox" className="mt-0.5" checked={zalo} disabled={savingGift} onChange={toggleZalo} />
+          <span>
+            <span className="font-semibold" style={{ color: "var(--text1, var(--text))" }}>Thông báo tặng thiệp cho khách qua Zalo</span>
+            <span className="mt-0.5 block text-[11.5px] leading-relaxed" style={{ color: "var(--text3)" }}>
+              {zalo
+                ? "Bỏ chọn để không nhắn Zalo — chỉ gửi email (không có email thì studio nhận việc gửi link tay)."
+                : "Đang tắt — không nhắn Zalo; gửi email nếu có, không thì studio nhận việc gửi link tay."}
             </span>
           </span>
         </label>
@@ -185,7 +247,7 @@ export default function WeddingInvitationCard(props: WeddingInvitationProps) {
 
       {err && <p className="mt-2 text-xs text-red-500">{err}</p>}
 
-      {inv && (
+      {inv && !off && (
         <div className="mt-3 space-y-2 border-t pt-3" style={{ borderColor: "var(--border)" }}>
           {/* Edit link (for the client) */}
           {combo ? (

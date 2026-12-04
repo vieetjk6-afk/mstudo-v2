@@ -38,6 +38,7 @@
     "migrations/anh_in_tang.sql",
     "migrations/anh_in_album_le.sql",
     "migrations/thiep_tang_tu_dong.sql",
+    "migrations/thiep_tuy_chon_hop_dong.sql",
     "migrations/ke_hoach_cuoi.sql",
     "migrations/ke_hoach_cuoi_mo_rong.sql",
     "migrations/luu_chon_anh_tung_phan.sql",
@@ -912,6 +913,14 @@
       "bang": [],
       "cot": [
         "studio_contracts.gift_invitation"
+      ]
+    },
+    {
+      "file": "migrations/thiep_tuy_chon_hop_dong.sql",
+      "mo_ta": "Tuỳ chọn tặng thiệp của từng hợp đồng: tắt hẳn tặng thiệp, bật/tắt gửi link thiệp qua Zalo (chạy SAU thiep_tang_tu_dong)",
+      "bang": [],
+      "cot": [
+        "studio_contracts.gift_invitation_off"
       ]
     },
     {
