@@ -35,12 +35,6 @@ import { useUpgradeContent } from "./useUpgradeContent";
        tiền có xem trước mã QR; SEO có xem trước kết quả tìm kiếm.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const UI_V2_OPTIONS = [
-  { value: "admin", label: "Chỉ admin dùng thử" },
-  { value: "beta", label: "Mọi studio thấy gợi ý, tự bật" },
-  { value: "default", label: "Mặc định cho mọi studio" },
-];
-
 const QUICK_LINKS = [
   { href: "/dashboard/admin", label: "Người dùng & studio", desc: "Tài khoản, gói, yêu cầu nâng cấp & mã giảm giá", icon: Users },
   { href: "/dashboard/upgrade", label: "Trang nâng cấp (preview)", desc: "Xem gói hiển thị với người dùng", icon: Rocket },
@@ -228,28 +222,6 @@ function FeatureSection({ s }: { s: SettingsState }) {
       desc="Bật là mở cho mọi studio. Tắt là hiện nhãn “Sắp ra mắt” và tạm khoá với studio — admin vẫn vào được để hoàn thiện."
     >
       <div className="flex flex-col gap-4">
-        {/* Giao diện mới (thử nghiệm) — xem @/lib/ui-version. Ba mức: chỉ
-            admin → studio tự bật → mặc định cho mọi người. */}
-        <div className="grid gap-3 rounded-[14px] p-4 sm:grid-cols-[minmax(0,1fr)_280px] sm:items-center" style={{ background: "var(--acS)" }}>
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold">Giao diện mới (thử nghiệm)</p>
-            <p className="text-[12.5px]" style={{ color: "var(--tx2)" }}>
-              Ai được dùng khung giao diện mới. Dữ liệu dùng chung với bản cũ; người dùng luôn quay về bản cũ được trong menu tài khoản.
-            </p>
-            {s.uiV2Value !== "default" && (
-              <p className="mt-1 text-[12.5px]" style={{ color: "var(--tx3)" }}>
-                Trang gửi khách (hợp đồng, album, cổng khách…) chỉ đổi sang giao diện mới khi chọn “Mặc định cho mọi studio”.
-                Góp ý của studio dùng thử về mục “Góp ý & liên hệ” bên dưới và chuông thông báo.
-              </p>
-            )}
-          </div>
-          <select className={inputCls} value={s.uiV2Value} onChange={(e) => s.setUiV2(e.target.value)} aria-label="Giao diện mới (thử nghiệm)">
-            {UI_V2_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-        </div>
-
         <div className="overflow-hidden rounded-[14px]" style={{ border: "1px solid var(--bd2)" }}>
           {FEATURE_FLAGS.map((f, i) => {
             const locked = s.flagLocked(f.key);
