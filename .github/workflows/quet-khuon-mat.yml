@@ -42,7 +42,7 @@ concurrency:
 
 jobs:
   quet:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Một lượt GitHub gọi app NHIỀU LẦN liên tiếp, vì mỗi lượt gọi chỉ quét được
     # ~30 ảnh (hạn 45 giây của hàm serverless). Gọi 8 lần ≈ 7 phút, vẫn gọn
     # trong khoảng 10 phút giữa hai lần hẹn giờ.

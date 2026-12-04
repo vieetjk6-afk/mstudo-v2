@@ -60,7 +60,7 @@ function SettingsPanelV1({
   // Logic dùng chung với bản mới (SettingsPanelV2) — xem ./useSettings.
   const {
     form, set, str, saving, msg, save,
-    flagLocked, setFlagLocked, uiV2Value, setUiV2,
+    flagLocked, setFlagLocked,
     feedbacks, handleFeedback,
   } = useSettings(settings, initialFeedbacks);
 
@@ -128,26 +128,6 @@ function SettingsPanelV1({
         <p className="text-sm" style={{ color: "var(--text2)" }}>
           Bật/tắt hiển thị các tính năng cho studio. Khi để “Sắp ra mắt”, mục sẽ hiện nhãn và tạm khoá với studio (admin vẫn vào được để hoàn thiện).
         </p>
-        {/* Giao diện mới (thử nghiệm) — xem @/lib/ui-version. Ba mức thay vì một
-            ô tích: chỉ admin → studio tự bật → mặc định cho mọi người. */}
-        <div className="flex flex-col gap-2 rounded-xl p-3 sm:flex-row sm:items-center" style={{ background: "var(--surface2)" }}>
-          <span className="flex-1 text-sm">
-            <b>Giao diện mới (thử nghiệm)</b> — ai được dùng khung giao diện mới.
-            <span style={{ color: "var(--text2)" }}>
-              {" "}
-              Dữ liệu dùng chung với bản cũ; người dùng luôn quay về bản cũ được trong menu tài khoản.
-            </span>
-          </span>
-          <select
-            className="input sm:w-64"
-            value={uiV2Value}
-            onChange={(e) => setUiV2(e.target.value)}
-          >
-            <option value="admin">Chỉ admin dùng thử</option>
-            <option value="beta">Mọi studio thấy gợi ý, tự bật</option>
-            <option value="default">Mặc định cho mọi studio</option>
-          </select>
-        </div>
         <label className="flex items-center gap-3 rounded-xl p-3" style={{ background: "var(--surface2)" }}>
           <input
             type="checkbox"

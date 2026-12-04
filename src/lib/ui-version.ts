@@ -1,17 +1,9 @@
-/* GIAO DIỆN MỚI (thử nghiệm) — công tắc giữa khung cũ và khung mới.
+/* GIAO DIỆN — khung mới là giao diện DUY NHẤT.
  *
- * Module THƯỜNG, cố ý KHÔNG "use client" (giống theme-boot.ts): layout.tsx là
- * server component đọc các hằng ở đây để quyết định vẽ khung nào ngay từ lần
- * render đầu — đọc ở client thì trang vẽ khung cũ rồi mới nháy sang khung mới.
- *
- * Hai giao diện dùng CHUNG dữ liệu, chung route, chung server action: công tắc
- * chỉ đổi lớp hiển thị (khung + bộ màu), nên chuyển qua lại không mất gì.
- *
- * Ai được dùng do cờ `ui_v2` trong site_settings.feature_flags quyết định
- * (Cấu hình mstudo → Tính năng):
- *   • (trống) / "admin" — chỉ tài khoản admin thấy công tắc. Mặc định.
- *   • "beta"    — mọi studio thấy gợi ý và tự bật nếu muốn.
- *   • "default" — mọi studio dùng giao diện mới, vẫn quay về bản cũ được.
+ * Giao diện cũ đã bỏ: mọi studio và mọi trang khách luôn vẽ khung mới. Cookie
+ * "mstudo_ui" còn sót trong trình duyệt (ai từng chọn "v1") bị bỏ qua. Module
+ * THƯỜNG, cố ý KHÔNG "use client" (giống theme-boot.ts): layout server đọc các
+ * hằng ở đây ngay lần render đầu.
  */
 
 /** Cookie lưu lựa chọn của người dùng: "v2" = giao diện mới, "v1" = bản cũ. */
@@ -21,32 +13,16 @@ export const ACCENT_COOKIE = "mstudo_accent";
 /** Một năm — lựa chọn giao diện là thứ chọn một lần rồi để đó. */
 export const UI_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-export type UiMode = "admin" | "beta" | "default";
-
-/** Đọc cờ `ui_v2` — giá trị lạ coi như chưa đặt (chỉ admin). */
-export function uiV2Mode(flags: Record<string, string> | null | undefined): UiMode {
-  const v = flags?.ui_v2;
-  return v === "beta" || v === "default" ? v : "admin";
-}
-
 export type UiState = {
-  /** Được phép dùng giao diện mới (thấy công tắc / gợi ý). */
+  /** Được dùng giao diện mới — luôn đúng (giữ trường cho các chỗ đọc cũ). */
   eligible: boolean;
-  /** Đang vẽ giao diện mới. */
+  /** Đang vẽ giao diện mới — luôn đúng. */
   active: boolean;
 };
 
-/**
- * Quyết định giao diện cho một người. Cookie chỉ là MONG MUỐN của người dùng —
- * không đủ quyền thì cookie "v2" cũng bị bỏ qua, nên tự gõ cookie không mở được
- * khung mới trước hạn.
- */
-export function resolveUi(mode: UiMode, isAdmin: boolean, cookie: string | undefined): UiState {
-  const eligible = isAdmin || mode !== "admin";
-  if (!eligible) return { eligible, active: false };
-  // "default": ai chưa từng chọn thì vào bản mới; đã chủ động chọn "v1" thì giữ.
-  const active = mode === "default" ? cookie !== "v1" : cookie === "v2";
-  return { eligible, active };
+/** Giao diện cho một người: luôn là khung mới. */
+export function resolveUi(): UiState {
+  return { eligible: true, active: true };
 }
 
 /**
