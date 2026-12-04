@@ -51,7 +51,7 @@ const STEPS: Step[] = [
   {
     emoji: "📄",
     title: "Hợp đồng, báo giá & khách hàng",
-    body: "Soạn hợp đồng, gửi báo giá, quản lý khách và lịch chụp ngay trong mstudo. Cần trợ giúp lại? Bấm nút “?” ở góc phải bất cứ lúc nào.",
+    body: "Soạn hợp đồng, gửi báo giá, quản lý khách và lịch chụp ngay trong mstudo.",
     href: "/dashboard/studio",
     cta: "Vào bảng điều khiển",
   },

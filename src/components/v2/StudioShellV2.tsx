@@ -35,7 +35,7 @@ import {
 import type { ChromeProfile } from "@/lib/types";
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   KHUNG GIAO DIỆN MỚI (thử nghiệm) — thay StudioShell khi người dùng bật công
+   KHUNG GIAO DIỆN MỚI — khung studio duy nhất (giao diện cũ đã bỏ; xem @/lib/ui-version). Trước đây thay StudioShell khi người dùng bật công
    tắc (xem @/lib/ui-version). Nội dung từng màn vẫn là component cũ: khung này
    chỉ đổi menu, topbar, thanh tab điện thoại và bộ màu (lớp .ui-v2 ở
    globals.css), nên mọi dữ liệu và chức năng giữ nguyên.
@@ -545,12 +545,12 @@ export default function StudioShellV2({
 
       <div className="py-1.5" style={{ borderTop: "1px solid var(--bd2)" }}>
         <button type="button" onClick={() => { setAvatarOpen(false); setFeedback("feedback"); }} className={`${menuLink} w-full`}>
-          <MessageSquareHeart size={16} /> Góp ý giao diện mới
+          <MessageSquareHeart size={16} /> Góp ý giao diện
         </button>
         <button type="button" onClick={signOut} className={`${menuLink} w-full`} style={{ color: "var(--rd)" }}>
           <LogOut size={16} /> Đăng xuất
         </button>
-        <p className="px-3 pt-1 text-[11px]" style={{ color: "var(--tx3)" }}>Giao diện mới (thử nghiệm) · {APP_VERSION}</p>
+        <p className="px-3 pt-1 text-[11px]" style={{ color: "var(--tx3)" }}>mstudo · {APP_VERSION}</p>
       </div>
     </>
   );

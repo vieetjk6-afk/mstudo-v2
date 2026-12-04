@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { limitByIpDurable } from "@/lib/rate-limit";
 import { moCuaAlbumKhach } from "@/lib/album-guest-gate";
-import { dsYeuCau, khachQuyet, taoYeuCau } from "@/lib/photo-edit-server";
+import { bamKhoaKhach, dsYeuCau, khachQuyet, taoYeuCau } from "@/lib/photo-edit-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -10,7 +10,9 @@ export const runtime = "nodejs";
 /**
  * YÊU CẦU SỬA ẢNH — phía KHÁCH (theo slug album).
  *
- *   GET   (header x-album-password)        → mọi yêu cầu của album
+ *   GET   (header x-album-password)        → yêu cầu của CHÍNH khách này
+ *   Mọi lượt gọi kèm header x-edit-key: khoá ngẫu nhiên trình duyệt tự giữ —
+ *   khách chỉ thấy / duyệt yêu cầu của mình (xem bamKhoaKhach).
  *   POST  {photoId, marks, note, password}  → tạo yêu cầu, báo studio
  *   PATCH {id, action: duyet|sua_tiep, note?, password}
  *
@@ -41,7 +43,7 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   const cua = await moCuaAlbumKhach(db, req, slug, (req.headers.get("x-album-password") ?? "").trim());
   if ("loi" in cua) return cua.loi;
   try {
-    return NextResponse.json({ yeuCau: await dsYeuCau(db, cua.album.id) });
+    return NextResponse.json({ yeuCau: await dsYeuCau(db, cua.album.id, bamKhoaKhach(req.headers.get("x-edit-key"))) });
   } catch (e) {
     return loi(e);
   }
@@ -57,7 +59,7 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   const cua = await moCuaAlbumKhach(db, req, slug, String(body.password ?? "").trim());
   if ("loi" in cua) return cua.loi;
   try {
-    const r = await taoYeuCau(db, cua.album, body);
+    const r = await taoYeuCau(db, cua.album, bamKhoaKhach(req.headers.get("x-edit-key")), body);
     return r.ok ? NextResponse.json({ yeuCau: r.yeuCau }) : NextResponse.json({ error: r.error }, { status: r.status ?? 400 });
   } catch (e) {
     return loi(e);
@@ -74,7 +76,7 @@ export async function PATCH(req: Request, props: { params: Promise<{ slug: strin
   const cua = await moCuaAlbumKhach(db, req, slug, String(body.password ?? "").trim());
   if ("loi" in cua) return cua.loi;
   try {
-    const r = await khachQuyet(db, cua.album, body);
+    const r = await khachQuyet(db, cua.album, bamKhoaKhach(req.headers.get("x-edit-key")), body);
     return r.ok ? NextResponse.json({ yeuCau: r.yeuCau }) : NextResponse.json({ error: r.error }, { status: r.status ?? 400 });
   } catch (e) {
     return loi(e);

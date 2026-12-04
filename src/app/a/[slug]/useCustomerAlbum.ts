@@ -146,6 +146,8 @@ export function useCustomerAlbum({
   // đồng bộ lựa chọn để máy chủ biết khách đã nhập đúng mật khẩu. Album không mật
   // khẩu thì vé rỗng và server không đòi.
   const accessRef = useRef<string>("");
+  // Bản state của vé để thanh tìm chữ / yêu cầu sửa ảnh gửi vé thay mật khẩu.
+  const [accessTok, setAccessTok] = useState("");
   const [pwError, setPwError] = useState(false);
   const [pwLoading, setPwLoading] = useState(false);
 
@@ -592,6 +594,7 @@ export function useCustomerAlbum({
       setPwLoading(false);
     }
     accessRef.current = typeof data.access === "string" ? data.access : "";
+    setAccessTok(accessRef.current);
     setPhotos(data.photos ?? []);
     setSources(data.sources ?? []);
     setDriveFolders(data.driveFolders ?? []);
@@ -856,6 +859,8 @@ export function useCustomerAlbum({
     // mở khoá
     unlocked,
     password,
+    /** Vé mở khoá (album có mật khẩu) — gửi thay mật khẩu, không tốn lượt đoán. */
+    access: accessTok,
     setPassword,
     pwError,
     pwLoading,

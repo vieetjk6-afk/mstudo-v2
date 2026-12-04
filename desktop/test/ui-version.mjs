@@ -1,7 +1,8 @@
 /* Kiểm thử công tắc GIAO DIỆN MỚI (src/lib/ui-version.ts).
  *
  * Những điều phải giữ:
- *   1. Giao diện cũ đã bỏ: mọi người luôn vào giao diện mới.
+ *   1. Giao diện cũ đã bỏ: mọi tài khoản có khu studio luôn vào giao diện mới;
+ *      tài khoản thường giữ khung header cũ (không có khung studio để chứa V2).
  *   2. Màu chủ đạo chỉ nhận khoá có trong bảng — cookie lạ về màu mặc định.
  *
  * Nạp thẳng code thật.
@@ -18,7 +19,8 @@ const check = (name, got, want) => {
 const NEW = { eligible: true, active: true };
 
 // ── resolveUi: giao diện cũ đã bỏ — luôn là khung mới ─────────────────────
-check("luôn vào giao diện mới", resolveUi(), NEW);
+check("có khu studio → giao diện mới", resolveUi(true), NEW);
+check("tài khoản thường (không khu studio) → khung cũ", resolveUi(false), { eligible: false, active: false });
 
 // ── Màu chủ đạo ───────────────────────────────────────────────────────────
 check("khoá hợp lệ", accentKey("violet"), "violet");

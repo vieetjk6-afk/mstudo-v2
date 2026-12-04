@@ -64,7 +64,8 @@ export default function EditRequestsCard({ albumId }: { albumId: string }) {
     <section id="yeu-cau-sua" className="mb-4 flex scroll-mt-24 flex-col gap-3 p-4" style={card}>
       <div className="flex flex-wrap items-center gap-2.5">
         <Brush size={18} style={{ color: "#d97706" }} />
-        <div className="min-w-0 flex-1">
+        {/* basis 220px: điện thoại hẹp thì nhóm nút xuống dòng, chữ không bị ép thành cột. */}
+        <div className="min-w-0 flex-1 basis-[220px]">
           <p className="text-[15px] font-semibold">Yêu cầu sửa ảnh</p>
           <p className="text-[12.5px]" style={muted}>
             Khách khoanh chỗ cần sửa ngay trên ảnh. Sửa xong dán link file đã sửa → khách xem trước/sau và bấm duyệt.
