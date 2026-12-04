@@ -523,7 +523,8 @@ export default function OverviewV2(d: OverviewV2Data) {
                   <Avatar name={m.name} size={34} />
                   <div className="min-w-[140px] flex-1">
                     <p className="v2-row-title">{m.name}</p>
-                    <p className="v2-row-sub">
+                    {/* Cho xuống dòng: điện thoại hẹp thì "Còn N ngày" — thông tin chính — không bị cắt mất. */}
+                    <p className="v2-row-sub" style={{ whiteSpace: "normal" }}>
                       {m.label} · {fmtDate(m.date)} · <span style={{ color: m.inDays <= 3 ? "var(--am)" : undefined }}>{when}</span>
                     </p>
                   </div>
