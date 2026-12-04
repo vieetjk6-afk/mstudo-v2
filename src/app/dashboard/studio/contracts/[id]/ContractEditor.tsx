@@ -1942,6 +1942,8 @@ function ContractEditorV1(props: ContractEditorProps) {
                     clientName={f.client_name}
                     clientMessenger={f.client_messenger}
                     giftInvitation={contract.gift_invitation}
+                    giftOff={contract.gift_invitation_off}
+                    giftZalo={contract.gift_invitation_zalo}
                     combo={giftCombo && !plannerComingSoon}
                     reportage={isWeddingReportage({
                       shootType: f.shoot_type,

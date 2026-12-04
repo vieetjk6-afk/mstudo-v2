@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { limitByIpDurable } from "@/lib/rate-limit";
-import { driveFileUrlOrNull } from "@/lib/mstudo-drive";
+import { deleteFromAdminDrive, uploadToAdminDrive } from "@/lib/mstudo-drive";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -9,6 +9,33 @@ export const maxDuration = 60;
 // Trần dung lượng nhạc nền (nhạc thiệp ~10MB) — chốt phía server để một edit_token
 // không đẩy được file khổng lồ sang Drive admin, không chỉ dựa vào giới hạn bucket.
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Link Drive có PHÁT ĐƯỢC trong thẻ <audio> không — hỏi thử y như trình duyệt
+ * (/api/file chuyển hướng thẳng tới đây). Hỏng thầm lặng từng xảy ra: quyền
+ * "ai có link cũng xem" không đặt được → Google trả trang đăng nhập HTML; Google
+ * bỏ qua Range → Safari iOS từ chối phát; trang cảnh báo quét virus… Khi đó file
+ * trên Supabase đã bị xoá và thiệp mất nhạc. Giờ không chắc thì giữ Supabase.
+ */
+async function drivePlayable(id: string): Promise<boolean> {
+  try {
+    const r = await fetch(`https://drive.usercontent.google.com/download?id=${id}&export=download`, {
+      headers: { Range: "bytes=0-1023" },
+      redirect: "follow",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    const type = (r.headers.get("content-type") || "").toLowerCase();
+    const corp = (r.headers.get("cross-origin-resource-policy") || "").toLowerCase();
+    await r.body?.cancel().catch(() => {});
+    if (r.status !== 206) return false; // không hỗ trợ tua → iOS không phát
+    if (type.includes("text/html")) return false; // trang đăng nhập / cảnh báo
+    if (corp === "same-origin" || corp === "same-site") return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Chuyển file nhạc vừa tải lên từ Supabase Storage sang Drive admin.
@@ -54,8 +81,14 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     return NextResponse.json({ url: null, reason: "too_large" });
   }
   const name = path.split("/").pop() || "nhac.mp3";
-  const url = await driveFileUrlOrNull(buf, `thiep-${inv.id}-${name}`, blob.type || "audio/mpeg");
-  if (!url) return NextResponse.json({ url: null, reason: "drive_unavailable" });
+  const id = await uploadToAdminDrive(buf, `thiep-${inv.id}-${name}`, blob.type || "audio/mpeg");
+  if (!id) return NextResponse.json({ url: null, reason: "drive_unavailable" });
+  if (!(await drivePlayable(id))) {
+    // Drive không phát được → bỏ bản Drive, giữ nguyên file trên Supabase.
+    await deleteFromAdminDrive(id).catch(() => false);
+    return NextResponse.json({ url: null, reason: "drive_not_playable" });
+  }
+  const url = `/api/file?id=${id}`;
 
   // Đã sang Drive an toàn → thu hồi chỗ trên Supabase.
   await db.storage.from("wedding-photos").remove([path]);

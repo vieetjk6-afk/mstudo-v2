@@ -277,6 +277,8 @@ export type ContractSnapshot = {
    * true = tặng thiệp, false = không tặng, null = theo gói (phóng sự thì tặng).
    */
   giftInvitation?: boolean | null;
+  /** Studio TẮT HẲN tặng thiệp cho hợp đồng này (`studio_contracts.gift_invitation_off`). */
+  giftOff?: boolean;
   /** Hợp đồng đã có thiệp cưới online (studio tạo tay, hoặc lượt trước đã tạo). */
   hasInvitation?: boolean;
 };
@@ -329,11 +331,13 @@ export const INVITATION_MIN_DAYS = 7;
 
 /**
  * Hợp đồng có được tự TẶNG thiệp không (chưa xét ngày).
+ *   · studio tắt hẳn tặng thiệp cho hợp đồng → không;
  *   · đã có thiệp → không (studio đã tạo tay thì đã tự gửi; tạo thêm là trùng);
  *   · khách chưa ký / chưa duyệt → không (hợp đồng còn có thể không thành);
  *   · studio chọn riêng cho hợp đồng thì theo đó, không thì theo gói phóng sự.
  */
 export function invitationEligible(c: ContractSnapshot): boolean {
+  if (c.giftOff) return false;
   if (c.hasInvitation) return false;
   if (!c.signedAt && c.status !== "approved" && c.status !== "in_progress") return false;
   if (c.giftInvitation === true) return true;

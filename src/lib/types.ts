@@ -414,6 +414,13 @@ export interface StudioContract {
    */
   gift_invitation?: boolean | null;
   /**
+   * Tắt HẲN tặng thiệp cho hợp đồng này (không tự tạo/gửi, ẩn khỏi cổng khách).
+   * Có từ migrations/thiep_tuy_chon_hop_dong.sql — chưa chạy thì coi như false.
+   */
+  gift_invitation_off?: boolean | null;
+  /** Tự tặng thiệp: có nhắn link qua Zalo không. Thiếu cột / null = có. */
+  gift_invitation_zalo?: boolean | null;
+  /**
    * Kế hoạch cưới trên cổng khách (/portal/<token>/ke-hoach): true = bật,
    * false = tắt, null/undefined = theo gói (gói cưới thì bật).
    * Có từ migrations/ke_hoach_cuoi.sql — chưa chạy thì không có cột.
