@@ -3,13 +3,12 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getFeatureFlags, plannerComingSoon } from "@/lib/feature-flags";
-import WeddingPlanner from "./WeddingPlanner";
 import WeddingPlannerV2 from "./WeddingPlannerV2";
 import { studioShareMetadata } from "@/lib/studio-share-meta";
-import { customerUiV2 } from "@/lib/ui-server";
 import { getStudioBrand } from "@/lib/studio-brand";
 
 export const dynamic = "force-dynamic";
+
 
 /* ═══════════════════════════════════════════════════════════════════════════
    KẾ HOẠCH CƯỚI CỦA KHÁCH — /portal/<client_token>/ke-hoach
@@ -58,11 +57,10 @@ export default async function WeddingPlannerPage(props: { params: Promise<{ toke
       : { data: null };
     if (owner?.role !== "admin") notFound();
   }
-  // Giao diện mới theo studio sở hữu hợp đồng (xem customerUiV2). Thương hiệu
-  // studio cho cổng SĐT chỉ đọc khi bật — bản cũ không tốn gì thêm.
-  if (c?.owner_id && (await customerUiV2(c.owner_id))) {
-    const brand = await getStudioBrand(createAdminClient(), c.owner_id);
-    return <WeddingPlannerV2 token={params.token} brand={brand} />;
-  }
-  return <WeddingPlanner token={params.token} />;
+  // owner_id là NOT NULL — không có tức là token không tồn tại. Chỉ còn giao
+  // diện mới: KHÔNG import bản cũ (./WeddingPlanner) vào trang, vì bản cũ nạp
+  // sẵn cả trình sửa thiệp và mọi mẫu thiệp → khách tải thêm ~120 kB vô ích.
+  if (!c?.owner_id) notFound();
+  const brand = await getStudioBrand(createAdminClient(), c.owner_id);
+  return <WeddingPlannerV2 token={params.token} brand={brand} />;
 }

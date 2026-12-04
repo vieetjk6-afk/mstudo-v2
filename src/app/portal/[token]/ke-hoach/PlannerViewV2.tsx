@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   ArrowLeft, CalendarHeart, Check, Clock, FileSpreadsheet, Heart, LayoutDashboard, ListChecks, Loader2, Lock, Palette, Store, Users, Wallet,
   type LucideIcon,
@@ -18,12 +19,28 @@ import type { Ctx, PlannerTab, SaveState } from "./ui";
 import type { PlannerPayload } from "./types";
 import { usePlanExport, usePlannerReplies } from "./usePlanner";
 import OverviewTabV2 from "./tabs/OverviewV2";
-import TasksTabV2 from "./tabs/TasksV2";
-import BudgetTabV2 from "./tabs/BudgetV2";
-import GuestsTabV2 from "./tabs/GuestsV2";
-import VendorsTabV2 from "./tabs/VendorsV2";
-import DayTabV2 from "./tabs/DayV2";
-import StyleTabV2 from "./tabs/StyleV2";
+
+// Tab "Tổng quan" mở đầu tiên nên nằm sẵn trong gói trang; các tab còn lại tải
+// riêng lúc khách chuyển tới — và được tải trước khi trình duyệt rảnh (xem
+// taiTruocCacTab) để bấm sang tab không phải chờ.
+const napTasks = () => import("./tabs/TasksV2");
+const napBudget = () => import("./tabs/BudgetV2");
+const napGuests = () => import("./tabs/GuestsV2");
+const napVendors = () => import("./tabs/VendorsV2");
+const napDay = () => import("./tabs/DayV2");
+const napStyle = () => import("./tabs/StyleV2");
+const TasksTabV2 = dynamic(napTasks);
+const BudgetTabV2 = dynamic(napBudget);
+const GuestsTabV2 = dynamic(napGuests);
+const VendorsTabV2 = dynamic(napVendors);
+const DayTabV2 = dynamic(napDay);
+const StyleTabV2 = dynamic(napStyle);
+function taiTruocCacTab() {
+  const chay = () => [napTasks, napBudget, napGuests, napVendors, napDay, napStyle].forEach((f) => void f().catch(() => {}));
+  const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+  if (w.requestIdleCallback) w.requestIdleCallback(chay);
+  else setTimeout(chay, 1500);
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    KẾ HOẠCH CƯỚI — giao diện mới. Cùng props và cùng thao tác (`onOp`) với
@@ -74,6 +91,9 @@ export default function PlannerViewV2({
   const { replies, unmatched } = usePlannerReplies(data, plan);
   const xlsx = usePlanExport({ data, plan, today, replies });
   const stats = taskStats(plan.tasks, data.auto, plan.wedding_date, today);
+  useEffect(() => {
+    taiTruocCacTab();
+  }, []);
 
   const setTab = (t: PlannerTab) => {
     setTabState(t);

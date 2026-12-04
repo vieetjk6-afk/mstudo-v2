@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { ArrowLeft, CalendarHeart } from "lucide-react";
 import { btn } from "@/components/v2/kit";
 import { todayVN } from "@/lib/date";
 import { useTheme } from "@/lib/theme";
 import type { StudioBrandInfo } from "@/lib/studio-brand";
-import WeddingEditor from "@/app/thiep/sua/[token]/WeddingEditor";
 import { PortalGateV2, PortalLoadingV2 } from "../PortalShellV2";
 import PlannerViewV2 from "./PlannerViewV2";
 import { useWeddingPlanner } from "./usePlanner";
+
+// Trình sửa thiệp là phần NẶNG nhất (mẫu thiệp, nhạc, bản đồ, khách mời…) mà chỉ
+// mở khi khách bấm "Thiệp cưới" → tải riêng lúc cần, không nằm trong lượt mở trang.
+const WeddingEditor = dynamic(() => import("@/app/thiep/sua/[token]/WeddingEditor"), { ssr: false });
 
 /* ═══════════════════════════════════════════════════════════════════════════
    KẾ HOẠCH CƯỚI — trang thật, giao diện mới (/portal/<token>/ke-hoach khi
