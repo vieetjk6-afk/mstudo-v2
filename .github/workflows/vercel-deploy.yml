@@ -59,7 +59,7 @@ jobs:
     needs: kiem-thu
     # Kiểm thử đạt, hoặc được chủ động bỏ qua. Hỏng / bị huỷ thì không deploy.
     if: ${{ always() && (needs.kiem-thu.result == 'success' || needs.kiem-thu.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
