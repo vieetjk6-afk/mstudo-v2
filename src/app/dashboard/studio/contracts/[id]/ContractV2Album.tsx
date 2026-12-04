@@ -356,6 +356,8 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
             clientName={f.client_name}
             clientMessenger={f.client_messenger}
             giftInvitation={contract.gift_invitation}
+            giftOff={contract.gift_invitation_off}
+            giftZalo={contract.gift_invitation_zalo}
             combo={giftCombo && !plannerComingSoon}
             reportage={isWeddingReportage(pkgInput)}
           />

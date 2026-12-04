@@ -379,7 +379,15 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
         ? db.from("albums").select("id, slug, title, status, is_gallery, phase").in("id", linkedIds).then((r) => (r.data ?? []) as LinkedRow[])
         : Promise.resolve([] as LinkedRow[]),
       // Free wedding-invitation gift linked to this contract (if the studio made one).
-      db.from("wedding_invitations").select("slug, edit_token, published").eq("contract_id", cId).maybeSingle(),
+      // Studio TẮT tặng thiệp cho hợp đồng (gift_invitation_off) → khách không thấy
+      // thiệp. Thiếu cột (chưa chạy thiep_tuy_chon_hop_dong.sql) thì coi như bật.
+      (async () => {
+        const [inv, off] = await Promise.all([
+          db.from("wedding_invitations").select("slug, edit_token, published").eq("contract_id", cId).maybeSingle(),
+          db.from("studio_contracts").select("gift_invitation_off").eq("id", cId).maybeSingle(),
+        ]);
+        return (off.data as { gift_invitation_off?: boolean | null } | null)?.gift_invitation_off ? { data: null } : inv;
+      })(),
       // Free Love Story page linked to this contract (if the studio made one).
       db.from("story_pages").select("slug, edit_token, published").eq("contract_id", cId).maybeSingle(),
       getFeatureFlags(),

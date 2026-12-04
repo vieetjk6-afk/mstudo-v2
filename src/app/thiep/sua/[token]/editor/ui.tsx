@@ -264,7 +264,7 @@ export function GuestsPasswordField({ value, onChange, guestsUrl }: { value?: st
 }
 
 export function AudioUpload({ onUpload, onChange, currentUrl }: { onUpload: (f: File) => Promise<{ url?: string; error?: string }>; onChange: (url: string | null) => void; currentUrl?: string }) {
-  const { ref, busy, localErr, onInput, clear } = useAudioPick(onUpload, onChange);
+  const { ref, busy, localErr, fresh, onInput, clear } = useAudioPick(onUpload, onChange);
   const yt = parseYoutubeMusic(currentUrl);
   return (
     <div className="space-y-2">
@@ -292,7 +292,7 @@ export function AudioUpload({ onUpload, onChange, currentUrl }: { onUpload: (f: 
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Link này là trang nghe nhạc chứ không phải file nhạc nên thiệp không phát được. Hãy dán link YouTube hoặc tải file mp3 lên.</p>
       ) : (
         <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2">
-          <p className="mb-1 text-xs font-medium text-green-700">Đã có nhạc nền — nghe thử:</p>
+          <p className="mb-1 text-xs font-medium text-green-700">{fresh ? "Đã tải nhạc lên — nghe thử, rồi bấm Lưu để thiệp có nhạc:" : "Đã có nhạc nền — nghe thử:"}</p>
           <audio src={currentUrl} controls preload="none" className="w-full" />
         </div>
       ))}

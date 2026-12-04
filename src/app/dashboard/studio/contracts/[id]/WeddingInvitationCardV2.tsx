@@ -22,7 +22,9 @@ export default function WeddingInvitationCardV2(props: WeddingInvitationProps) {
       tone="red"
       title="Thiệp cưới online tặng khách"
       badge={
-        inv ? (
+        w.off ? (
+          <Badge tone="gray">Đã tắt</Badge>
+        ) : inv ? (
           <Badge tone={inv.published ? "green" : "gray"} dot>
             {inv.published ? "Đang hiển thị" : "Chưa xuất bản"}
           </Badge>
@@ -31,7 +33,9 @@ export default function WeddingInvitationCardV2(props: WeddingInvitationProps) {
         ) : undefined
       }
       desc={
-        combo
+        w.off
+          ? "Đã tắt tặng thiệp cho hợp đồng này — không tự tạo / gửi, khách không thấy thiệp."
+          : combo
           ? inv
             ? "Khách sửa thiệp ngay trong trang Quà cưới — gửi link ở thẻ Kế hoạch cưới phía trên."
             : "Thiệp tự tạo khi khách mở trang Quà cưới lần đầu (gửi link ở thẻ Kế hoạch cưới phía trên)."
@@ -40,14 +44,27 @@ export default function WeddingInvitationCardV2(props: WeddingInvitationProps) {
             : "Tạo thiệp cưới online miễn phí — khách tự điền nội dung & ảnh, chia sẻ cho quan khách."
       }
       action={
-        !inv ? (
+        !inv && !w.off ? (
           <button type="button" onClick={w.create} disabled={w.creating} className={btn("secondary", "sm")}>
             {w.creating ? <Loader2 size={15} className="animate-spin" /> : <Heart size={15} />} Tạo thiệp cưới
           </button>
         ) : undefined
       }
     >
-      {!inv && (
+      <div className="rounded-[12px] px-3 py-1" style={{ background: "var(--sf2)" }}>
+        <Switch
+          checked={!w.off}
+          disabled={w.savingGift}
+          onChange={() => w.toggleOff()}
+          label="Tặng thiệp cưới online cho hợp đồng này"
+          desc={
+            w.off
+              ? "Đang tắt — không tự tạo, không gửi khách, ẩn thiệp khỏi trang hợp đồng / Quà cưới của khách."
+              : "Tắt để không tặng: không tự tạo / gửi thiệp, ẩn thiệp khỏi trang của khách."
+          }
+        />
+      </div>
+      {!inv && !w.off && (
         <div className="rounded-[12px] px-3 py-1" style={{ background: "var(--sf2)" }}>
           <Switch
             checked={w.autoOn}
@@ -62,12 +79,25 @@ export default function WeddingInvitationCardV2(props: WeddingInvitationProps) {
               reportage
                 ? "Gói phóng sự cưới — được tặng sẵn. Tắt nếu không muốn tặng hợp đồng này."
                 : "Gói này không phải phóng sự cưới — bật để tặng thiệp cho khách."
-            } Gửi link sửa qua Zalo, chưa nối Zalo thì gửi email. Đổi số ngày hoặc tắt cho mọi hợp đồng ở Dịch vụ → Việc tự động.`}
+            } ${w.zalo ? "Gửi link sửa qua Zalo, chưa nối Zalo thì gửi email." : "Chỉ gửi link qua email (đã tắt Zalo)."} Đổi số ngày hoặc tắt cho mọi hợp đồng ở Dịch vụ → Việc tự động.`}
           />
+          {w.autoOn && (
+            <Switch
+              checked={w.zalo}
+              disabled={w.savingGift}
+              onChange={() => w.toggleZalo()}
+              label="Thông báo tặng thiệp cho khách qua Zalo"
+              desc={
+                w.zalo
+                  ? "Tắt để không nhắn Zalo — chỉ gửi email (không có email thì studio nhận việc gửi link tay)."
+                  : "Đang tắt — không nhắn Zalo; gửi email nếu có, không thì studio nhận việc gửi link tay."
+              }
+            />
+          )}
         </div>
       )}
       {w.err && <Callout tone="red">{w.err}</Callout>}
-      {inv && (
+      {inv && !w.off && (
         <>
           {combo ? (
             <LinkRow icon={Pencil} label="Khách sửa trong trang Quà cưới" url={w.editUrl}>

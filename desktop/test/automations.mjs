@@ -350,6 +350,7 @@ check(
   check("không phải gói phóng sự → không tặng", run(psc({ reportage: false }), gift, [], today).length, 0);
   check("không phải phóng sự nhưng studio chọn TẶNG → tặng", run(psc({ reportage: false, giftInvitation: true }), gift, [], today).length, 1);
   check("gói phóng sự nhưng studio chọn KHÔNG tặng → thôi", run(psc({ giftInvitation: false }), gift, [], today).length, 0);
+  check("studio TẮT HẲN tặng thiệp (dù đã chọn tặng) → thôi", run(psc({ giftInvitation: true, giftOff: true }), gift, [], today).length, 0);
   check("đã có thiệp (studio tạo tay) → không tạo thêm", run(psc({ hasInvitation: true }), gift, [], today).length, 0);
   check("khách chưa ký, mới gửi hợp đồng → chưa tặng", run(psc({ signedAt: null, status: "sent" }), gift, [], today).length, 0);
   check("chưa ký nhưng khách đã duyệt → tặng", run(psc({ signedAt: null, status: "approved" }), gift, [], today).length, 1);

@@ -73,6 +73,10 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     db.from("studio_contracts").select("wedding_planner").eq("id", cId).maybeSingle(),
     getFeatureFlags(),
   ]);
+  // Studio TẮT tặng thiệp cho hợp đồng → không tự tạo, không hiện thiệp. Đọc
+  // riêng: thiếu cột (chưa chạy thiep_tuy_chon_hop_dong.sql) thì coi như bật.
+  const { data: giftRow } = await db.from("studio_contracts").select("gift_invitation_off").eq("id", cId).maybeSingle();
+  const giftOff = !!(giftRow as { gift_invitation_off?: boolean | null } | null)?.gift_invitation_off;
   // "Sắp ra mắt": khách chưa được thấy trang này — trừ hợp đồng của tài khoản
   // admin, đường để admin thử trọn vòng trước khi mở (xem plannerComingSoon).
   if (plannerComingSoon(flags) && ownerObj?.role !== "admin") {
@@ -185,8 +189,8 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
   // đợi luật tự tặng (một tháng trước ngày cưới). Ngày cưới lấy theo kế hoạch;
   // giờ và địa điểm của hợp đồng chỉ điền khi hợp đồng quay chụp chính ngày cưới
   // (hợp đồng prewedding thì đó là giờ, chỗ đi chụp).
-  let invRow = inv as InvRow | null;
-  if (combo && !invRow && !planLocked) {
+  let invRow = giftOff ? null : (inv as InvRow | null);
+  if (combo && !invRow && !planLocked && !giftOff) {
     const intake = contract.intake as { groom?: { name?: string }; bride?: { name?: string } } | null;
     const weddingDay = shootsWeddingDay(pkg);
     const made = await createInvitationForContract(db, {
