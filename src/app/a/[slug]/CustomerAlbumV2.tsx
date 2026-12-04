@@ -333,7 +333,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
         {/* TÌM THEO SỐ BIB / CHỮ — chỉ khi studio đã quét chữ album này. */}
         {a.textSearch && !a.shareMode && (
           <div className="mt-3">
-            <TextSearchBar slug={album.slug} password={a.password} active={a.textFilter} shown={a.visiblePhotos.length} onChange={a.setTextFilter} />
+            <TextSearchBar slug={album.slug} password={a.access || a.password} active={a.textFilter} shown={a.visiblePhotos.length} onChange={a.setTextFilter} />
           </div>
         )}
 
@@ -578,7 +578,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
             <>
             {/* Khoanh chỗ cần sửa — không có ở link chia sẻ (người xem không phải khách). */}
             {!a.shareMode && (
-              <PhotoEditButton slug={album.slug} password={a.password} photo={lbPhoto} wm={a.wm} className={iconBtn()} style={{ color: "#fff" }} />
+              <PhotoEditButton slug={album.slug} password={a.access || a.password} photo={lbPhoto} wm={a.wm} className={iconBtn()} style={{ color: "#fff" }} />
             )}
             {album.allowDownload ? (
               <button

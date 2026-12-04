@@ -222,7 +222,7 @@ export default function GalleryViewV2(props: GalleryViewProps) {
         {/* TÌM THEO SỐ BIB / CHỮ — album sự kiện studio đã quét chữ. */}
         {g.textSearch && !g.shareMode && (
           <div className="mt-3">
-            <TextSearchBar slug={gallery.slug} password={g.password} active={g.textFilter} shown={g.visible.length} onChange={g.setTextFilter} />
+            <TextSearchBar slug={gallery.slug} password={g.access || g.password} active={g.textFilter} shown={g.visible.length} onChange={g.setTextFilter} />
           </div>
         )}
 
@@ -387,7 +387,7 @@ export default function GalleryViewV2(props: GalleryViewProps) {
           reserve={g.shareMode && !g.allowDownload ? 80 : 168}
           topActions={
             !g.shareMode && !isVideo(lb) ? (
-              <PhotoEditButton slug={gallery.slug} password={g.password} photo={lb} wm={g.wm} className={iconBtn()} style={{ color: "#fff" }} />
+              <PhotoEditButton slug={gallery.slug} password={g.access || g.password} photo={lb} wm={g.wm} className={iconBtn()} style={{ color: "#fff" }} />
             ) : null
           }
           actions={<GalleryViewerActions g={g} photo={lb} />}

@@ -34,8 +34,9 @@ async function vaoCua(albumId: string): Promise<{ loi: NextResponse } | { db: Re
 
 const loiJson = (e: unknown) => {
   const msg = e instanceof Error ? e.message : String(e);
+  console.error("[text-local]", msg);
   const thieuCot = /text_tokens|text_scanned_at|does not exist|schema cache/i.test(msg);
-  return NextResponse.json({ ok: false, error: thieuCot ? "thieu_bang" : "loi_may_chu", detail: msg.slice(0, 300) }, { status: 500 });
+  return NextResponse.json({ ok: false, error: thieuCot ? "thieu_bang" : "loi_may_chu" }, { status: 500 });
 };
 
 export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {

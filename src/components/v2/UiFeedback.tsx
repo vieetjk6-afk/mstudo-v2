@@ -88,7 +88,7 @@ export default function UiFeedback({
       open={open}
       onClose={onClose}
       icon={leaving ? Undo2 : MessageSquareHeart}
-      title={leaving ? "Về giao diện cũ?" : "Góp ý giao diện mới"}
+      title={leaving ? "Về giao diện cũ?" : "Góp ý giao diện"}
       desc={
         leaving
           ? "Dữ liệu giữ nguyên, bạn có thể bật lại giao diện mới bất cứ lúc nào. Nếu có điều gì chưa ổn, cho mstudo biết nhé (không bắt buộc)."

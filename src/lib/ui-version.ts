@@ -1,6 +1,7 @@
 /* GIAO DIỆN — khung mới là giao diện DUY NHẤT.
  *
- * Giao diện cũ đã bỏ: mọi studio và mọi trang khách luôn vẽ khung mới. Cookie
+ * Giao diện cũ đã bỏ: mọi studio và mọi trang khách luôn vẽ khung mới (tài
+ * khoản thường không có khu studio thì giữ khung header cũ — xem resolveUi). Cookie
  * "mstudo_ui" còn sót trong trình duyệt (ai từng chọn "v1") bị bỏ qua. Module
  * THƯỜNG, cố ý KHÔNG "use client" (giống theme-boot.ts): layout server đọc các
  * hằng ở đây ngay lần render đầu.
@@ -20,9 +21,14 @@ export type UiState = {
   active: boolean;
 };
 
-/** Giao diện cho một người: luôn là khung mới. */
-export function resolveUi(): UiState {
-  return { eligible: true, active: true };
+/**
+ * Giao diện cho một người: khung mới cho MỌI tài khoản có khu studio (có gói
+ * studio, admin, nhân viên studio). Tài khoản thường (tier "none") không có khung
+ * studio — DashboardChrome vẽ header cũ cho họ — nên các trang của họ cũng phải
+ * vẽ bản cũ, nếu không component V2 nằm ngoài lớp .ui-v2 và mất hết kiểu.
+ */
+export function resolveUi(coKhuStudio: boolean): UiState {
+  return { eligible: coKhuStudio, active: coKhuStudio };
 }
 
 /**

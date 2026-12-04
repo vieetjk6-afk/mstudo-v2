@@ -29,11 +29,41 @@ function phat(slug: string, k: Kho) {
   nghe.get(slug)?.forEach((f) => f());
 }
 
+/**
+ * Khoá khách cho yêu cầu sửa ảnh: chuỗi ngẫu nhiên giữ trong trình duyệt, gửi
+ * kèm header x-edit-key. Server chỉ trả / cho duyệt yêu cầu khớp khoá này —
+ * người khác cầm cùng link album không thấy yêu cầu của mình. Trình duyệt chặn
+ * localStorage thì dùng khoá trong bộ nhớ (mất khi tải lại trang).
+ */
+let khoaTam: string | null = null;
+function khoaKhach(): string {
+  const tao = () => {
+    const b = new Uint8Array(24);
+    crypto.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  };
+  try {
+    let k = localStorage.getItem("mstudo-edit-key");
+    if (!k || !/^[A-Za-z0-9_-]{32,128}$/.test(k)) {
+      k = tao();
+      localStorage.setItem("mstudo-edit-key", k);
+    }
+    return k;
+  } catch {
+    return (khoaTam ??= tao());
+  }
+}
+const dauKhach = (password: string, json = false): Record<string, string> => ({
+  ...(json ? { "Content-Type": "application/json" } : {}),
+  ...(password ? { "x-album-password": password } : {}),
+  "x-edit-key": khoaKhach(),
+});
+
 async function nap(slug: string, password: string, ep = false) {
   if (dangNap.has(slug) || (!ep && kho.get(slug)?.ds)) return;
   dangNap.add(slug);
   try {
-    const r = await fetch(`/api/album/${encodeURIComponent(slug)}/edit-requests`, { headers: password ? { "x-album-password": password } : {}, cache: "no-store" });
+    const r = await fetch(`/api/album/${encodeURIComponent(slug)}/edit-requests`, { headers: dauKhach(password), cache: "no-store" });
     const d = (await r.json().catch(() => ({}))) as { yeuCau?: EditRequest[]; error?: string };
     phat(slug, Array.isArray(d.yeuCau) ? { ds: d.yeuCau, loi: null } : { ds: kho.get(slug)?.ds ?? null, loi: d.error ?? `http-${r.status}` });
   } catch {
@@ -69,6 +99,7 @@ function capNhat(slug: string, y: EditRequest) {
 const LOI: Record<string, string> = {
   vung_khoanh_sai: "Hãy khoanh ít nhất một chỗ trên ảnh.",
   qua_nhieu_yeu_cau: "Album đang có quá nhiều yêu cầu chưa xử lý — nhắn trực tiếp cho studio nhé.",
+  thieu_khoa: "Trình duyệt đang chặn bộ nhớ trang — hãy tắt chế độ ẩn danh rồi thử lại.",
   rate_limited: "Bạn gửi hơi nhanh — thử lại sau ít giây.",
   wrong_password: "Cần nhập mật khẩu album trước.",
   khong_duoc_phep: "Yêu cầu này vừa đổi trạng thái — tải lại để xem.",
@@ -183,7 +214,7 @@ function PhotoEditSheet({
     try {
       const r = await fetch(`/api/album/${encodeURIComponent(slug)}/edit-requests`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: dauKhach(password, true),
         body: JSON.stringify({ photoId: photo.id, marks, note, password: password || undefined }),
       });
       const d = (await r.json().catch(() => ({}))) as { yeuCau?: EditRequest; error?: string };
@@ -336,7 +367,7 @@ function YeuCauDaGui({ y, slug, password, before }: { y: EditRequest; slug: stri
     try {
       const r = await fetch(`/api/album/${encodeURIComponent(slug)}/edit-requests`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: dauKhach(password, true),
         body: JSON.stringify({ id: y.id, action, note: them, password: password || undefined }),
       });
       const d = (await r.json().catch(() => ({}))) as { yeuCau?: EditRequest; error?: string };

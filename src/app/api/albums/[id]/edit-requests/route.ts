@@ -28,8 +28,9 @@ async function vaoCua(albumId: string): Promise<{ loi: NextResponse } | { db: Re
 
 const loi = (e: unknown) => {
   const msg = e instanceof Error ? e.message : String(e);
+  console.error("[edit-requests]", msg);
   const thieuBang = /photo_edit_requests|does not exist|schema cache/i.test(msg);
-  return NextResponse.json({ error: thieuBang ? "thieu_bang" : "loi_may_chu", detail: msg.slice(0, 300) }, { status: 500 });
+  return NextResponse.json({ error: thieuBang ? "thieu_bang" : "loi_may_chu" }, { status: 500 });
 };
 
 export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
