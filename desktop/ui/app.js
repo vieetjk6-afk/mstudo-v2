@@ -556,9 +556,17 @@ async function prepareContract(id, resync = false) {
 // trăm lần/ngày), vừa tốn server vừa ngập nhật ký lỗi. Bấm tay (force) bỏ qua.
 const PLAN_FAIL_BACKOFF_MS = 10 * 60 * 1000;
 const planFail = new Map(); // contractId → { at, msg }
+// Máy chủ bảo BỎ QUA (409: chưa ký, chưa nối Drive…) cũng phải nhớ. Trước đây
+// không nhớ: mỗi hợp đồng chưa ký trong danh sách "đang thực hiện" bị gọi lại
+// prepare MỖI 10 GIÂY — mỗi lượt 3 truy vấn Supabase, cả ngày lẫn đêm. Hợp đồng
+// đổi (ký xong → updated_at đổi) thì hỏi lại ngay; không đổi thì 30 phút/lần.
+const PLAN_SKIP_TTL_MS = 30 * 60 * 1000;
+const planSkip = new Map(); // contractId → { at, updatedAt, skip }
 async function getPlan(id, updatedAt, force = false) {
   const c = planCache.get(id);
   if (!force && c && Date.now() - c.at < PLAN_TTL_MS && (!updatedAt || c.updatedAt === updatedAt)) return c;
+  const sk = planSkip.get(id);
+  if (!force && sk && Date.now() - sk.at < PLAN_SKIP_TTL_MS && sk.updatedAt === (updatedAt || null)) return { skip: sk.skip };
   const f = planFail.get(id);
   if (!force && f && Date.now() - f.at < PLAN_FAIL_BACKOFF_MS) throw new Error(f.msg);
   let plan;
@@ -569,7 +577,11 @@ async function getPlan(id, updatedAt, force = false) {
     throw e;
   }
   planFail.delete(id);
-  if (plan.skip) return { skip: plan.skip };
+  if (plan.skip) {
+    planSkip.set(id, { at: Date.now(), updatedAt: updatedAt || null, skip: plan.skip });
+    return { skip: plan.skip };
+  }
+  planSkip.delete(id);
   // pathSegments = [Gốc, Loại dịch vụ, Thang N, Tên hợp đồng]; bản server cũ chỉ
   // có folderName (+ rootFolderName) → dựng tạm để vẫn chạy.
   const segments = Array.isArray(plan.pathSegments) && plan.pathSegments.length
