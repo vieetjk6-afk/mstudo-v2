@@ -63,6 +63,14 @@ export async function syncAlbumPhotos(
 
   let total = 0;
   let added = 0;
+  // Ảnh còn lại sau lượt đồng bộ — tính ngay trong bộ nhớ để khỏi đọc lại toàn
+  // bộ bảng photos chỉ để kiểm ảnh bìa (album vài nghìn ảnh = vài trăm KB mỗi
+  // lượt). Nguồn đọc lỗi giữ nguyên ảnh cũ của nó.
+  const remaining = new Set<string>();
+  let firstId: string | null = null;
+  for (const [sid, m] of bySource) {
+    if (sid === "none") for (const driveId of m.keys()) remaining.add(driveId);
+  }
 
   for (const source of (sources ?? []) as any[]) {
     let files: { id: string; name: string; mimeType?: string }[];
@@ -73,6 +81,7 @@ export async function syncAlbumPhotos(
       folderName = resolved.folderName;
     } catch (e) {
       errors.push(`${source.name}: ${e instanceof Error ? e.message : "unknown"}`);
+      for (const driveId of bySource.get(source.id)?.keys() ?? []) remaining.add(driveId);
       continue;
     }
 
@@ -82,6 +91,8 @@ export async function syncAlbumPhotos(
 
     const fileIds = new Set(files.map((f) => f.id));
     total += files.length;
+    for (const id of fileIds) remaining.add(id);
+    if (!firstId && files[0]) firstId = files[0].id;
 
     const prev = bySource.get(source.id);
     if (prev) {
@@ -107,14 +118,23 @@ export async function syncAlbumPhotos(
     }
   }
 
-  // Đặt ảnh bìa = ảnh đầu nếu chưa có / bìa cũ đã biến mất.
-  const all = await fetchAllPhotos(client, albumId, "drive_file_id");
-  if (all.length > 0) {
-    const ids = new Set(all.map((p) => p.drive_file_id));
-    const coverId = album?.cover_url?.match(/id=([a-zA-Z0-9_-]+)/)?.[1];
-    if (!album?.cover_url || (coverId && !ids.has(coverId))) {
-      await client.from("albums").update({ cover_url: coverImageUrl(all[0].drive_file_id) }).eq("id", albumId);
+  // Đặt ảnh bìa = ảnh đầu nếu chưa có / bìa cũ đã biến mất. Chỉ hỏi database
+  // (MỘT dòng) khi thật sự phải đổi bìa.
+  const coverId = album?.cover_url?.match(/id=([a-zA-Z0-9_-]+)/)?.[1];
+  if (remaining.size > 0 && (!album?.cover_url || (coverId && !remaining.has(coverId)))) {
+    let first = firstId;
+    if (!first) {
+      const { data: top } = await client
+        .from("photos")
+        .select("drive_file_id")
+        .eq("album_id", albumId)
+        .order("position")
+        .order("id")
+        .limit(1)
+        .maybeSingle();
+      first = (top?.drive_file_id as string | undefined) ?? null;
     }
+    if (first) await client.from("albums").update({ cover_url: coverImageUrl(first) }).eq("id", albumId);
   }
 
   return { total, added, errors };

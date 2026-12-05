@@ -2,11 +2,21 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner } from "@/lib/desktop/auth";
 import { ensureContractDriveTree, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
-import { syncAlbumPhotos } from "@/lib/album-sync";
+import { requestContractResync } from "@/lib/desktop/album-resync";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
 import { contractBaseName } from "@/lib/desktop/contract-doc";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Hợp đồng vừa lỗi Drive → nhớ lỗi vài phút, trả lại ngay mà không gọi Drive.
+ * App desktop bản cũ (≤ 1.2.2) gọi lại prepare mỗi 10 giây cho hợp đồng lỗi —
+ * một lỗi "File not found" từng lên 416 lượt — mỗi lượt vừa đọc database vừa
+ * gọi Drive. Nhớ trong bộ nhớ của instance (không bền, nhưng instance ấm được
+ * dùng lại nên chặn được gần hết); bấm tay (manual) thì bỏ qua để thử lại ngay.
+ */
+const FAIL_TTL_MS = 5 * 60 * 1000;
+const recentFail = new Map<string, { at: number; error: string }>();
 
 /**
  * Chuẩn bị đồng bộ Drive cho 1 hợp đồng ĐÃ KÝ:
@@ -23,12 +33,17 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const contractId = body?.contractId;
   if (!contractId) return NextResponse.json({ error: "missing_contract" }, { status: 400 });
+  const failKey = `${auth.ownerId}:${contractId}`;
+  const prevFail = recentFail.get(failKey);
+  if (prevFail && !body?.manual && Date.now() - prevFail.at < FAIL_TTL_MS) {
+    return NextResponse.json({ error: prevFail.error, cached: true }, { status: 502, headers: { "Retry-After": "300" } });
+  }
 
   const db = createAdminClient();
   const { data: contract } = await db
     .from("studio_contracts")
     .select(
-      "id, owner_id, code, title, client_name, client_phone, event_date, shoot_type, service_id, status, client_signed_at, drive_folder_id, drive_tree, drive_make_photo, drive_make_video, selection_album_id, gallery_album_id"
+      "id, owner_id, code, title, client_name, client_phone, event_date, shoot_type, service_id, status, client_signed_at, drive_folder_id, drive_tree, drive_make_photo, drive_make_video, selection_album_id, gallery_album_id, drive_synced_at"
     )
     .eq("id", contractId)
     .maybeSingle();
@@ -48,9 +63,12 @@ export async function POST(req: Request) {
   try {
     tree = await ensureContractDriveTree(auth.ownerId, contract as ContractForDrive);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "drive_failed";
-    return NextResponse.json({ error: `drive_failed: ${msg}` }, { status: 502 });
+    const error = `drive_failed: ${e instanceof Error ? e.message : "unknown"}`;
+    recentFail.set(failKey, { at: Date.now(), error });
+    if (recentFail.size > 500) recentFail.delete(recentFail.keys().next().value as string);
+    return NextResponse.json({ error }, { status: 502, headers: { "Retry-After": "300" } });
   }
+  recentFail.delete(failKey);
   if ("error" in tree) return NextResponse.json({ error: tree.error }, { status: 409 });
 
   const albums = await wireContractAlbums(auth.ownerId, contract as ContractForDrive, tree.tree);
@@ -74,16 +92,16 @@ export async function POST(req: Request) {
     }
   }
 
+  // Đồng bộ lại ảnh album: gom — vừa đồng bộ chưa lâu thì chỉ ghi nợ, máy chủ
+  // trả bù sau (xem src/lib/desktop/album-resync.ts). manual = studio bấm tay.
+  let resync: "synced" | "deferred" | undefined;
   if (body?.resync) {
     const ids = [albums.selectionAlbumId, albums.galleryAlbumId].filter(Boolean) as string[];
-    for (const id of ids) {
-      try {
-        await syncAlbumPhotos(db, id);
-      } catch {
-        /* bỏ qua — lần sau thử lại */
-      }
-    }
-    await db.from("studio_contracts").update({ drive_synced_at: new Date().toISOString() }).eq("id", contract.id);
+    resync = await requestContractResync(
+      db,
+      body?.manual ? { id: contract.id, drive_synced_at: null } : (contract as { id: string; drive_synced_at?: string | null }),
+      ids
+    );
   }
 
   return NextResponse.json({
@@ -96,5 +114,6 @@ export async function POST(req: Request) {
     hasVideo: contract.drive_make_video === true,
     selectionAlbumId: albums.selectionAlbumId,
     galleryAlbumId: albums.galleryAlbumId,
+    ...(resync ? { resync } : {}),
   });
 }
