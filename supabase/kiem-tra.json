@@ -38,6 +38,7 @@
     "migrations/anh_in_tang.sql",
     "migrations/anh_in_album_le.sql",
     "migrations/thiep_tang_tu_dong.sql",
+    "migrations/thiep_tuy_chon_hop_dong.sql",
     "migrations/ke_hoach_cuoi.sql",
     "migrations/ke_hoach_cuoi_mo_rong.sql",
     "migrations/luu_chon_anh_tung_phan.sql",
@@ -57,6 +58,8 @@
     "migrations/ma_so_khong_trung.sql",
     "migrations/hop_dong_cap_nhat_theo_con.sql",
     "migrations/bao_mat_ra_soat_11_2026.sql",
+    "migrations/tim_theo_chu.sql",
+    "migrations/yeu_cau_sua_anh.sql",
     "migrations/phan_quyen_vai_tro_hop_dong.sql"
   ],
   "muc": [
@@ -913,6 +916,14 @@
       ]
     },
     {
+      "file": "migrations/thiep_tuy_chon_hop_dong.sql",
+      "mo_ta": "Tuỳ chọn tặng thiệp của từng hợp đồng: tắt hẳn tặng thiệp, bật/tắt gửi link thiệp qua Zalo (chạy SAU thiep_tang_tu_dong)",
+      "bang": [],
+      "cot": [
+        "studio_contracts.gift_invitation_off"
+      ]
+    },
+    {
       "file": "migrations/ke_hoach_cuoi.sql",
       "mo_ta": "Kế hoạch cưới của khách trên cổng khách: việc cần làm, ngân sách, lịch trình ngày cưới + bật/tắt theo hợp đồng",
       "bang": [
@@ -1054,6 +1065,25 @@
         "studio_code_seq"
       ],
       "cot": []
+    },
+    {
+      "file": "migrations/tim_theo_chu.sql",
+      "mo_ta": "Tìm ảnh theo số BIB / chữ trên ảnh (album sự kiện)",
+      "bang": [],
+      "cot": [
+        "photos.text_scanned_at",
+        "photos.text_tokens"
+      ]
+    },
+    {
+      "file": "migrations/yeu_cau_sua_anh.sql",
+      "mo_ta": "Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau",
+      "bang": [
+        "photo_edit_requests"
+      ],
+      "cot": [
+        "photo_edit_requests.requester_hash"
+      ]
     }
   ]
 }

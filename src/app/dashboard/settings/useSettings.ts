@@ -114,13 +114,6 @@ export function useSettings(settings: SiteSettings | null, initialFeedbacks: Fee
     FEATURE_FLAGS.find((x) => x.key === key)!.apply(cur, locked);
     set("feature_flags" as keyof SiteSettings, cur as never);
   }
-  /** Giao diện mới (thử nghiệm) — xem @/lib/ui-version. */
-  const uiV2Value = flags?.ui_v2 ?? "admin";
-  function setUiV2(v: string) {
-    const cur = { ...((form.feature_flags as Flags) ?? {}) };
-    if (v === "admin") delete cur.ui_v2; else cur.ui_v2 = v;
-    set("feature_flags" as keyof SiteSettings, cur as never);
-  }
 
   // ── Feedback ─────────────────────────────────────────────────────────────
   const [feedbacks, setFeedbacks] = useState<Feedback[]>(initialFeedbacks);
@@ -148,7 +141,7 @@ export function useSettings(settings: SiteSettings | null, initialFeedbacks: Fee
 
   return {
     form, setForm, set, str, saving, msg, save,
-    flagLocked, setFlagLocked, uiV2Value, setUiV2,
+    flagLocked, setFlagLocked,
     feedbacks, handleFeedback,
   };
 }

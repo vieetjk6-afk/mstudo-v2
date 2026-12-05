@@ -26,11 +26,12 @@ export const fmtTime = (s: string | null) => {
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-// Repo chứa GitHub Releases của bản cài desktop. Mặc định vẫn là repo CŨ vì nó
-// CÔNG KHAI: mstudo-v2 là repo riêng tư, nên cả trang Releases lẫn GitHub API của
-// nó đều trả 404 cho trình duyệt của studio. Khi nào có repo công khai mới cho
-// bản cài thì đặt NEXT_PUBLIC_DESKTOP_RELEASES_REPO, không phải sửa code.
-const RELEASES_REPO = process.env.NEXT_PUBLIC_DESKTOP_RELEASES_REPO || "vieetjk01/Studio";
+// Repo chứa GitHub Releases của bản cài desktop: KÊNH TỰ CẬP NHẬT công khai —
+// cùng repo app đi tìm bản mới (RELEASE_REPO trong desktop/ui/app.js) và workflow
+// đẩy file cài lên (RELEASE_CHANNEL_REPO). mstudo-v2 là repo riêng tư nên trình
+// duyệt của studio đọc ra 404. Repo cũ vieetjk01/Studio đã thôi nhận bản mới
+// (12/2026) — để mặc định ở đó thì nút tải trên web phát bản cũ mãi mãi.
+const RELEASES_REPO = process.env.NEXT_PUBLIC_DESKTOP_RELEASES_REPO || "vieetjk6-afk/mstudo-desktop";
 const RELEASES_PAGE = `https://github.com/${RELEASES_REPO}/releases`;
 
 export function useDesktopPanel() {

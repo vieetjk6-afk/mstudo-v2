@@ -48,13 +48,16 @@ check("kênh cập nhật KHÔNG phải repo mã nguồn (repo riêng tư)", lc(
 // Bước đẩy phải thật sự nằm trong workflow (không chỉ có biến).
 check("workflow có bước đẩy bản cài lên kênh cập nhật", /repository:\s*\$\{\{\s*env\.RELEASE_CHANNEL_REPO\s*\}\}/.test(wf), true);
 check("bước đẩy dùng secret RELEASE_TOKEN", /token:\s*\$\{\{\s*secrets\.RELEASE_TOKEN\s*\}\}/.test(wf), true);
-// Kênh CŨ (nếu còn bước chuyển tiếp): phải chạy sau một secret riêng, để tắt
-// được bằng cách xoá secret mà không phải sửa workflow, và để thiếu token thì
-// build chỉ cảnh báo chứ không đỏ.
-if (/LEGACY_CHANNEL_REPO:/.test(wf)) {
-  check("kênh cũ chạy sau secret riêng LEGACY_RELEASE_TOKEN", /token:\s*\$\{\{\s*secrets\.LEGACY_RELEASE_TOKEN\s*\}\}/.test(wf), true);
-  check("kênh cũ KHÔNG phải kênh chính (đã chuyển sang repo mới)", lc(pick(wf, /LEGACY_CHANNEL_REPO:\s*(\S+)/, "LEGACY_CHANNEL_REPO")) === lc(channelRepo), false);
-}
+// Kênh CŨ vieetjk01/studio đã bỏ (12/2026, token hết hạn, mọi máy đã lên 1.2.x).
+check("workflow không còn đẩy lên kênh cũ", /LEGACY_CHANNEL_REPO|LEGACY_RELEASE_TOKEN/.test(wf), false);
+// Nút "Tải app desktop" trên dashboard lấy file .exe mới nhất từ đúng kênh này —
+// trỏ chỗ khác thì studio cài mới nhận bản cũ.
+const web = read("../../src/app/dashboard/studio/desktop/useDesktopPanel.ts");
+check(
+  "nút tải trên web mặc định trỏ đúng kênh cập nhật",
+  lc(pick(web, /NEXT_PUBLIC_DESKTOP_RELEASES_REPO \|\| "([^"]+)"/, "RELEASES_REPO mặc định trên web")),
+  lc(channelRepo)
+);
 
 /* ── Rust chỉ cho tải file cài từ đúng kênh đó ────────────────────────────── */
 // download_and_run CHẠY file .exe tải về. Nới cái allowlist này ra là biến nó

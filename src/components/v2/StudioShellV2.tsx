@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Sun, Moon, MonitorSmartphone, LogOut, Menu, X as XIcon, Gift, Link2, UserCircle,
-  MessageSquare, Bell, Crown, Plus, ChevronDown, Check, Undo2, Palette,
+  MessageSquare, Bell, Crown, Plus, ChevronDown, Check, Palette,
   Pin, PinOff, SlidersHorizontal, ArrowUp, ArrowDown, RotateCcw, MessageSquareHeart,
 } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -17,7 +17,7 @@ import DownloadAppButton from "@/components/DownloadAppButton";
 import MobileTabBarV2 from "@/components/v2/MobileTabBarV2";
 import UiFeedback from "@/components/v2/UiFeedback";
 import { UiV2Provider } from "@/components/v2/UiV2Context";
-import { setAccentCookie, setNavPinsCookie, setUiVersion } from "@/components/v2/ui-switch";
+import { setAccentCookie, setNavPinsCookie } from "@/components/v2/ui-switch";
 import { Drawer } from "@/components/v2/kit-client";
 import { btn, iconBtn } from "@/components/v2/kit";
 import { DEFAULT_PINS, MAX_PINS } from "@/lib/nav-pins";
@@ -35,7 +35,7 @@ import {
 import type { ChromeProfile } from "@/lib/types";
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   KHUNG GIAO DIỆN MỚI (thử nghiệm) — thay StudioShell khi người dùng bật công
+   KHUNG GIAO DIỆN MỚI — khung studio duy nhất (giao diện cũ đã bỏ; xem @/lib/ui-version). Trước đây thay StudioShell khi người dùng bật công
    tắc (xem @/lib/ui-version). Nội dung từng màn vẫn là component cũ: khung này
    chỉ đổi menu, topbar, thanh tab điện thoại và bộ màu (lớp .ui-v2 ở
    globals.css), nên mọi dữ liệu và chức năng giữ nguyên.
@@ -377,7 +377,6 @@ export default function StudioShellV2({
   const [viewAs, setViewAs] = useState<string | null>(null);
   const [accent, setAccent] = useState<AccentKey>(accentInit);
   const [open, setOpen] = useState<string[]>([]);
-  const [switching, setSwitching] = useState(false);
   const [pins, setPinsState] = useState<string[]>(() => navPins ?? [...DEFAULT_PINS]);
   const [customizing, setCustomizing] = useState(false);
   /** Hộp góp ý đang mở: góp ý thường, hay hỏi nhanh lúc bấm "Về giao diện cũ". */
@@ -437,12 +436,6 @@ export default function StudioShellV2({
   function pickAccent(k: AccentKey) {
     setAccent(k);
     setAccentCookie(k);
-  }
-
-  function backToOld() {
-    setSwitching(true);
-    setUiVersion("v1");
-    router.refresh();
   }
 
   const menuLink = "v2-menu flex items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium";
@@ -552,15 +545,12 @@ export default function StudioShellV2({
 
       <div className="py-1.5" style={{ borderTop: "1px solid var(--bd2)" }}>
         <button type="button" onClick={() => { setAvatarOpen(false); setFeedback("feedback"); }} className={`${menuLink} w-full`}>
-          <MessageSquareHeart size={16} /> Góp ý giao diện mới
-        </button>
-        <button type="button" onClick={() => { setAvatarOpen(false); setFeedback("leave"); }} disabled={switching} className={`${menuLink} w-full disabled:opacity-60`}>
-          <Undo2 size={16} /> {switching ? "Đang chuyển…" : "Về giao diện cũ"}
+          <MessageSquareHeart size={16} /> Góp ý giao diện
         </button>
         <button type="button" onClick={signOut} className={`${menuLink} w-full`} style={{ color: "var(--rd)" }}>
           <LogOut size={16} /> Đăng xuất
         </button>
-        <p className="px-3 pt-1 text-[11px]" style={{ color: "var(--tx3)" }}>Giao diện mới (thử nghiệm) · {APP_VERSION}</p>
+        <p className="px-3 pt-1 text-[11px]" style={{ color: "var(--tx3)" }}>mstudo · {APP_VERSION}</p>
       </div>
     </>
   );
@@ -735,7 +725,7 @@ export default function StudioShellV2({
       <PetBuddy />
 
       <CustomizeNavDrawer open={customizing} onClose={() => setCustomizing(false)} groups={groups} pins={pins} setPins={setPins} />
-      <UiFeedback mode={feedback ?? "feedback"} open={feedback !== null} onClose={() => setFeedback(null)} onLeave={backToOld} />
+      <UiFeedback mode={feedback ?? "feedback"} open={feedback !== null} onClose={() => setFeedback(null)} />
     </div>
     </UiV2Provider>
   );

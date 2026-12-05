@@ -42,7 +42,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "not_signed" }, { status: 409 });
   }
 
-  const tree = await ensureContractDriveTree(auth.ownerId, contract as ContractForDrive);
+  // Lỗi Drive (thư mục mất, token hết hạn…) trả JSON rõ ràng cho desktop thay vì
+  // ném 500 trần.
+  let tree: Awaited<ReturnType<typeof ensureContractDriveTree>>;
+  try {
+    tree = await ensureContractDriveTree(auth.ownerId, contract as ContractForDrive);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "drive_failed";
+    return NextResponse.json({ error: `drive_failed: ${msg}` }, { status: 502 });
+  }
   if ("error" in tree) return NextResponse.json({ error: tree.error }, { status: 409 });
 
   const albums = await wireContractAlbums(auth.ownerId, contract as ContractForDrive, tree.tree);

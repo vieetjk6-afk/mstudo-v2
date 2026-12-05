@@ -381,6 +381,21 @@ async function findOrCreateFolder(drive: any, name: string, parentId: string): P
   return mkFolder(drive, name, parentId);
 }
 
+/**
+ * Thư mục còn dùng được không. CHỈ trả `false` khi Drive nói rõ là mất (404) hoặc
+ * đã vào thùng rác; lỗi khác (mạng, quota, 5xx) coi như còn — tránh tạo gốc mới
+ * chỉ vì Drive chập chờn.
+ */
+async function folderAlive(drive: any, fileId: string): Promise<boolean> {
+  try {
+    const res = await drive.files.get({ fileId, fields: "id, trashed" });
+    return res?.data?.trashed !== true;
+  } catch (e: any) {
+    const code = e?.code ?? e?.status ?? e?.response?.status;
+    return !(code === 404 || code === "404");
+  }
+}
+
 /** Thư mục GỐC mặc định của studio (studio_drive). create=true → tạo nếu chưa có. */
 async function ensureRootFolder(
   db: any,
@@ -391,6 +406,15 @@ async function ensureRootFolder(
 ): Promise<{ rootId: string | null; rootName: string }> {
   const rootName = cleanFolderName(row.root_folder_name || "") || ROOT_FOLDER_NAME;
   let rid = row.root_folder_id;
+  // Thư mục gốc đã lưu có thể không còn: studio xoá/chuyển vào thùng rác, hoặc
+  // kết nối lại bằng tài khoản Google KHÁC (upsert giữ root cũ, scope drive.file
+  // không thấy thư mục của tài khoản trước). Khi đó mọi lần tạo thư mục con nổ
+  // "File not found: <rootId>" và /api/desktop/drive/prepare lỗi mãi. Soi trước,
+  // mất thật (404 / thùng rác) thì quên id cũ để tạo lại bên dưới.
+  if (rid && create && !(await folderAlive(drive, rid))) {
+    rid = null;
+    await db.from("studio_drive").update({ root_folder_id: null, updated_at: new Date().toISOString() }).eq("owner_id", ownerId);
+  }
   if (!rid && create) {
     rid = await mkFolder(drive, rootName, null);
     await db.from("studio_drive").update({ root_folder_id: rid, updated_at: new Date().toISOString() }).eq("owner_id", ownerId);

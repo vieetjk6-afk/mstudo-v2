@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.2.2"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.2.3"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -525,10 +525,24 @@ async function prepareContract(id, resync = false) {
 // Lấy cây thư mục hợp đồng — cache theo updated_at: hợp đồng không đổi thì dùng
 // lại plan cũ (tối đa 6 giờ), đổi (đổi tên/ngày/loại dịch vụ…) thì gọi lại server.
 // force=true (bấm tay) → luôn hỏi lại server.
+// Hợp đồng vừa lỗi prepare (Drive lỗi, server 5xx) → nghỉ một lúc rồi mới hỏi
+// lại. Trước đây vòng nhanh 10s gọi lại prepare liên tục cho hợp đồng lỗi (hàng
+// trăm lần/ngày), vừa tốn server vừa ngập nhật ký lỗi. Bấm tay (force) bỏ qua.
+const PLAN_FAIL_BACKOFF_MS = 10 * 60 * 1000;
+const planFail = new Map(); // contractId → { at, msg }
 async function getPlan(id, updatedAt, force = false) {
   const c = planCache.get(id);
   if (!force && c && Date.now() - c.at < PLAN_TTL_MS && (!updatedAt || c.updatedAt === updatedAt)) return c;
-  const plan = await prepareContract(id, false);
+  const f = planFail.get(id);
+  if (!force && f && Date.now() - f.at < PLAN_FAIL_BACKOFF_MS) throw new Error(f.msg);
+  let plan;
+  try {
+    plan = await prepareContract(id, false);
+  } catch (e) {
+    planFail.set(id, { at: Date.now(), msg: e instanceof Error ? e.message : String(e) });
+    throw e;
+  }
+  planFail.delete(id);
   if (plan.skip) return { skip: plan.skip };
   // pathSegments = [Gốc, Loại dịch vụ, Thang N, Tên hợp đồng]; bản server cũ chỉ
   // có folderName (+ rootFolderName) → dựng tạm để vẫn chạy.

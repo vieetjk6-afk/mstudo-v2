@@ -390,7 +390,7 @@ export function GuestsPasswordV2({ value, onChange, guestsUrl }: { value?: strin
 
 /* ── Nhạc nền: tải file + nghe thử ───────────────────────────────────────── */
 export function AudioV2({ onUpload, onChange, currentUrl }: { onUpload: UploadAudio; onChange: (url: string | null) => void; currentUrl?: string }) {
-  const { ref, busy, localErr, pick, onInput, clear } = useAudioPick(onUpload, onChange);
+  const { ref, busy, localErr, fresh, pick, onInput, clear } = useAudioPick(onUpload, onChange);
   const yt = parseYoutubeMusic(currentUrl);
   return (
     <div className="flex flex-col gap-3">
@@ -422,7 +422,9 @@ export function AudioV2({ onUpload, onChange, currentUrl }: { onUpload: UploadAu
         <Callout tone="amber">Link này là trang nghe nhạc chứ không phải file nhạc nên thiệp không phát được. Hãy dán link YouTube hoặc tải file mp3 lên.</Callout>
       ) : (
         <div className="flex flex-col gap-2 rounded-[12px] p-3" style={{ background: "var(--gnS)" }}>
-          <p className="text-[12.5px] font-semibold" style={{ color: "var(--gn)" }}>Đã có nhạc nền — nghe thử:</p>
+          <p className="text-[12.5px] font-semibold" style={{ color: "var(--gn)" }}>
+            {fresh ? "Đã tải nhạc lên — nghe thử, rồi bấm Lưu để thiệp có nhạc:" : "Đã có nhạc nền — nghe thử:"}
+          </p>
           <audio src={currentUrl} controls preload="none" className="w-full" />
         </div>
       ))}

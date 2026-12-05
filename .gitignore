@@ -42,6 +42,8 @@ desktop/test/.cache/
 # Trọng số face-api + WASM TensorFlow cho trình duyệt — chép từ node_modules ở
 # postinstall/prebuild (scripts/chep-mediapipe.mjs)
 public/face-model/
+# OCR tìm theo số BIB — chép ở postinstall/prebuild (scripts/chep-mediapipe.mjs)
+public/ocr/
 
 # Cấu hình riêng của trình soạn thảo
 .vscode/

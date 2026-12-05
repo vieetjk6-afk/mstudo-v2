@@ -21,6 +21,7 @@ import { triggerDownload } from "@/lib/download";
 import { useFullImageWidth } from "@/lib/use-img-width";
 import { studioUrl } from "@/lib/hosts";
 import type { DriveFolder } from "@/components/DriveFolderLinks";
+import type { TextFilter } from "@/components/album/TextSearchBar";
 import { duplicatesToHide, type DuplicateGroup } from "@/lib/photo-ai";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -86,6 +87,8 @@ export type CustomerAlbumProps = {
   faceScan?: TienDoQuet | null;
   /** Khách được tự tìm ảnh có mình trên máy (không cần studio quét trước). */
   faceSelfScan?: boolean;
+  /** Album đã được studio quét chữ (số BIB) → hiện ô tìm theo chữ. */
+  textSearch?: boolean;
   studioName?: string;
   logoUrl?: string | null;
   /** Domain riêng của studio — link chia sẻ phải mang tên miền đó, không phải mstudo.com. */
@@ -111,6 +114,7 @@ export function useCustomerAlbum({
   initialPeople,
   faceScan = null,
   faceSelfScan = false,
+  textSearch = false,
   studioName = "Studio",
   studioHost = null,
 }: CustomerAlbumProps) {
@@ -134,12 +138,16 @@ export function useCustomerAlbum({
   const [scan, setScan] = useState<TienDoQuet | null>(faceScan);
   /** Người đang lọc. null = không lọc. */
   const [personId, setPersonId] = useState<string | null>(null);
+  /** Lọc theo số BIB / chữ trên ảnh (@/components/album/TextSearchBar). null = không lọc. */
+  const [textFilter, setTextFilter] = useState<TextFilter | null>(null);
 
   const [password, setPassword] = useState("");
   // Vé mở khoá do /access phát ra (album có mật khẩu). Đính kèm mọi lượt ghi /
   // đồng bộ lựa chọn để máy chủ biết khách đã nhập đúng mật khẩu. Album không mật
   // khẩu thì vé rỗng và server không đòi.
   const accessRef = useRef<string>("");
+  // Bản state của vé để thanh tìm chữ / yêu cầu sửa ảnh gửi vé thay mật khẩu.
+  const [accessTok, setAccessTok] = useState("");
   const [pwError, setPwError] = useState(false);
   const [pwLoading, setPwLoading] = useState(false);
 
@@ -586,6 +594,7 @@ export function useCustomerAlbum({
       setPwLoading(false);
     }
     accessRef.current = typeof data.access === "string" ? data.access : "";
+    setAccessTok(accessRef.current);
     setPhotos(data.photos ?? []);
     setSources(data.sources ?? []);
     setDriveFolders(data.driveFolders ?? []);
@@ -627,7 +636,8 @@ export function useCustomerAlbum({
     const tabbed = activeTab === "all" ? photos : photos.filter((p) => p.source_id === activeTab);
     // Lọc theo người TRƯỚC mọi luật khác: nó là câu hỏi "cho tôi xem ảnh của mẹ
     // tôi", còn "đã chọn / không thích" là cách xem TRONG tập ảnh đó.
-    const base = filterByPerson(tabbed, activePerson);
+    const byPerson = filterByPerson(tabbed, activePerson);
+    const base = textFilter ? byPerson.filter((p) => textFilter.ids.has(p.id)) : byPerson;
     // Luật lọc (kể cả "ảnh không thích biến khỏi lưới") nằm ở lib dùng chung với
     // route lưu lựa chọn — xem src/lib/album-dislike.ts.
     const viewed = filterByView(base, { view, selected, disliked, shareSet });
@@ -636,7 +646,7 @@ export function useCustomerAlbum({
     // Ẩn bản trùng CHỈ ở tab "tất cả": vào tab "ảnh đã chọn" mà vẫn bị giấu bớt
     // thì khách đếm lại lựa chọn của mình sẽ ra thiếu.
     return dupHidden && view === "all" ? shown.filter((p) => !dupHidden.has(p.id)) : shown;
-  }, [photos, activeTab, activePerson, view, selected, disliked, shareSet, dupHidden, onlyUnpicked]);
+  }, [photos, activeTab, activePerson, textFilter, view, selected, disliked, shareSet, dupHidden, onlyUnpicked]);
   const selectedPhotos = useMemo(() => photos.filter((p) => selected.has(p.id)), [photos, selected]);
 
   /** Dãy ảnh khung xem đang lật qua — xem ghi chú ở `lbGroup`. */
@@ -849,6 +859,8 @@ export function useCustomerAlbum({
     // mở khoá
     unlocked,
     password,
+    /** Vé mở khoá (album có mật khẩu) — gửi thay mật khẩu, không tốn lượt đoán. */
+    access: accessTok,
     setPassword,
     pwError,
     pwLoading,
@@ -861,8 +873,11 @@ export function useCustomerAlbum({
     people,
     upsertPerson,
     selfScan: faceSelfScan,
+    textSearch,
     scan,
     personId,
+    textFilter,
+    setTextFilter,
     setPersonId,
     activePerson,
     driveIdOf,

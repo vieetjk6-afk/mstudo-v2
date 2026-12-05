@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import EditRequestsCard from "./EditRequestsCard";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -277,6 +278,9 @@ export default function AlbumEditorV2({
           xong thì đưa về để khách chọn ảnh tiếp.
         </Callout>
       )}
+
+      {/* Khách khoanh chỗ cần sửa — tự ẩn khi chưa có yêu cầu nào. */}
+      <EditRequestsCard albumId={album.id} />
 
       <div ref={tabsRef} className="flex flex-col gap-4" style={{ scrollMarginTop: 80 }}>
         <Tabs<TabV2> label="Nội dung album" value={tab} onChange={setTab} options={tabs} />

@@ -119,6 +119,8 @@ const KEEP = new Set([
   "studio_bookings.deposit_token", "studio_mini_sessions.token", "studio_quotes.client_token", "wedding_invitations.edit_token",
   "story_pages.edit_token", "desktop_devices.token_hash", "crew_account.calendar_token", "studio_vouchers.public_token",
   "studio_pricelist.list_key", "studio_crew_roles.key", "studio_automation_log.dedupe_key",
+  // Từ khoá chữ đọc được trên ảnh (số BIB…) — dữ liệu tìm kiếm, không phải bí mật.
+  "photos.text_tokens",
 ]);
 const undecided = [];
 for (const t of BACKUP_TABLES) {

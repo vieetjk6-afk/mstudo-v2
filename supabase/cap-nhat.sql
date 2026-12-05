@@ -1055,6 +1055,49 @@ alter table public.studio_code_seq enable row level security;
 
 
 -- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/yeu_cau_sua_anh.sql — Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ============================================================================
+-- YÊU CẦU SỬA ẢNH — khách KHOANH chỗ cần sửa ngay trên ảnh
+--
+-- Thay cho tin nhắn "tấm 245 làm mịn da giúp em": khách mở ảnh trong album,
+-- khoanh một hay vài vùng, ghi chú, gửi. Studio thấy đúng tấm, đúng chỗ; sửa
+-- xong dán link file đã sửa → khách xem TRƯỚC/SAU rồi bấm Duyệt hoặc Sửa tiếp.
+--
+-- Trạng thái: moi → dang_sua → da_sua → duyet
+--             (da_sua → moi khi khách bấm "Sửa tiếp")
+-- Luật chuyển trạng thái nằm ở src/lib/photo-edit.ts (có kiểm thử).
+--
+-- marks: [{x, y, rx, ry}] — tâm và bán kính hình elip, chuẩn hoá 0…1 theo
+-- khung ảnh, nên vẽ lại đúng chỗ ở mọi cỡ ảnh.
+--
+-- Chạy trong Supabase SQL Editor. An toàn khi chạy lại.
+-- ============================================================================
+create table if not exists public.photo_edit_requests (
+  id                  uuid primary key default gen_random_uuid(),
+  album_id            uuid not null references public.albums (id) on delete cascade,
+  photo_id            uuid not null references public.photos (id) on delete cascade,
+  marks               jsonb not null default '[]'::jsonb,
+  note                text not null default '',
+  status              text not null default 'moi'
+                        check (status in ('moi', 'dang_sua', 'da_sua', 'duyet')),
+  -- File đã sửa trên Google Drive (studio dán link) → khách xem trước/sau.
+  after_drive_file_id text,
+  -- Lời nhắn của studio cho khách ("đã làm sáng mặt, giữ nguyên nền").
+  studio_reply        text,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now()
+);
+
+-- RLS: chủ album (và admin) CHỈ ĐỌC. Mọi lượt ghi (khách lẫn studio) đi qua API
+-- route bằng service role, nơi đã kiểm ảnh thuộc album, trạng thái, độ dài…
+-- Cho ghi thẳng qua PostgREST thì chủ album gắn được photo_id của album người
+-- khác vào yêu cầu của mình và đọc ngược tên / file Drive của ảnh đó.
+alter table public.photo_edit_requests enable row level security;
+
+
+-- ══════════════════════════════════════════════════════════════════════════
 -- PHẦN 2 — CỘT BỔ SUNG, CHỈ MỤC, HÀM, TRIGGER, DỮ LIỆU MẶC ĐỊNH
 -- ══════════════════════════════════════════════════════════════════════════
 
@@ -3337,6 +3380,42 @@ notify pgrst, 'reload schema';
 
 
 -- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/thiep_tuy_chon_hop_dong.sql — Tuỳ chọn tặng thiệp của từng hợp đồng: tắt hẳn tặng thiệp, bật/tắt gửi link thiệp qua Zalo (chạy SAU thiep_tang_tu_dong)
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ============================================================================
+-- TUỲ CHỌN TẶNG THIỆP CƯỚI ONLINE CỦA TỪNG HỢP ĐỒNG
+--
+-- Hai công tắc studio bật/tắt ngay trong trang hợp đồng (thẻ "Thiệp cưới online
+-- tặng khách"):
+--
+--   • gift_invitation_off = true  → TẮT HẲN tặng thiệp cho hợp đồng này: không tự
+--     tạo/gửi trước ngày cưới, không tự tạo khi khách mở trang Quà cưới, và thiệp
+--     (nếu đã có) không hiện trong cổng khách. Mặc định false.
+--   • gift_invitation_zalo = false → khi tự tặng thiệp, KHÔNG nhắn link qua Zalo
+--     (vẫn gửi email nếu có, không thì giao studio việc gửi link tay). Mặc định
+--     true.
+--
+-- Bản web chịu được lúc CHƯA chạy file này: thiếu cột thì coi như mặc định
+-- (tặng, có gửi Zalo).
+--
+-- Chạy 1 lần trong Supabase SQL Editor. An toàn khi chạy lại.
+-- ============================================================================
+
+alter table public.studio_contracts
+  add column if not exists gift_invitation_off boolean not null default false,
+  add column if not exists gift_invitation_zalo boolean not null default true;
+
+comment on column public.studio_contracts.gift_invitation_off is
+  'Tắt hẳn tặng thiệp cưới online cho hợp đồng: không tự tạo/gửi, ẩn thiệp khỏi cổng khách.';
+
+comment on column public.studio_contracts.gift_invitation_zalo is
+  'Tự tặng thiệp: có nhắn link sửa thiệp cho khách qua Zalo không (false = chỉ email / việc gửi tay).';
+
+notify pgrst, 'reload schema';
+
+
+-- ══════════════════════════════════════════════════════════════════════════
 -- ▶ migrations/ke_hoach_cuoi.sql — Kế hoạch cưới của khách trên cổng khách: việc cần làm, ngân sách, lịch trình ngày cưới + bật/tắt theo hợp đồng
 -- ══════════════════════════════════════════════════════════════════════════
 
@@ -4823,6 +4902,77 @@ create trigger sites_guard_domain
 
 
 -- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/tim_theo_chu.sql — Tìm ảnh theo số BIB / chữ trên ảnh (album sự kiện)
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ============================================================================
+-- TÌM ẢNH THEO SỐ BIB / CHỮ TRÊN ẢNH (album sự kiện: giải chạy, hội thao…)
+--
+-- Studio bấm "Quét chữ" ở trang album → TRÌNH DUYỆT STUDIO đọc chữ trên từng
+-- ảnh (OCR, @/lib/photo-text-browser) rồi gửi lên đúng danh sách TỪ KHOÁ đã
+-- chuẩn hoá. Máy chủ không chạy OCR, không tốn CPU Vercel. Khách gõ "1234" là
+-- ra những tấm có số áo 1234.
+--
+-- Chỉ là HAI CỘT trên photos, không phải bảng mới:
+--   • text_tokens     — từ khoá đã chuẩn hoá (IN HOA, bỏ dấu). Rỗng = quét rồi
+--                       mà không thấy chữ nào.
+--   • text_scanned_at — dấu "đã quét". Phải có riêng vì ảnh không có chữ cũng
+--                       là đã quét (cùng lý do với faces_scanned_at).
+--
+-- Album không bao giờ được quét chữ thì hai cột này để trống: không tốn gì.
+-- Chạy trong Supabase SQL Editor. An toàn khi chạy lại.
+-- ============================================================================
+
+alter table public.photos
+  add column if not exists text_tokens text[] not null default '{}';
+
+alter table public.photos
+  add column if not exists text_scanned_at timestamptz;
+
+-- Khách tìm: photos.album_id = ? AND text_tokens @> '{1234}'. Chỉ mục ĐẦY ĐỦ,
+-- không phải chỉ mục một phần (where text_tokens <> '{}'): Postgres không tự
+-- suy ra "@> '{1234}'" kéo theo "mảng khác rỗng", nên chỉ mục một phần sẽ không
+-- bao giờ được dùng. Mảng rỗng gần như không chiếm chỗ trong GIN.
+create index if not exists photos_text_tokens_gin
+  on public.photos using gin (text_tokens);
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/yeu_cau_sua_anh.sql — Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau
+-- ══════════════════════════════════════════════════════════════════════════
+
+create index if not exists photo_edit_requests_album_idx
+  on public.photo_edit_requests (album_id, created_at desc);
+
+create index if not exists photo_edit_requests_open_idx
+  on public.photo_edit_requests (album_id) where status in ('moi', 'dang_sua');
+
+-- Khoá khách: sha256 của chuỗi ngẫu nhiên trình duyệt khách tự giữ. Mỗi khách
+-- chỉ thấy / duyệt yêu cầu của mình dù cả nhóm dùng chung link album. Dòng cũ
+-- (null) vẫn hiện cho mọi khách của album đó.
+alter table public.photo_edit_requests add column if not exists requester_hash text;
+
+create index if not exists photo_edit_requests_requester_idx
+  on public.photo_edit_requests (album_id, requester_hash);
+
+-- Chặn dữ liệu quá cỡ / sai dạng kể cả khi ghi thẳng vào bảng. NOT VALID: không
+-- quét lại dòng cũ, chỉ áp cho dòng ghi mới.
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'photo_edit_requests_gioi_han') then
+    alter table public.photo_edit_requests add constraint photo_edit_requests_gioi_han check (
+      jsonb_typeof(marks) = 'array'
+      and jsonb_array_length(marks) <= 8
+      and length(note) <= 1000
+      and coalesce(length(studio_reply), 0) <= 500
+      and (after_drive_file_id is null or after_drive_file_id ~ '^[A-Za-z0-9_-]{10,200}$')
+      and (requester_hash is null or requester_hash ~ '^[0-9a-f]{64}$')
+    ) not valid;
+  end if;
+end $$;
+
+
+-- ══════════════════════════════════════════════════════════════════════════
 -- ▶ migrations/phan_quyen_vai_tro_hop_dong.sql — Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)
 -- ══════════════════════════════════════════════════════════════════════════
 
@@ -5784,6 +5934,21 @@ create policy crew_shift_plan_read on public.crew_shift_plan
       where sc.phone = crew_shift_plan.phone
         and public.is_studio_member(sc.owner_id)
     )
+  );
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/yeu_cau_sua_anh.sql — Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau
+-- ══════════════════════════════════════════════════════════════════════════
+
+drop policy if exists photo_edit_requests_owner_rw on public.photo_edit_requests;
+
+drop policy if exists photo_edit_requests_owner_read on public.photo_edit_requests;
+
+create policy photo_edit_requests_owner_read on public.photo_edit_requests
+  for select using (
+    exists (select 1 from public.albums a
+            where a.id = album_id and (a.owner_id = auth.uid() or public.is_admin()))
   );
 
 

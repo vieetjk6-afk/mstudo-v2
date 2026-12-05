@@ -326,7 +326,8 @@ function Detail({
                   <>
                     <span className="mt-0.5 block truncate text-[12.5px] font-semibold">{g.lock.customer_name || "Khách"}</span>
                     <span className="block truncate text-[12px]" style={{ color: "var(--tx2)" }}>{g.lock.customer_phone}</span>
-                    <span className="mt-1 block text-[11.5px] font-semibold" style={{ color: toneFg(STATE_TONE[g.state]) }}>
+                    {/* Số phút đếm theo đồng hồ máy — server và trình duyệt lệch nhau một phút là thường. */}
+                    <span suppressHydrationWarning className="mt-1 block text-[11.5px] font-semibold" style={{ color: toneFg(STATE_TONE[g.state]) }}>
                       {g.state === "held" ? `Chờ cọc · còn ${holdMinutesLeft(g.lock.hold_expires_at, now)}′` : "Đã đặt"}
                     </span>
                   </>
@@ -457,7 +458,7 @@ function Detail({
                 </p>
                 {dep.deposit_code ? <p className="mt-1 text-[12.5px]" style={{ color: "var(--tx3)" }}>Nội dung chuyển khoản: <b style={{ color: "var(--tx2)" }}>{dep.deposit_code}</b></p> : null}
                 {picked.state === "held" ? (
-                  <p className="mt-1 text-[12.5px]" style={{ color: toneFg("amber") }}>
+                  <p suppressHydrationWarning className="mt-1 text-[12.5px]" style={{ color: toneFg("amber") }}>
                     Giữ chỗ thêm {holdMinutesLeft(picked.lock.hold_expires_at, now)} phút. Hết hạn mà khách chưa báo chuyển, khung tự trống lại.
                   </p>
                 ) : null}

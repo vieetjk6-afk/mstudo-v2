@@ -109,6 +109,7 @@ const ORDER = [
   ["migrations/anh_in_tang.sql", "Ảnh in tặng: số ảnh in theo hợp đồng + khách chọn ảnh in trong album giao khách"],
   ["migrations/anh_in_album_le.sql", "Ảnh in tặng cho album lẻ: số ảnh in nhập ngay trong album (chạy SAU anh_in_tang)"],
   ["migrations/thiep_tang_tu_dong.sql", "Tự tặng thiệp cưới online trước ngày cưới: lựa chọn tặng / không tặng của từng hợp đồng"],
+  ["migrations/thiep_tuy_chon_hop_dong.sql", "Tuỳ chọn tặng thiệp của từng hợp đồng: tắt hẳn tặng thiệp, bật/tắt gửi link thiệp qua Zalo (chạy SAU thiep_tang_tu_dong)"],
   ["migrations/ke_hoach_cuoi.sql", "Kế hoạch cưới của khách trên cổng khách: việc cần làm, ngân sách, lịch trình ngày cưới + bật/tắt theo hợp đồng"],
   ["migrations/ke_hoach_cuoi_mo_rong.sql", "Kế hoạch cưới mở rộng: khách mời & xếp bàn, nhà cung cấp, đội hỗ trợ, đồ cần mang, ảnh cần chụp, phong cách (chạy SAU ke_hoach_cuoi)"],
   ["migrations/luu_chon_anh_tung_phan.sql", "Lưu lựa chọn ảnh của khách theo phần chênh trong một transaction: hàm save_album_selection (chạy SAU album_dislikes)"],
@@ -131,6 +132,8 @@ const ORDER = [
   // Siết RLS họ hợp đồng theo vai trò + chi nhánh + is_active. PHẢI đứng CUỐI:
   // nó thay policy mà schema.sql, rls_thanh_vien_hop_dong, contract_addenda…
   // đã tạo, và hàm is_studio_member mà nhiều file khai lại.
+  ["migrations/tim_theo_chu.sql", "Tìm ảnh theo số BIB / chữ trên ảnh (album sự kiện)"],
+  ["migrations/yeu_cau_sua_anh.sql", "Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau"],
   ["migrations/phan_quyen_vai_tro_hop_dong.sql", "Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)"],
 ];
 
@@ -189,6 +192,7 @@ const MOI = [
   "migrations/anh_in_tang.sql",
   "migrations/anh_in_album_le.sql",
   "migrations/thiep_tang_tu_dong.sql",
+  "migrations/thiep_tuy_chon_hop_dong.sql",
   "migrations/ke_hoach_cuoi.sql",
   "migrations/ke_hoach_cuoi_mo_rong.sql",
   "migrations/luu_chon_anh_tung_phan.sql",
@@ -208,6 +212,8 @@ const MOI = [
   "migrations/ma_so_khong_trung.sql",
   "migrations/hop_dong_cap_nhat_theo_con.sql",
   "migrations/bao_mat_ra_soat_11_2026.sql",
+  "migrations/tim_theo_chu.sql",
+  "migrations/yeu_cau_sua_anh.sql",
   "migrations/phan_quyen_vai_tro_hop_dong.sql",
 ];
 

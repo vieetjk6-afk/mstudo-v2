@@ -63,15 +63,17 @@ export function useAudioPick(onUpload: UploadAudio, onChange: (url: string | nul
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [localErr, setLocalErr] = useState<string | null>(null);
+  // Vừa tải xong: nhạc mới nằm trong bản nháp, chưa vào thiệp đến khi bấm Lưu.
+  const [fresh, setFresh] = useState(false);
   const onInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]; if (!f) return;
-    setLocalErr(null); setBusy(true);
+    setLocalErr(null); setFresh(false); setBusy(true);
     const r = await onUpload(f); setBusy(false);
-    if (r.url) onChange(r.url); else setLocalErr(r.error || "Tải nhạc thất bại.");
+    if (r.url) { onChange(r.url); setFresh(true); } else setLocalErr(r.error || "Tải nhạc thất bại.");
     if (ref.current) ref.current.value = "";
   };
-  const clear = () => { setLocalErr(null); onChange(null); };
-  return { ref, busy, localErr, pick: () => ref.current?.click(), onInput, clear };
+  const clear = () => { setLocalErr(null); setFresh(false); onChange(null); };
+  return { ref, busy, localErr, fresh, pick: () => ref.current?.click(), onInput, clear };
 }
 
 export type MapNote =
