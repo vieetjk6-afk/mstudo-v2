@@ -824,8 +824,18 @@ async function checkAccount() {
 }
 
 // ─── Xuất Excel ──────────────────────────────────────────────────────────────
+// Lượt xuất TỰ ĐỘNG hỏng → nghỉ 2 giờ, tối đa 3 lượt/ngày. Trước đây hỏng ở bất
+// kỳ bước nào (ghi file, một file Excel…) là 10 phút sau tải lại NGUYÊN bản sao
+// lưu (kèm ảnh chữ ký) — cả trăm lượt/ngày mỗi máy, mà lỗi thì im lặng.
+const EXPORT_FAIL_WAIT_MS = 2 * 3600 * 1000;
+const EXPORT_FAIL_MAX_PER_DAY = 3;
+function exportDangNghi() {
+  const f = cfg.exportFail;
+  if (!f || f.date !== today()) return false;
+  return f.n >= EXPORT_FAIL_MAX_PER_DAY || Date.now() - f.at < EXPORT_FAIL_WAIT_MS;
+}
 async function runExports(manual = false) {
-  if (busy("export") || !cfg.token || !cfg.dir || (!manual && dangNghi())) return;
+  if (busy("export") || !cfg.token || !cfg.dir || (!manual && (dangNghi() || exportDangNghi()))) return;
   busyOn("export");
   try {
     // have=<phiên bản lần xuất trước>: dữ liệu không đổi → máy chủ trả 304 rỗng,
@@ -839,6 +849,12 @@ async function runExports(manual = false) {
     }
     const backup = r.body_b64;
     await invoke("write_file_b64", { path: join(cfg.dir, "SaoLuu", `mstudo-backup-${today()}.json`), contentsB64: backup });
+    // Bản sao lưu đã nằm trên đĩa → nhớ số phiên bản NGAY, để lượt sau (nếu Excel
+    // phía dưới hỏng) máy chủ trả 304 thay vì gửi lại cả cục.
+    {
+      const m0 = /"data_version":"([^"]+)"/.exec(b64ToText(backup.slice(0, 800)));
+      if (m0) { cfg.lastExportVer = m0[1]; saveCfg(); }
+    }
     for (const [type, folder] of EXPORTS) {
       const b64 = await apiB64(`/api/desktop/export?type=${type}`);
       await invoke("write_file_b64", { path: join(cfg.dir, folder, `${folder}_${today()}.xlsx`), contentsB64: b64 });
@@ -852,9 +868,13 @@ async function runExports(manual = false) {
     const m = /"data_version":"([^"]+)"/.exec(head);
     cfg.lastExportVer = m ? m[1] : null;
     cfg.lastExportDate = today(); saveCfg(); refreshStats();
+    delete cfg.exportFail; saveCfg();
     log("Đã xuất Excel + sao lưu JSON.");
   } catch (e) {
-    if (manual) log("Không xuất được Excel: " + (e.message || e), "err");
+    const f = cfg.exportFail && cfg.exportFail.date === today() ? cfg.exportFail : { date: today(), n: 0, at: 0 };
+    f.n++; f.at = Date.now();
+    cfg.exportFail = f; saveCfg();
+    log(`Không xuất được Excel / sao lưu: ${e.message || e}` + (manual ? "" : ` (lần ${f.n} hôm nay — thử lại sau 2 giờ)`), manual ? "err" : "warn");
   } finally {
     busyOff("export");
   }
