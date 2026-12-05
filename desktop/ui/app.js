@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.2.3"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.2.4"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -140,17 +140,35 @@ function renderLog() {
     .join("");
 }
 
+// ─── Tạm nghỉ khi máy chủ TỪ CHỐI quyền ──────────────────────────────────────
+// Trước đây máy bị từ chối (gói hết hạn, tài khoản khoá…) vẫn hỏi lại mỗi 10
+// giây suốt ngày đêm: ~12.000 lượt/ngày, mỗi lượt 2 truy vấn Supabase, mà câu
+// trả lời không bao giờ đổi. Bị từ chối một lần → các vòng TỰ ĐỘNG nghỉ 30 phút;
+// bấm tay vẫn chạy ngay (và chạy được thì hết nghỉ).
+const NGHI_KHI_TU_CHOI_MS = 30 * 60 * 1000;
+let _nghiDen = 0;
+const dangNghi = () => Date.now() < _nghiDen;
+/** true nếu `status` là từ chối quyền (401/402/403) — đã xử lý + bật nghỉ. */
+function xetTuChoi(status) {
+  if (status !== 401 && status !== 402 && status !== 403) return false;
+  if (status === 401) onRevoked();
+  if (status === 402) setPlanLocked(true);
+  if (!dangNghi()) log(`Máy chủ từ chối (HTTP ${status}) — tạm dừng đồng bộ tự động 30 phút.`, "warn");
+  _nghiDen = Date.now() + NGHI_KHI_TU_CHOI_MS;
+  return true;
+}
+
 // ─── Gọi API mstudo (qua Rust để tránh CORS) ─────────────────────────────────
 async function api(path) {
   const r = await invoke("http_get", { url: cfg.server + path, token: cfg.token });
-  if (r.status === 401) { onRevoked(); throw new Error("device_revoked"); }
-  if (r.status === 402) { setPlanLocked(true); throw new Error("plan_expired"); }
+  if (xetTuChoi(r.status)) throw new Error(r.status === 401 ? "device_revoked" : r.status === 402 ? "plan_expired" : "forbidden");
   if (r.status >= 400) {
     let detail = "";
     try { detail = JSON.parse(b64ToText(r.body_b64)).error || ""; } catch { /* body không phải JSON */ }
     throw new Error("HTTP " + r.status + (detail ? " · " + detail : ""));
   }
   setPlanLocked(false);
+  _nghiDen = 0;
   return r;
 }
 const apiJson = async (path) => JSON.parse(b64ToText((await api(path)).body_b64));
@@ -299,7 +317,7 @@ function onRevoked() {
 
 // ─── Đồng bộ hợp đồng ────────────────────────────────────────────────────────
 async function runSync(manual = false) {
-  if (busy("sync") || !cfg.token || !cfg.dir) return;
+  if (busy("sync") || !cfg.token || !cfg.dir || (!manual && dangNghi())) return;
   busyOn("sync");
   try {
     const since = cfg.lastSync ? `?since=${encodeURIComponent(cfg.lastSync)}` : "";
@@ -504,11 +522,18 @@ if (window.__TAURI__ && window.__TAURI__.event) {
 }
 
 // Access token tạm (server cấp) để tải file thẳng lên Drive; cache tới gần hết hạn.
-async function getDriveToken() {
+// "Chưa kết nối Drive" cũng nhớ 10 phút — vòng 10 giây trước đây hỏi lại mãi.
+// force=true (bấm tay) bỏ qua phần nhớ đó: studio vừa nối Drive xong thì chạy ngay.
+const CHUA_NOI_DRIVE_MS = 10 * 60 * 1000;
+let _chuaNoiDriveDen = 0;
+async function getDriveToken(force = false) {
   const now = Date.now();
   if (driveTok.v && now < driveTok.exp - 60000) return driveTok.v;
+  if (!force && now < _chuaNoiDriveDen) return null;
   const r = await invoke("http_get", { url: cfg.server + "/api/desktop/drive/token", token: cfg.token });
-  if (r.status === 409) return null;            // chưa kết nối Drive
+  if (r.status === 409) { _chuaNoiDriveDen = now + CHUA_NOI_DRIVE_MS; return null; } // chưa kết nối Drive
+  _chuaNoiDriveDen = 0;
+  if (xetTuChoi(r.status)) throw new Error("token HTTP " + r.status);
   if (r.status >= 400) throw new Error("token HTTP " + r.status);
   const j = safeJson(r.body_b64);
   driveTok = { v: j.access_token, exp: j.expiry || now + 50 * 60 * 1000 };
@@ -519,6 +544,7 @@ async function getDriveToken() {
 async function prepareContract(id, resync = false) {
   const r = await invoke("http_post", { url: cfg.server + "/api/desktop/drive/prepare", token: cfg.token, bodyJson: JSON.stringify({ contractId: id, resync }) });
   if (r.status === 409) return { skip: safeJson(r.body_b64).error || "not_connected" };
+  if (xetTuChoi(r.status)) throw new Error("prepare HTTP " + r.status);
   if (r.status >= 400) throw new Error("prepare HTTP " + r.status);
   return safeJson(r.body_b64);
 }
@@ -710,7 +736,7 @@ let mediaDirWarned = false;
 // fresh=true: bỏ qua cache danh sách (vừa có hợp đồng mới ký/sửa).
 let _driveList = { at: 0, list: [] };
 async function runDriveSync(manual = false, fresh = false) {
-  if (busy("drive") || !cfg.token) return;
+  if (busy("drive") || !cfg.token || (!manual && dangNghi())) return;
   if (!cfg.mediaDir) {
     // Cảnh báo cả ở vòng TỰ ĐỘNG (một lần), không chỉ khi bấm tay. Studio bỏ qua
     // bước chọn thư mục gốc rồi dùng desktop như app studio sẽ không bao giờ có
@@ -724,7 +750,7 @@ async function runDriveSync(manual = false, fresh = false) {
   busyOn("drive");
   try {
     let token;
-    try { token = await getDriveToken(); } catch { token = null; }
+    try { token = await getDriveToken(manual); } catch { token = null; }
     if (!token) {
       if (manual || !driveWarned) { log("Chưa kết nối Google Drive — vào mstudo (web) › Khách hàng › Đồng bộ Drive để kết nối.", "warn"); driveWarned = true; }
       return;
@@ -755,7 +781,7 @@ async function runDriveSync(manual = false, fresh = false) {
 // tức thì. Lọc từ danh sách ?drive=1 đã cache — không gọi server mỗi vòng.
 const ACTIVE = new Set(["in_progress", "post_production"]);
 async function runDriveWatch() {
-  if (busy("drive") || !cfg.token || !cfg.mediaDir) return;
+  if (busy("drive") || !cfg.token || !cfg.mediaDir || dangNghi()) return;
   const list = _driveList.list.filter((c) => ACTIVE.has(c.status));
   if (!list.length) return;                 // không có hợp đồng đang làm → khỏi quét
   busyOn("drive");                          // giữ cờ TRƯỚC mọi await — không để vòng khác chen vào
@@ -787,7 +813,7 @@ async function checkAccount() {
 
 // ─── Xuất Excel ──────────────────────────────────────────────────────────────
 async function runExports(manual = false) {
-  if (busy("export") || !cfg.token || !cfg.dir) return;
+  if (busy("export") || !cfg.token || !cfg.dir || (!manual && dangNghi())) return;
   busyOn("export");
   try {
     // have=<phiên bản lần xuất trước>: dữ liệu không đổi → máy chủ trả 304 rỗng,
