@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api repos/vieetjk6-afk/mstudo-v2/git/refs:*)"
+    ]
+  }
+}
