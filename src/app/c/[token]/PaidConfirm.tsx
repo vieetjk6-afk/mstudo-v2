@@ -19,6 +19,7 @@ type PlanRow = { id: string; label: string; amount: number; paid: boolean; paid_
 
 // 15 giây: tiền về qua SePay thường mất 10–30 giây, hỏi dày hơn chỉ tốn lượt gọi.
 const POLL_MS = 15_000;
+const POLL_SLOW_MS = 45_000;
 /** Ngừng hỏi sau 30 phút không có thao tác thanh toán nào — tránh trang mở quên. */
 const IDLE_STOP_MS = 30 * 60_000;
 
@@ -86,13 +87,23 @@ export function usePaymentWatch({
       }
     }
 
-    const iv = window.setInterval(check, POLL_MS);
+    // 5 phút đầu (khách vừa mở QR, hay chuyển khoản ngay) hỏi mỗi POLL_MS; sau đó
+    // giãn ra POLL_SLOW_MS — vẫn bắt được tiền về, quay lại tab thì hỏi ngay.
+    const started = Date.now();
+    let iv = 0;
+    const lap = () => {
+      iv = window.setTimeout(async () => {
+        await check();
+        if (!stopped && Date.now() <= until) lap();
+      }, Date.now() - started < 5 * 60_000 ? POLL_MS : POLL_SLOW_MS);
+    };
+    lap();
     const onVis = () => document.visibilityState === "visible" && check();
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("focus", onVis);
     return () => {
       stopped = true;
-      window.clearInterval(iv);
+      window.clearTimeout(iv);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("focus", onVis);
     };

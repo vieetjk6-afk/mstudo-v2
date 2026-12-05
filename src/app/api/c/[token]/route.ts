@@ -8,7 +8,8 @@ import { sendPushToOwner } from "@/lib/push";
 import { limitByIpDurable } from "@/lib/rate-limit";
 import { autoCreateContractDriveOnSign } from "@/lib/studio-drive";
 import { syncContractCalendar } from "@/lib/gcal-sync";
-import { fetchAllPhotos, filterDeliveryPhotos } from "@/lib/photos";
+import { filterDeliveryPhotos } from "@/lib/photos";
+import { albumDataVersion, loadAlbumPhotos } from "@/lib/album-data-cache";
 import { resolveDeliveredAlbum } from "@/lib/contract-album";
 import { isMissingColumn } from "@/lib/missing-column";
 import { listAddenda, signAddendum } from "@/lib/contract-addenda-server";
@@ -522,7 +523,8 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       .maybeSingle();
     if (!a || a.status !== "published") return null;
     const [allPhotos, { data: srcs }] = await Promise.all([
-      fetchAllPhotos(db, a.id as string, "id, drive_file_id, name, is_video, position, source_id"),
+      // Nhớ giữa các lượt mở (album-data-cache) — khách mở lại cổng nhiều lần.
+      albumDataVersion(a.id as string).then((v) => loadAlbumPhotos(a.id as string, "id, drive_file_id, name, is_video, position, source_id", v)),
       db.from("album_sources").select("id, name, stage, position").eq("album_id", a.id as string).order("position"),
     ]);
     // Cùng luật với /album/[slug]: album có nguồn giai đoạn "delivery" thì chỉ

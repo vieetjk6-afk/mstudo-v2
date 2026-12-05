@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/auth-guards";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isMissing, loadRunState } from "@/lib/system-runs";
 import { LIMITS, cronHealth } from "@/lib/system-runs-rules";
-import { thangUtc, tomTatThang, type DongUsage } from "@/lib/luu-luong-rules";
+import { thangUtc, tomTatThang, tongTheoBang, type DongUsage } from "@/lib/luu-luong-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function GET() {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const now = Date.now();
   const dauThang = `${thangUtc(now)}-01`;
-  const [state, statsRes, errRes, usageRes, resolvedRes] = await Promise.all([
+  const [state, statsRes, errRes, usageRes, bangRes, resolvedRes] = await Promise.all([
     loadRunState(db),
     db.rpc("system_stats"),
     db
@@ -41,7 +41,16 @@ export async function GET() {
       .from("system_usage")
       .select("day, source, metric, quantity, unit, cost, requests")
       .gte("day", dauThang)
+      .not("metric", "like", "bang:%")
       .limit(2000),
+    // Lưu lượng máy chủ theo bảng, 7 ngày gần nhất (đủ để thấy bảng nào tốn).
+    db
+      .from("system_usage")
+      .select("day, source, metric, quantity, unit, cost, requests")
+      .eq("source", "supabase-may-chu")
+      .like("metric", "bang:%")
+      .gte("day", new Date(now - 7 * 86400_000).toISOString().slice(0, 10))
+      .limit(1000),
     // Lỗi admin đã bấm "Đã xử lý" (chưa có bảng thì coi như chưa xử lý gì).
     db.from("system_error_resolved").select("signature, resolved_at").limit(1000),
   ]);
@@ -87,6 +96,7 @@ export async function GET() {
       limits: LIMITS,
       // null = chưa chạy migration luu_luong.sql.
       usage: usageRes.error ? null : tomTatThang((usageRes.data ?? []) as DongUsage[], thangUtc(now), now),
+      usageTheoBang: bangRes.error ? [] : tongTheoBang((bangRes.data ?? []) as DongUsage[]),
     },
     { headers: { "Cache-Control": "no-store" } },
   );

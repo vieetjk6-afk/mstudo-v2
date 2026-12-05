@@ -46,6 +46,41 @@ export function doDaiTheoHeader(h: { get(name: string): string | null }): number
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+/**
+ * Nhóm của một request Supabase để đếm RIÊNG theo bảng — biết ngay bảng nào
+ * tốn lưu lượng thay vì chỉ có một con số tổng:
+ *   /rest/v1/photos?…                → "photos"
+ *   /rest/v1/rpc/usage_add           → "rpc:usage_add"
+ *   /storage/v1/object/[public|sign|authenticated/]<bucket>/… → "storage:<bucket>"
+ *   /auth/v1/…                       → "auth"
+ * Còn lại → "khac". Tên lạ bị cắt gọn để không ghi rác vào bảng đếm.
+ */
+export function nhomTuUrl(url: string): string {
+  let path: string;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    return "khac";
+  }
+  const sach = (x: string) => x.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "khac";
+  const m = path.split("/").filter(Boolean);
+  if (m[0] === "rest" && m[1] === "v1" && m[2]) return m[2] === "rpc" ? `rpc:${sach(m[3] ?? "")}` : sach(m[2]);
+  if (m[0] === "storage" && m[1] === "v1" && m[2] === "object") {
+    let i = 3;
+    if (m[i] === "public" || m[i] === "sign" || m[i] === "authenticated" || m[i] === "info") i++;
+    return `storage:${sach(m[i] ?? "")}`;
+  }
+  if (m[0] === "auth") return "auth";
+  return "khac";
+}
+
+/**
+ * Số đếm theo bảng ghi cùng nguồn "supabase-may-chu" nhưng metric "bang:<nhóm>"
+ * (usage_add chỉ nhận hai nguồn cố định). Tổng tháng CHỈ cộng metric "egress"
+ * nên không bị cộng đôi.
+ */
+export const METRIC_BANG = "bang:";
+
 /** Bộ đếm theo ngày: cộng dồn, lấy ra để xả, trả lại khi xả hỏng. */
 export class BoDem {
   private theoNgay = new Map<string, { bytes: number; requests: number }>();
@@ -89,10 +124,24 @@ export function kiemSoDem(raw: unknown): { bytes: number; requests: number } | n
 
 export type DongUsage = { day: string; source: string; metric: string; quantity: number; unit: string | null; cost: number | null; requests: number };
 
+/** Lưu lượng máy chủ theo bảng (nhiều nhất trước) từ các dòng metric "bang:…". */
+export function tongTheoBang(rows: readonly DongUsage[], toiDa = 15) {
+  const m = new Map<string, { bytes: number; requests: number }>();
+  for (const r of rows) {
+    if (r.source !== "supabase-may-chu" || !r.metric.startsWith(METRIC_BANG)) continue;
+    const k = r.metric.slice(METRIC_BANG.length);
+    const o = m.get(k) ?? { bytes: 0, requests: 0 };
+    o.bytes += r.quantity;
+    o.requests += r.requests ?? 0;
+    m.set(k, o);
+  }
+  return [...m.entries()].map(([bang, v]) => ({ bang, ...v })).sort((a, b) => b.bytes - a.bytes).slice(0, toiDa);
+}
+
 /** Gộp số liệu tháng cho trang Sức khoẻ hệ thống. */
 export function tomTatThang(rows: readonly DongUsage[], thang: string, now = Date.now()) {
   const trong = rows.filter((r) => r.day.startsWith(thang));
-  const supa = trong.filter((r) => (NGUON_SUPABASE as readonly string[]).includes(r.source));
+  const supa = trong.filter((r) => (NGUON_SUPABASE as readonly string[]).includes(r.source) && !r.metric.startsWith(METRIC_BANG));
   const theoNgay = new Map<string, number>();
   let mayChu = 0;
   let trinhDuyet = 0;

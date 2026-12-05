@@ -152,7 +152,11 @@ ok("tên file theo giờ VN", backupFileName(new Date("2026-11-11T20:15:00Z")) =
 const PAGE_CAP = 700; // giả lập project đặt max_rows < 1000: bộ xuất KHÔNG được dừng sớm
 const fakeDb = {
   profiles: [{ id: "u1", full_name: "Lan", google_refresh_token: "1//secret", role: "admin" }],
-  photos: Array.from({ length: 2345 }, (_, i) => ({ id: `p${String(i).padStart(5, "0")}`, album_id: "a1" })),
+  albums: Array.from({ length: 2345 }, (_, i) => ({ id: `a${String(i).padStart(5, "0")}`, owner_id: "u1" })),
+  // photos: chỉ dòng được bảng khác trỏ tới mới vào file (PHOTO_REF_COLUMNS).
+  photos: Array.from({ length: 2000 }, (_, i) => ({ id: `p${String(i).padStart(5, "0")}`, album_id: "a1" })),
+  selections: Array.from({ length: 900 }, (_, i) => ({ id: `s${String(i).padStart(5, "0")}`, photo_id: `p${String(i).padStart(5, "0")}` })),
+  album_people: [{ id: "pe1", cover_photo_id: "p01500" }, { id: "pe2", cover_photo_id: null }],
   site_views: Array.from({ length: 1500 }, (_, i) => ({ site_id: "s1", day: `d${String(i).padStart(4, "0")}`, views: i })),
   studio_drive: [{ owner_id: "u1", refresh_token: "1//drive", root_folder_id: "f" }],
 };
@@ -160,13 +164,15 @@ const missingTable = "wedding_plans";
 const brokenTable = "studio_vouchers";
 globalThis.__stubDb = {
   from(table) {
-    const st = { order: [], gt: null, limit: null, range: null };
+    const st = { order: [], gt: null, limit: null, range: null, notNull: null, inn: null };
     const q = {
       select() { return q; },
       order(k) { st.order.push(k); return q; },
       gt(k, v) { st.gt = [k, v]; return q; },
       limit(n) { st.limit = n; return q; },
       range(a, b) { st.range = [a, b]; return q; },
+      not(k) { st.notNull = k; return q; },
+      in(k, v) { st.inn = [k, new Set(v)]; return q; },
       then(res, rej) {
         if (table === missingTable) return Promise.resolve({ data: null, error: { code: "PGRST205", message: "Could not find the table" } }).then(res, rej);
         if (table === brokenTable) return Promise.resolve({ data: null, error: { code: "57014", message: "statement timeout" } }).then(res, rej);
@@ -174,6 +180,8 @@ globalThis.__stubDb = {
         const cmp = (a, b) => { for (const k of st.order) { if (a[k] < b[k]) return -1; if (a[k] > b[k]) return 1; } return 0; };
         rows.sort(cmp);
         if (st.gt) rows = rows.filter((r) => r[st.gt[0]] > st.gt[1]);
+        if (st.notNull) rows = rows.filter((r) => r[st.notNull] != null);
+        if (st.inn) rows = rows.filter((r) => st.inn[1].has(r[st.inn[0]]));
         if (st.range) rows = rows.slice(st.range[0], st.range[1] + 1);
         if (st.limit != null) rows = rows.slice(0, st.limit);
         return Promise.resolve({ data: rows.slice(0, PAGE_CAP), error: null }).then(res, rej);
@@ -221,13 +229,14 @@ let doc = null;
 try { doc = JSON.parse(gunzipSync(gz).toString("utf8")); } catch (e) { ok("file sao lưu là JSON hợp lệ sau khi giải nén", false, String(e)); }
 if (doc) {
   ok("file sao lưu là JSON hợp lệ sau khi giải nén", doc.kind === "mstudo-full-backup" && doc.version === 2);
-  ok("đọc đủ bảng lớn qua nhiều trang dù API cắt 700 dòng/trang (khoá đơn)", doc.data.photos.length === 2345 && new Set(doc.data.photos.map((r) => r.id)).size === 2345);
+  ok("đọc đủ bảng lớn qua nhiều trang dù API cắt 700 dòng/trang (khoá đơn)", doc.data.albums.length === 2345 && new Set(doc.data.albums.map((r) => r.id)).size === 2345);
+  ok("photos: chỉ dòng được trỏ tới (900 ảnh khách chọn + 1 ảnh bìa)", doc.data.photos.length === 901 && doc.data.photos.some((r) => r.id === "p01500") && !doc.data.photos.some((r) => r.id === "p01999"));
   ok("đọc đủ bảng khoá kép (OFFSET có ORDER BY)", doc.data.site_views.length === 1500);
   ok("token bí mật không có trong file", !gunzipSync(gz).toString("utf8").includes("1//secret") && !gunzipSync(gz).toString("utf8").includes("1//drive"));
   ok("cột thường vẫn còn", doc.data.studio_drive[0].root_folder_id === "f" && doc.data.profiles[0].role === "admin");
   ok("bảng chưa có ở DB này → ghi vào missing, không phải lỗi", doc.missing.includes(missingTable) && !(missingTable in doc.errors));
   ok("bảng đọc lỗi → ghi vào errors (không im lặng)", doc.errors[brokenTable] === "statement timeout");
-  ok("counts khớp số dòng", doc.counts.photos === 2345 && summary.totalRows === 1 + 2345 + 1500 + 1);
+  ok("counts khớp số dòng", doc.counts.albums === 2345 && doc.counts.photos === 901 && summary.totalRows === 1 + 2345 + 901 + 900 + 2 + 1500 + 1);
   ok("mọi bảng BACKUP_TABLES đều có khoá trong data", BACKUP_TABLES.every((t) => Array.isArray(doc.data[t])));
 }
 

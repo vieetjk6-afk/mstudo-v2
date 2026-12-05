@@ -37,7 +37,7 @@ function Usage({ label, used, limit, note }: { label: string; used: number; limi
 }
 
 /** Lưu lượng tháng này — Supabase (app tự đếm, ước tính) và Vercel (API chi phí). */
-function LuuLuong({ u }: { u: UsageThang }) {
+function LuuLuong({ u, theoBang = [] }: { u: UsageThang; theoBang?: { bang: string; bytes: number; requests: number }[] }) {
   const [y, m] = u.thang.split("-");
   const sp = u.supabase;
   const maxNgay = Math.max(1, ...sp.theoNgay.map((d) => d.bytes));
@@ -66,6 +66,19 @@ function LuuLuong({ u }: { u: UsageThang }) {
             ))}
           </div>
         </div>
+      ) : null}
+      {theoBang.length > 0 ? (
+        <details className="rounded-[12px] px-3.5 py-2" style={{ border: "1px solid var(--bd2)" }}>
+          <summary className="cursor-pointer text-[13px] font-medium" style={{ color: "var(--tx2)" }}>Máy chủ tốn lưu lượng ở bảng nào (7 ngày)</summary>
+          <ul className="mt-2 text-[12.5px]">
+            {theoBang.map((b) => (
+              <li key={b.bang} className="flex justify-between gap-3 py-0.5">
+                <span className="min-w-0 truncate font-mono">{b.bang}</span>
+                <span className="shrink-0 tabular-nums" style={{ color: "var(--tx3)" }}>{fmtBytes(b.bytes)} · {b.requests.toLocaleString("vi-VN")} lượt</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       {u.vercel.length === 0 ? (
         <p className="text-[12.5px]" style={{ color: u.vercelLoi ? "var(--am)" : "var(--tx3)" }}>
@@ -163,7 +176,7 @@ function Body({ h, onResolve }: { h: SystemHealth; onResolve: (signatures: strin
       </div>
 
       {/* ── Lưu lượng tháng này ── */}
-      {h.usage ? <LuuLuong u={h.usage} /> : null}
+      {h.usage ? <LuuLuong u={h.usage} theoBang={h.usageTheoBang} /> : null}
 
       {/* ── Dung lượng ── */}
       {st ? (

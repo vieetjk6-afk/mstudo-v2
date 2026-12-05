@@ -88,7 +88,7 @@ const p1 = await loadAlbumPhotos("a1", "id, drive_file_id", "4|x");
 ok("đọc đủ ảnh qua nhiều trang", p1.length === 1500);
 const c = cacheCalls[0];
 ok("khoá nhớ gồm album + bộ cột + phiên bản", c && c.keys.includes("a1") && c.keys.includes("id, drive_file_id") && c.keys.includes("4|x"));
-ok("mục nhớ gắn thẻ của album (route máy chủ bỏ nhớ được)", c?.opts?.tags?.includes(albumCacheTag("a1")) && c?.opts?.revalidate === 300);
+ok("mục nhớ gắn thẻ của album (route máy chủ bỏ nhớ được)", c?.opts?.tags?.includes(albumCacheTag("a1")) && c?.opts?.revalidate === 900);
 
 /* 3. Đọc lỗi → không nhớ, trang vẫn chạy */
 state.photoError = { message: "statement timeout" };

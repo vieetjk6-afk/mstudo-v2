@@ -53,8 +53,15 @@ hoạch cưới, hộp thư… Danh sách nằm ở `src/lib/admin/backup-tables
 - Token và khoá bí mật: refresh token Drive, phiên Zalo, khoá webhook SePay, API
   key AI. Lộ file sao lưu thì không lộ theo quyền vào Drive hay Zalo của studio.
   Sau khi khôi phục một bản ghi bị xoá hẳn, studio kết nối lại những mục đó.
-- Dữ liệu dựng lại được: vector khuôn mặt (quét lại được), bảng đếm ảnh, thiết bị
-  nhận push, nháp ghép ảnh 1 ngày.
+- Dữ liệu dựng lại được: vector khuôn mặt (quét lại được), bảng ảnh-có-người
+  (`album_photo_people`, gom lại từ quét khuôn mặt), bảng đếm ảnh, thiết bị nhận
+  push, nháp ghép ảnh 1 ngày.
+- Phần lớn bảng `photos` (danh sách ảnh của album): chỉ giữ những ảnh được khách
+  chọn / không thích / in tặng / yêu cầu sửa và ảnh bìa người — đủ để khôi phục
+  không mất lựa chọn của khách. Khôi phục xong, mở album bấm **Lưu & đồng bộ**
+  (hoặc để desktop / cron đồng bộ) là danh sách ảnh đủ lại từ Drive; đồng bộ giữ
+  đúng id của các ảnh đã khôi phục. Bảng này ~100 MB — đọc trọn mỗi lần sao lưu
+  tốn đáng kể lưu lượng Supabase.
 
 ## Khôi phục
 

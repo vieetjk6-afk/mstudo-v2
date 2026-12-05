@@ -6,7 +6,8 @@ import { isDeliveryPhase } from "@/lib/album-phase";
 import { verifyAlbumAccess, verifyPrintKey } from "@/lib/album-access";
 import { printPhoneKeys } from "@/lib/album-print-rules";
 import { effectivePlan, planAllowsCollage, type Plan } from "@/lib/plans";
-import { fetchAllPhotos, filterDeliveryPhotos } from "@/lib/photos";
+import { filterDeliveryPhotos } from "@/lib/photos";
+import { albumDataVersion, loadAlbumPhotos } from "@/lib/album-data-cache";
 import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { COLLAGE_LIMITS, type CollageDoc } from "@/lib/collage/types";
 import { sanitizeDoc, cleanTitle, docPhotoIds } from "@/lib/collage/validate";
@@ -253,7 +254,9 @@ export async function loadCollagePhotos(
   const COLS = "id, drive_file_id, name, source_id, position, is_video";
   const [withScan, { data: sources }, khoCut] = await Promise.all([
     // Dấu "đã quét mặt" đi chung lượt đọc ảnh (không thêm truy vấn riêng).
-    fetchAllPhotos(db, albumId, `${COLS}, faces_scanned_at`) as Promise<PhotoDbRow[]>,
+    // Nhớ giữa các request (album-data-cache) — trước đây mỗi lượt mở ghép layout
+    // đọc lại toàn bộ danh sách ảnh của album.
+    albumDataVersion(albumId).then((v) => loadAlbumPhotos(albumId, `${COLS}, faces_scanned_at`, v)) as Promise<PhotoDbRow[]>,
     db.from("album_sources").select("id, name, position, stage").eq("album_id", albumId).order("position"),
     // Kho khuôn mặt dạng file — có hạn giờ như mọi phần gợi ý; hỏng thì rỗng.
     withDeadline(budgetMs, () => docKhoAnToan(db, albumId), new Map() as KhoGop),
@@ -261,7 +264,9 @@ export async function loadCollagePhotos(
   const kho = khoCut.value;
   // DB chưa chạy migration quét mặt → thiếu cột faces_scanned_at, cả câu lỗi và
   // fetchAllPhotos trả rỗng → đọc lại không kèm cột đó.
-  const all: PhotoDbRow[] = withScan.length ? withScan : ((await fetchAllPhotos(db, albumId, COLS)) as PhotoDbRow[]);
+  const all: PhotoDbRow[] = withScan.length
+    ? withScan
+    : ((await albumDataVersion(albumId).then((v) => loadAlbumPhotos(albumId, COLS, v))) as PhotoDbRow[]);
   const shown = filterDeliveryPhotos(all, sources ?? []).filter((p) => !p.is_video && !VIDEO_RE.test(p.name ?? ""));
   // "Đã quét" = studio/máy chủ đã đánh mốc, HOẶC đã có trong kho (khách tự quét).
   const scannedIds = shown.filter((p) => p.faces_scanned_at || kho.has(p.id)).map((p) => p.id);

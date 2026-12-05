@@ -173,6 +173,16 @@ export default function ChatWidget({ lang }: { lang: Lang }) {
     // Một lượt một lúc: lượt hỏi bù lúc quay lại tab trùng nhịp định kỳ thì hai
     // lượt cùng mốc `after` sẽ chèn cùng một tin của nhân viên hai lần.
     let dangHoi = false;
+    // Giãn nhịp dần khi nhân viên im: 6s → 9s → … tối đa 30s. Có tin mới thì về 6s.
+    let nhip = 6000;
+    let hen: ReturnType<typeof setTimeout> | undefined;
+    const lap = () => {
+      hen = setTimeout(async () => {
+        await tick();
+        nhip = Math.min(30_000, Math.round(nhip * 1.5));
+        if (!stop) lap();
+      }, nhip);
+    };
     const tick = async () => {
       if (dangHoi || document.hidden) return;
       dangHoi = true;
@@ -188,6 +198,7 @@ export default function ChatWidget({ lang }: { lang: Lang }) {
         if (stop) return;
         setTakenOver(!!data.takenOver);
         if (data.messages?.length) {
+          nhip = 6000; // nhân viên đang nhắn → hỏi dày lại
           lastStaffAtRef.current = data.messages[data.messages.length - 1].created_at;
           setMsgs((cur) => [...cur, ...data.messages.map((m) => ({ role: "assistant" as const, content: m.body }))]);
         }
@@ -201,11 +212,11 @@ export default function ChatWidget({ lang }: { lang: Lang }) {
       if (!document.hidden) void tick();
     };
     void tick();
-    const id = setInterval(tick, 6000);
+    lap();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stop = true;
-      clearInterval(id);
+      clearTimeout(hen);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [open, sessionId, khachDaNhan]);

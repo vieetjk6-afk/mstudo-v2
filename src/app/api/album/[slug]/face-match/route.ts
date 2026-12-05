@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { albumDataVersion, loadPeopleDescriptors } from "@/lib/album-data-cache";
 import bcrypt from "bcryptjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nearestPerson } from "@/lib/face-group";
@@ -120,12 +121,12 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     soMat = faces.length;
   }
 
-  const { data: people, error } = await admin
-    .from("album_people")
-    .select("id, descriptor")
-    .eq("album_id", album.id);
-  if (error) {
-    return NextResponse.json({ error: "chua_co_du_lieu_khuon_mat", detail: error.message }, { status: 200 });
+  let people: { id: string; descriptor: number[] | null }[];
+  try {
+    // Nhớ giữa các lượt tìm (đổi khi gom lại khuôn mặt) — xem album-data-cache.
+    people = await loadPeopleDescriptors(album.id, await albumDataVersion(album.id));
+  } catch (e) {
+    return NextResponse.json({ error: "chua_co_du_lieu_khuon_mat", detail: e instanceof Error ? e.message : String(e) }, { status: 200 });
   }
   const hit = nearestPerson(
     me.descriptor,

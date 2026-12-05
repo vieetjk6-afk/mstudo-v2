@@ -31,6 +31,8 @@ export type SystemHealth = {
   limits: { dbBytes: number; storageBytes: number };
   /** Lưu lượng tháng này; null/thiếu = chưa chạy migration luu_luong.sql. */
   usage?: UsageThang | null;
+  /** Lưu lượng máy chủ theo bảng / bucket, 7 ngày gần nhất (nhiều nhất trước). */
+  usageTheoBang?: { bang: string; bytes: number; requests: number }[];
 };
 
 export type CronStatus = "ok" | "fail" | "stale" | "never";

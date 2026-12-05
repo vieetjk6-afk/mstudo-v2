@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAllPhotos } from "@/lib/photos";
+import { albumDataVersion, loadAlbumPhotos } from "@/lib/album-data-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export async function GET(_req: Request, props: { params: Promise<{ token: strin
   const albumId = contract?.gallery_album_id || contract?.selection_album_id;
   if (!albumId) return NextResponse.json({ photos: [] });
 
-  const rows = await fetchAllPhotos(db, albumId, "drive_file_id, name, position");
+  const rows = await loadAlbumPhotos(albumId, "drive_file_id, name, position", await albumDataVersion(albumId));
   const photos = rows.map((p: { drive_file_id: string; name: string }) => ({
     id: p.drive_file_id,
     name: p.name,

@@ -411,6 +411,6 @@ export const config = {
   // nên khách mở album qua vieetjk.com không tìm được ảnh theo khuôn mặt
   // ("failed to fetch: (404)"); trên tên miền chính thì vẫn chạy nên không ai thấy.
   matcher: [
-    "/((?!_next/static|_next/image|api/|face-model/|mediapipe/|.*\\.(?:ico|svg|png|jpe?g|gif|webp|avif|bmp|mp4|webm|mov|mp3|woff2?|ttf|otf|eot|js|mjs|css|map|txt|xml|webmanifest)$).*)",
+    "/((?!_next/static|_next/image|api/|face-model/|mediapipe/|ocr/|.*\\.(?:ico|svg|png|jpe?g|gif|webp|avif|bmp|mp4|webm|mov|mp3|woff2?|ttf|otf|eot|js|mjs|css|map|txt|xml|webmanifest|gz|wasm|traineddata)$).*)",
   ],
 };
