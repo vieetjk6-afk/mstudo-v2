@@ -134,6 +134,7 @@ const ORDER = [
   // đã tạo, và hàm is_studio_member mà nhiều file khai lại.
   ["migrations/tim_theo_chu.sql", "Tìm ảnh theo số BIB / chữ trên ảnh (album sự kiện)"],
   ["migrations/yeu_cau_sua_anh.sql", "Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau"],
+  ["migrations/dong_bo_album_gom.sql", "Gom các lần đồng bộ lại album của hợp đồng từ MStudo Desktop: đánh dấu còn nợ đồng bộ, máy chủ trả bù sau vài phút (chỉ cần studio_contracts)"],
   ["migrations/phan_quyen_vai_tro_hop_dong.sql", "Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)"],
 ];
 
@@ -214,6 +215,7 @@ const MOI = [
   "migrations/bao_mat_ra_soat_11_2026.sql",
   "migrations/tim_theo_chu.sql",
   "migrations/yeu_cau_sua_anh.sql",
+  "migrations/dong_bo_album_gom.sql",
   "migrations/phan_quyen_vai_tro_hop_dong.sql",
 ];
 

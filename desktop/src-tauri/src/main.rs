@@ -782,6 +782,56 @@ fn set_tray_tooltip(app: tauri::AppHandle, text: String) {
     }
 }
 
+/// Theo dõi thư mục gốc ảnh/video bằng cơ chế của hệ điều hành (ReadDirectoryChangesW
+/// trên Windows) thay vì để webview quét ổ đĩa theo nhịp dày. Có file mới/đổi →
+/// bật cờ; luồng bơm gộp lại và báo webview (`__mstudoFsChange`) tối đa 5 giây
+/// một lần. Manifest do chính app ghi (mstudo-drive.json) không tính.
+static WATCHER: LazyLock<Mutex<Option<notify::RecommendedWatcher>>> = LazyLock::new(|| Mutex::new(None));
+static FS_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FS_PUMP: std::sync::Once = std::sync::Once::new();
+
+#[tauri::command]
+fn watch_dir(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use notify::{EventKind, RecursiveMode, Watcher};
+    let mut slot = WATCHER.lock().unwrap();
+    *slot = None; // bỏ theo dõi cũ (đổi thư mục / tắt)
+    if path.is_empty() {
+        return Ok(());
+    }
+    if !path_allowed(&path) || !Path::new(&path).is_dir() {
+        return Err("thư mục không hợp lệ".into());
+    }
+    let mut w = notify::recommended_watcher(|res: notify::Result<notify::Event>| {
+        let Ok(ev) = res else { return };
+        if !matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(_)) {
+            return;
+        }
+        let ours = ev.paths.iter().all(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("mstudo-drive.json"))
+        });
+        if !ev.paths.is_empty() && !ours {
+            FS_DIRTY.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    w.watch(Path::new(&path), RecursiveMode::Recursive).map_err(|e| e.to_string())?;
+    *slot = Some(w);
+    drop(slot);
+    FS_PUMP.call_once(|| {
+        use tauri::Manager;
+        let handle = app.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(5));
+            if FS_DIRTY.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.eval("window.__mstudoFsChange && window.__mstudoFsChange()");
+                }
+            }
+        });
+    });
+    Ok(())
+}
+
 /// Nhịp nền do RUST phát, thay cho setInterval trong webview.
 ///
 /// Bảng điều khiển ẩn xuống khay nghĩa là WebView2 bị che, và Chromium bóp nghẹt
@@ -847,7 +897,8 @@ fn main() {
             drive_upload,
             drive_trash,
             set_roots,
-            set_tray_tooltip
+            set_tray_tooltip,
+            watch_dir
         ])
         .run(tauri::generate_context!())
         .expect("Không khởi động được MStudo Desktop");
