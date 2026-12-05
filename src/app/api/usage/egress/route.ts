@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { ghiTrinhDuyet } from "@/lib/luu-luong";
 import { rateLimit } from "@/lib/rate-limit";
-import { kiemSoDem, ngayUtc } from "@/lib/luu-luong-rules";
+import { kiemSoDem } from "@/lib/luu-luong-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -25,16 +25,8 @@ export async function POST(req: Request) {
   }
   const so = kiemSoDem(raw);
   if (!so) return xong;
-  try {
-    await createAdminClient().rpc("usage_add", {
-      p_day: ngayUtc(),
-      p_source: "supabase-trinh-duyet",
-      p_metric: "egress",
-      p_bytes: so.bytes,
-      p_requests: so.requests,
-    });
-  } catch {
-    /* chưa chạy migration / lỗi tạm — số ước tính, bỏ qua */
-  }
+  // Gom vào bộ đếm máy chủ, xả chung theo nhịp của nó (@/lib/luu-luong) —
+  // không gọi usage_add cho từng lần trình duyệt gửi.
+  ghiTrinhDuyet(so.bytes, so.requests);
   return xong;
 }

@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.2.3"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.2.4"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -140,17 +140,35 @@ function renderLog() {
     .join("");
 }
 
+// ─── Tạm nghỉ khi máy chủ TỪ CHỐI quyền ──────────────────────────────────────
+// Trước đây máy bị từ chối (gói hết hạn, tài khoản khoá…) vẫn hỏi lại mỗi 10
+// giây suốt ngày đêm: ~12.000 lượt/ngày, mỗi lượt 2 truy vấn Supabase, mà câu
+// trả lời không bao giờ đổi. Bị từ chối một lần → các vòng TỰ ĐỘNG nghỉ 30 phút;
+// bấm tay vẫn chạy ngay (và chạy được thì hết nghỉ).
+const NGHI_KHI_TU_CHOI_MS = 30 * 60 * 1000;
+let _nghiDen = 0;
+const dangNghi = () => Date.now() < _nghiDen;
+/** true nếu `status` là từ chối quyền (401/402/403) — đã xử lý + bật nghỉ. */
+function xetTuChoi(status) {
+  if (status !== 401 && status !== 402 && status !== 403) return false;
+  if (status === 401) onRevoked();
+  if (status === 402) setPlanLocked(true);
+  if (!dangNghi()) log(`Máy chủ từ chối (HTTP ${status}) — tạm dừng đồng bộ tự động 30 phút.`, "warn");
+  _nghiDen = Date.now() + NGHI_KHI_TU_CHOI_MS;
+  return true;
+}
+
 // ─── Gọi API mstudo (qua Rust để tránh CORS) ─────────────────────────────────
 async function api(path) {
   const r = await invoke("http_get", { url: cfg.server + path, token: cfg.token });
-  if (r.status === 401) { onRevoked(); throw new Error("device_revoked"); }
-  if (r.status === 402) { setPlanLocked(true); throw new Error("plan_expired"); }
+  if (xetTuChoi(r.status)) throw new Error(r.status === 401 ? "device_revoked" : r.status === 402 ? "plan_expired" : "forbidden");
   if (r.status >= 400) {
     let detail = "";
     try { detail = JSON.parse(b64ToText(r.body_b64)).error || ""; } catch { /* body không phải JSON */ }
     throw new Error("HTTP " + r.status + (detail ? " · " + detail : ""));
   }
   setPlanLocked(false);
+  _nghiDen = 0;
   return r;
 }
 const apiJson = async (path) => JSON.parse(b64ToText((await api(path)).body_b64));
@@ -299,7 +317,7 @@ function onRevoked() {
 
 // ─── Đồng bộ hợp đồng ────────────────────────────────────────────────────────
 async function runSync(manual = false) {
-  if (busy("sync") || !cfg.token || !cfg.dir) return;
+  if (busy("sync") || !cfg.token || !cfg.dir || (!manual && dangNghi())) return;
   busyOn("sync");
   try {
     const since = cfg.lastSync ? `?since=${encodeURIComponent(cfg.lastSync)}` : "";
@@ -504,11 +522,18 @@ if (window.__TAURI__ && window.__TAURI__.event) {
 }
 
 // Access token tạm (server cấp) để tải file thẳng lên Drive; cache tới gần hết hạn.
-async function getDriveToken() {
+// "Chưa kết nối Drive" cũng nhớ 10 phút — vòng 10 giây trước đây hỏi lại mãi.
+// force=true (bấm tay) bỏ qua phần nhớ đó: studio vừa nối Drive xong thì chạy ngay.
+const CHUA_NOI_DRIVE_MS = 10 * 60 * 1000;
+let _chuaNoiDriveDen = 0;
+async function getDriveToken(force = false) {
   const now = Date.now();
   if (driveTok.v && now < driveTok.exp - 60000) return driveTok.v;
+  if (!force && now < _chuaNoiDriveDen) return null;
   const r = await invoke("http_get", { url: cfg.server + "/api/desktop/drive/token", token: cfg.token });
-  if (r.status === 409) return null;            // chưa kết nối Drive
+  if (r.status === 409) { _chuaNoiDriveDen = now + CHUA_NOI_DRIVE_MS; return null; } // chưa kết nối Drive
+  _chuaNoiDriveDen = 0;
+  if (xetTuChoi(r.status)) throw new Error("token HTTP " + r.status);
   if (r.status >= 400) throw new Error("token HTTP " + r.status);
   const j = safeJson(r.body_b64);
   driveTok = { v: j.access_token, exp: j.expiry || now + 50 * 60 * 1000 };
@@ -519,6 +544,7 @@ async function getDriveToken() {
 async function prepareContract(id, resync = false) {
   const r = await invoke("http_post", { url: cfg.server + "/api/desktop/drive/prepare", token: cfg.token, bodyJson: JSON.stringify({ contractId: id, resync }) });
   if (r.status === 409) return { skip: safeJson(r.body_b64).error || "not_connected" };
+  if (xetTuChoi(r.status)) throw new Error("prepare HTTP " + r.status);
   if (r.status >= 400) throw new Error("prepare HTTP " + r.status);
   return safeJson(r.body_b64);
 }
@@ -530,9 +556,17 @@ async function prepareContract(id, resync = false) {
 // trăm lần/ngày), vừa tốn server vừa ngập nhật ký lỗi. Bấm tay (force) bỏ qua.
 const PLAN_FAIL_BACKOFF_MS = 10 * 60 * 1000;
 const planFail = new Map(); // contractId → { at, msg }
+// Máy chủ bảo BỎ QUA (409: chưa ký, chưa nối Drive…) cũng phải nhớ. Trước đây
+// không nhớ: mỗi hợp đồng chưa ký trong danh sách "đang thực hiện" bị gọi lại
+// prepare MỖI 10 GIÂY — mỗi lượt 3 truy vấn Supabase, cả ngày lẫn đêm. Hợp đồng
+// đổi (ký xong → updated_at đổi) thì hỏi lại ngay; không đổi thì 30 phút/lần.
+const PLAN_SKIP_TTL_MS = 30 * 60 * 1000;
+const planSkip = new Map(); // contractId → { at, updatedAt, skip }
 async function getPlan(id, updatedAt, force = false) {
   const c = planCache.get(id);
   if (!force && c && Date.now() - c.at < PLAN_TTL_MS && (!updatedAt || c.updatedAt === updatedAt)) return c;
+  const sk = planSkip.get(id);
+  if (!force && sk && Date.now() - sk.at < PLAN_SKIP_TTL_MS && sk.updatedAt === (updatedAt || null)) return { skip: sk.skip };
   const f = planFail.get(id);
   if (!force && f && Date.now() - f.at < PLAN_FAIL_BACKOFF_MS) throw new Error(f.msg);
   let plan;
@@ -543,7 +577,11 @@ async function getPlan(id, updatedAt, force = false) {
     throw e;
   }
   planFail.delete(id);
-  if (plan.skip) return { skip: plan.skip };
+  if (plan.skip) {
+    planSkip.set(id, { at: Date.now(), updatedAt: updatedAt || null, skip: plan.skip });
+    return { skip: plan.skip };
+  }
+  planSkip.delete(id);
   // pathSegments = [Gốc, Loại dịch vụ, Thang N, Tên hợp đồng]; bản server cũ chỉ
   // có folderName (+ rootFolderName) → dựng tạm để vẫn chạy.
   const segments = Array.isArray(plan.pathSegments) && plan.pathSegments.length
@@ -710,7 +748,7 @@ let mediaDirWarned = false;
 // fresh=true: bỏ qua cache danh sách (vừa có hợp đồng mới ký/sửa).
 let _driveList = { at: 0, list: [] };
 async function runDriveSync(manual = false, fresh = false) {
-  if (busy("drive") || !cfg.token) return;
+  if (busy("drive") || !cfg.token || (!manual && dangNghi())) return;
   if (!cfg.mediaDir) {
     // Cảnh báo cả ở vòng TỰ ĐỘNG (một lần), không chỉ khi bấm tay. Studio bỏ qua
     // bước chọn thư mục gốc rồi dùng desktop như app studio sẽ không bao giờ có
@@ -724,7 +762,7 @@ async function runDriveSync(manual = false, fresh = false) {
   busyOn("drive");
   try {
     let token;
-    try { token = await getDriveToken(); } catch { token = null; }
+    try { token = await getDriveToken(manual); } catch { token = null; }
     if (!token) {
       if (manual || !driveWarned) { log("Chưa kết nối Google Drive — vào mstudo (web) › Khách hàng › Đồng bộ Drive để kết nối.", "warn"); driveWarned = true; }
       return;
@@ -755,7 +793,7 @@ async function runDriveSync(manual = false, fresh = false) {
 // tức thì. Lọc từ danh sách ?drive=1 đã cache — không gọi server mỗi vòng.
 const ACTIVE = new Set(["in_progress", "post_production"]);
 async function runDriveWatch() {
-  if (busy("drive") || !cfg.token || !cfg.mediaDir) return;
+  if (busy("drive") || !cfg.token || !cfg.mediaDir || dangNghi()) return;
   const list = _driveList.list.filter((c) => ACTIVE.has(c.status));
   if (!list.length) return;                 // không có hợp đồng đang làm → khỏi quét
   busyOn("drive");                          // giữ cờ TRƯỚC mọi await — không để vòng khác chen vào
@@ -786,8 +824,18 @@ async function checkAccount() {
 }
 
 // ─── Xuất Excel ──────────────────────────────────────────────────────────────
+// Lượt xuất TỰ ĐỘNG hỏng → nghỉ 2 giờ, tối đa 3 lượt/ngày. Trước đây hỏng ở bất
+// kỳ bước nào (ghi file, một file Excel…) là 10 phút sau tải lại NGUYÊN bản sao
+// lưu (kèm ảnh chữ ký) — cả trăm lượt/ngày mỗi máy, mà lỗi thì im lặng.
+const EXPORT_FAIL_WAIT_MS = 2 * 3600 * 1000;
+const EXPORT_FAIL_MAX_PER_DAY = 3;
+function exportDangNghi() {
+  const f = cfg.exportFail;
+  if (!f || f.date !== today()) return false;
+  return f.n >= EXPORT_FAIL_MAX_PER_DAY || Date.now() - f.at < EXPORT_FAIL_WAIT_MS;
+}
 async function runExports(manual = false) {
-  if (busy("export") || !cfg.token || !cfg.dir) return;
+  if (busy("export") || !cfg.token || !cfg.dir || (!manual && (dangNghi() || exportDangNghi()))) return;
   busyOn("export");
   try {
     // have=<phiên bản lần xuất trước>: dữ liệu không đổi → máy chủ trả 304 rỗng,
@@ -801,6 +849,12 @@ async function runExports(manual = false) {
     }
     const backup = r.body_b64;
     await invoke("write_file_b64", { path: join(cfg.dir, "SaoLuu", `mstudo-backup-${today()}.json`), contentsB64: backup });
+    // Bản sao lưu đã nằm trên đĩa → nhớ số phiên bản NGAY, để lượt sau (nếu Excel
+    // phía dưới hỏng) máy chủ trả 304 thay vì gửi lại cả cục.
+    {
+      const m0 = /"data_version":"([^"]+)"/.exec(b64ToText(backup.slice(0, 800)));
+      if (m0) { cfg.lastExportVer = m0[1]; saveCfg(); }
+    }
     for (const [type, folder] of EXPORTS) {
       const b64 = await apiB64(`/api/desktop/export?type=${type}`);
       await invoke("write_file_b64", { path: join(cfg.dir, folder, `${folder}_${today()}.xlsx`), contentsB64: b64 });
@@ -814,9 +868,13 @@ async function runExports(manual = false) {
     const m = /"data_version":"([^"]+)"/.exec(head);
     cfg.lastExportVer = m ? m[1] : null;
     cfg.lastExportDate = today(); saveCfg(); refreshStats();
+    delete cfg.exportFail; saveCfg();
     log("Đã xuất Excel + sao lưu JSON.");
   } catch (e) {
-    if (manual) log("Không xuất được Excel: " + (e.message || e), "err");
+    const f = cfg.exportFail && cfg.exportFail.date === today() ? cfg.exportFail : { date: today(), n: 0, at: 0 };
+    f.n++; f.at = Date.now();
+    cfg.exportFail = f; saveCfg();
+    log(`Không xuất được Excel / sao lưu: ${e.message || e}` + (manual ? "" : ` (lần ${f.n} hôm nay — thử lại sau 2 giờ)`), manual ? "err" : "warn");
   } finally {
     busyOff("export");
   }

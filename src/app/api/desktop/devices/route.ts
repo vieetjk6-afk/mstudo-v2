@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStudio } from "@/lib/auth-guards";
-import { DEVICE_LIMIT, hashDeviceToken } from "@/lib/desktop/auth";
+import { DEVICE_LIMIT, hashDeviceToken, quenXacThucThietBi } from "@/lib/desktop/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -67,5 +67,6 @@ export async function DELETE(req: Request) {
     .eq("id", id)
     .eq("owner_id", ctx.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  quenXacThucThietBi(); // instance này thôi tin kết quả xác thực đã nhớ
   return NextResponse.json({ ok: true });
 }
