@@ -50,6 +50,13 @@ const LO_DAU = 3;
  * nghĩa là album 1.500 ảnh tốn ~1.900 lượt gọi chỉ cho phần ghi.
  */
 const LO_THUONG = LO_TOI_DA;
+/**
+ * Số ảnh tải SONG SONG trước tấm đang nhận diện. Tải một thumbnail từ Drive mất
+ * cỡ 0,2–0,8 giây — máy có GPU nhận diện xong một tấm nhanh hơn thế, nên tải
+ * trước có MỘT tấm thì máy đứng chờ mạng phần lớn thời gian. 3 luồng: đủ lấp
+ * khoảng chờ mà không dồn Drive (Google trả 429 khi gọi dồn dập).
+ */
+const TAI_TRUOC = 3;
 /** Ngần này tấm hỏng tạm LIÊN TIẾP thì dừng: gần như chắc là mất mạng / Drive chặn. */
 const HONG_LIEN_TIEP = 6;
 
@@ -256,9 +263,7 @@ export async function quetAlbum(
   let lienTiep = 0;
 
   /** Gửi lô đang giữ. Trả false = phải dừng (ghi không ăn / bị từ chối). */
-  const gui = async (): Promise<boolean> => {
-    if (buf.length === 0) return true;
-    const lo = buf.splice(0, buf.length);
+  const guiThat = async (lo: Item[]): Promise<boolean> => {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ketQua: lo }) });
     const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; conLai?: number };
     if (!d.ok) {
@@ -274,6 +279,25 @@ export async function quetAlbum(
     if (typeof d.conLai === "number") patch({ conLai: d.conLai });
     return true;
   };
+  /**
+   * Gửi lô CHẠY NỀN: mỗi lô là ~10 lượt gọi Supabase (0,3–1 giây) — trước đây
+   * vòng quét đứng chờ từng lô. Giờ nhận diện tiếp trong lúc lô trước đang gửi;
+   * lô sau chỉ gửi khi lô trước đã xong (giữ đúng thứ tự, máy chủ không bị gọi
+   * dồn), và lô trước hỏng thì dừng ngay ở lần gửi kế.
+   */
+  let dangGui: Promise<boolean> = Promise.resolve(true);
+  const guiNen = async (): Promise<boolean> => {
+    if (!(await dangGui)) return false;
+    if (buf.length === 0) return true;
+    const lo = buf.splice(0, buf.length);
+    dangGui = guiThat(lo).catch(() => {
+      loi = "Mất kết nối khi gửi kết quả — bấm quét tiếp, phần đã gửi vẫn được giữ.";
+      return false;
+    });
+    return true;
+  };
+  /** Gửi nốt và CHỜ xong — trước khi hỏi trang việc kế tiếp / khi kết thúc. */
+  const gui = async (): Promise<boolean> => (await guiNen()) && (await dangGui);
 
   try {
     // Hỏi trước còn ảnh nào không: album chỉ còn thiếu bước GOM thì khỏi tải
@@ -292,21 +316,33 @@ export async function quetAlbum(
       const s = await taiViecQuet(albumId, hongTam);
       patch({ status: s });
       if (s.anh.length === 0) break;
-      // Tải trước MỘT tấm trong lúc đang nhận diện tấm hiện tại.
-      let cho = embed.taiAnhQuet(s.anh[0].drive_file_id, sig);
+      // Tải trước TAI_TRUOC tấm song song (và giải mã sẵn trong worker) trong
+      // lúc đang nhận diện tấm hiện tại.
+      const hang: Promise<Awaited<ReturnType<typeof embed.taiVaGiaiMa>>>[] = [];
+      const xepTai = (k: number) => {
+        if (k < s.anh.length) hang[k] = embed.taiVaGiaiMa(s.anh[k].drive_file_id, sig);
+      };
+      for (let k = 0; k < TAI_TRUOC; k++) xepTai(k);
       for (let i = 0; i < s.anh.length; i++) {
         if (sig.aborted) break vong;
         const p = s.anh[i];
-        const dangCho = cho;
-        if (i + 1 < s.anh.length) cho = embed.taiAnhQuet(s.anh[i + 1].drive_file_id, sig);
+        const dangCho = hang[i];
+        xepTai(i + TAI_TRUOC);
         patch({ dang: p.name });
-        const { bytes, lyDo } = await dangCho;
+        const { anh, lyDo } = await dangCho;
+        delete hang[i];
         if (sig.aborted) break vong;
         if (opts.choRanh) {
           await opts.choRanh(sig);
           if (sig.aborted) break vong;
         }
-        if (!bytes) {
+        if (!anh && lyDo === "giai-ma-hong") {
+          // JPEG hỏng ở một tấm: tạm, không tính vào chuỗi "mất mạng".
+          hongTam++;
+          patch({ hongTam });
+          continue;
+        }
+        if (!anh) {
           if (laLoiVinhVien(lyDo)) buf.push({ photoId: p.id, skip: lyDo! });
           else {
             // Tạm thời (403, 429, mạng…): KHÔNG đánh mốc, lần sau thử lại.
@@ -321,7 +357,7 @@ export async function quetAlbum(
         } else {
           try {
             const t0 = performance.now();
-            const faces = await embed.scanJpegBrowser(bytes);
+            const faces = await embed.quetAnhDaGiaiMa(anh);
             lamMs = performance.now() - t0;
             buf.push({ photoId: p.id, faces: faces.map((f, at) => ({ at, box: [f.box.x, f.box.y, f.box.w, f.box.h], descriptor: f.descriptor, sharpness: f.sharpness })) });
           } catch {
@@ -334,7 +370,8 @@ export async function quetAlbum(
         lienTiep = 0;
         const tk = embed.thongKeTaiAnh();
         patch({ tai: { thang: tk.thang, mayChu: tk.mayChu } });
-        if (buf.length >= (daGui ? LO_THUONG : LO_DAU) && !(await gui())) break vong;
+        // Lô đầu gửi và CHỜ (để "ghi không ăn" lộ ra sớm); các lô sau gửi nền.
+        if (buf.length >= (daGui ? LO_THUONG : LO_DAU) && !(await (daGui ? guiNen() : gui()))) break vong;
         // Trần 10 giây: một tấm bất thường (máy vừa ngủ dậy…) không được treo cả vòng.
         const nghi = Math.max(nghiMs, Math.min(10_000, lamMs * tiLeNghiLuc()));
         await new Promise<void>((r) => {

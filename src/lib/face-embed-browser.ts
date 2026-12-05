@@ -187,7 +187,30 @@ export async function scanJpegBrowser(bytes: Uint8Array): Promise<ScannedFace[]>
   return chayCoLuiNen(({ faceapi, tf }) => quetRgba(faceapi, tf, dec.data, dec.width, dec.height));
 }
 
-type AnhRgba = { data: Uint8Array; width: number; height: number };
+export type AnhRgba = { data: Uint8Array; width: number; height: number };
+
+/** Quét một ảnh ĐÃ giải mã (vòng quét album giải mã sẵn trong worker, song song). */
+export async function quetAnhDaGiaiMa(dec: AnhRgba): Promise<ScannedFace[]> {
+  await napMoHinh("ssd");
+  return chayCoLuiNen(({ faceapi, tf }) => quetRgba(faceapi, tf, dec.data, dec.width, dec.height));
+}
+
+/**
+ * Tải thumbnail rồi giải mã luôn trong worker — để vòng quét xếp sẵn vài tấm
+ * phía trước. `lyDo` "giai-ma-hong" = tải được nhưng JPEG hỏng (coi là tạm).
+ */
+export async function taiVaGiaiMa(
+  driveFileId: string,
+  signal?: AbortSignal
+): Promise<{ anh: AnhRgba; lyDo: null } | { anh: null; lyDo: string }> {
+  const r = await taiAnhQuet(driveFileId, signal);
+  if (!r.bytes) return { anh: null, lyDo: r.lyDo };
+  try {
+    return { anh: await giaiMaJpeg(r.bytes), lyDo: null };
+  } catch {
+    return { anh: null, lyDo: "giai-ma-hong" };
+  }
+}
 
 /** Giải mã ngay trên luồng chính — đường lùi khi không có Worker. */
 async function giaiMaTaiCho(bytes: Uint8Array): Promise<AnhRgba> {
