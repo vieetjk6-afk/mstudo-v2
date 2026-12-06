@@ -423,16 +423,22 @@ export function useCustomerAlbum({
   // Không còn "cửa sổ ân hạn" theo thời gian như trước: sổ biết chính xác thay
   // đổi nào chưa lên máy chủ, nên hoà giải theo từng ảnh (xem @/lib/album-offline)
   // thay vì chặn cả lượt đọc.
+  const picksVersion = useRef<string | null>(null);
   const refresh = useCallback(async () => {
     if (saveTimer.current || savingRef.current) return; // có bản đang chờ gửi — đọc sau
     lastRefreshAt.current = Date.now();
     try {
-      const res = await fetch(`/api/a/${album.slug}/select`, {
+      // ?v= mốc lựa chọn lần trước: máy chủ trả "không đổi" mà khỏi đọc lại cả
+      // danh sách khi không ai chọn thêm gì.
+      const v = picksVersion.current ? `?v=${encodeURIComponent(picksVersion.current)}` : "";
+      const res = await fetch(`/api/a/${album.slug}/select${v}`, {
         cache: "no-store",
         headers: accessRef.current ? { "x-album-access": accessRef.current } : undefined,
       });
       if (!res.ok) return;
       const data = await res.json();
+      picksVersion.current = typeof data.v === "string" ? data.v : null;
+      if (data.unchanged) return;
       await hydrate(
         { selected: data.selected ?? [], disliked: data.disliked ?? [], notes: data.notes ?? {} },
         false

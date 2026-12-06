@@ -31,7 +31,9 @@ import type { PeopleLink, PeopleRow } from "@/lib/face-people";
    thiếu ảnh — và lùi về đọc thẳng không nhớ để trang vẫn mở được.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const TTL = 300;
+// 15 phút (trước 5 phút): thêm / bớt ảnh, gom khuôn mặt đã đổi khoá "phiên bản"
+// ngay, nên TTL chỉ còn lo đổi tên / sắp xếp lại ảnh.
+const TTL = 900;
 
 export const albumCacheTag = (albumId: string) => `album-data:${albumId}`;
 
@@ -106,5 +108,27 @@ export async function loadAlbumPeopleCached(
     )();
   } catch {
     return loadAlbumPeople(createAdminClient(), albumId, true).catch(() => ({ people: [], links: [] }));
+  }
+}
+
+/**
+ * Vector đại diện của từng người đã gom (album_people.descriptor, 128 số/người)
+ * — tìm ảnh theo khuôn mặt so khớp với danh sách này MỖI lượt tìm. Trước đây
+ * mỗi lượt đọc lại từ Supabase; đổi khi gom lại khuôn mặt (khoá phiên bản).
+ * Lỗi đọc → NÉM (người gọi tự báo lỗi như trước).
+ */
+export async function loadPeopleDescriptors(
+  albumId: string,
+  version: string,
+): Promise<{ id: string; descriptor: number[] | null }[]> {
+  const read = async () => {
+    const { data, error } = await createAdminClient().from("album_people").select("id, descriptor").eq("album_id", albumId);
+    if (error) throw new Error(error.message);
+    return (data ?? []) as { id: string; descriptor: number[] | null }[];
+  };
+  try {
+    return await unstable_cache(read, ["album-people-desc-v1", albumId, version], { revalidate: TTL, tags: [albumCacheTag(albumId)] })();
+  } catch {
+    return read();
   }
 }

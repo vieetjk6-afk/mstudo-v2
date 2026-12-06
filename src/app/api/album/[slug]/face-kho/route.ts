@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { albumDataVersion, loadPeopleDescriptors } from "@/lib/album-data-cache";
 import bcrypt from "bcryptjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nearestPerson } from "@/lib/face-group";
@@ -119,8 +120,13 @@ async function tim(db: Db, albumId: string, descriptor: number[]) {
 
 /** Nhóm người studio đã gom (album_people) — người gần nhất → ảnh của người đó. */
 async function timTheoNguoi(db: Db, albumId: string, descriptor: number[]): Promise<string[]> {
-  const { data: people, error } = await db.from("album_people").select("id, descriptor").eq("album_id", albumId);
-  if (error || !people?.length) return [];
+  let people: { id: string; descriptor: number[] | null }[];
+  try {
+    people = await loadPeopleDescriptors(albumId, await albumDataVersion(albumId));
+  } catch {
+    return [];
+  }
+  if (!people.length) return [];
   const hit = nearestPerson(descriptor, (people as { id: string; descriptor: number[] | null }[]).map((p) => ({ id: p.id, descriptor: p.descriptor })));
   if (!hit) return [];
   const links = await fetchAllRows<{ photo_id: string }>((from, to) =>

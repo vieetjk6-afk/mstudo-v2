@@ -10,7 +10,7 @@ import {
   uploadAdminDriveBackup,
   type BackupFile,
 } from "@/lib/mstudo-drive";
-import { BACKUP_EXCLUDED, BACKUP_TABLES, backupFileName, orderKeysFor, rowForBackup } from "./backup-tables";
+import { BACKUP_EXCLUDED, BACKUP_TABLES, PHOTO_REF_COLUMNS, backupFileName, orderKeysFor, rowForBackup } from "./backup-tables";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SAO LƯU TOÀN HỆ THỐNG — dựng file JSON (nén gzip) từ mọi bảng trong
@@ -113,6 +113,38 @@ async function* readTableByOffset(db: Db, table: string, keys: readonly string[]
   }
 }
 
+/**
+ * `photos`: chỉ những dòng được bảng khác trỏ tới (xem PHOTO_REF_COLUMNS). Đọc
+ * đúng một cột của từng bảng con để gom id, rồi lấy các dòng photos theo lô id.
+ */
+async function* readReferencedPhotos(db: Db): AsyncGenerator<Row[]> {
+  const ids = new Set<string>();
+  for (const [table, column] of PHOTO_REF_COLUMNS) {
+    let from = 0;
+    for (;;) {
+      let page: Row[];
+      try {
+        page = await fetchPage(() =>
+          db.from(table).select(column).not(column, "is", null).order(column, { ascending: true }).range(from, from + PAGE - 1),
+        );
+      } catch (e) {
+        // Bảng con chưa có ở database này → bỏ qua bảng đó.
+        if (e instanceof TableReadError && phanLoaiLoi(e.pg) !== "khac") break;
+        throw e;
+      }
+      for (const r of page) if (typeof r[column] === "string") ids.add(r[column] as string);
+      if (page.length === 0) break;
+      from += page.length;
+    }
+  }
+  const all = [...ids].sort();
+  for (let i = 0; i < all.length; i += 150) {
+    const chunk = all.slice(i, i + 150);
+    const page = await fetchPage(() => db.from("photos").select("*").in("id", chunk).order("id", { ascending: true }));
+    if (page.length) yield page;
+  }
+}
+
 async function* jsonChunks(db: Db, generatedBy: string, summary: BackupSummary): AsyncGenerator<string> {
   yield `{"kind":"mstudo-full-backup","version":2,"generated_at":${JSON.stringify(new Date().toISOString())},` +
     `"generated_by":${JSON.stringify(generatedBy)},"excluded":${JSON.stringify(BACKUP_EXCLUDED)},"data":{`;
@@ -122,7 +154,7 @@ async function* jsonChunks(db: Db, generatedBy: string, summary: BackupSummary):
     firstTable = false;
     let n = 0;
     try {
-      for await (const page of readTable(db, table)) {
+      for await (const page of table === "photos" ? readReferencedPhotos(db) : readTable(db, table)) {
         let s = "";
         for (const r of page) {
           s += (n === 0 ? "" : ",") + JSON.stringify(rowForBackup(table, r));

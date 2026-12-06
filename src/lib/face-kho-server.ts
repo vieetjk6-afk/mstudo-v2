@@ -48,20 +48,38 @@ export async function lietKeManh(db: any, albumId: string): Promise<FileKho[]> {
 export async function ghiManh(db: any, albumId: string, manh: ManhKho): Promise<string | null> {
   if (manh.anh.length === 0) return null;
   const ten = tenManh(manh.nguon);
+  const bytes = maHoaManh(manh);
   const { error } = await db.storage
     .from(BUCKET_KHO)
-    .upload(`${albumId}/${ten}`, maHoaManh(manh), { contentType: "application/octet-stream", upsert: false });
+    .upload(`${albumId}/${ten}`, bytes, { contentType: "application/octet-stream", upsert: false });
   if (error) throw new Error(`ghi_manh_that_bai: ${error.message}`);
+  // Mảnh vừa ghi vào luôn bộ nhớ đệm: lần đọc sau khỏi tải lại chính nó.
+  manhCuaAlbum(albumId).set(`${ten}:${bytes.byteLength}`, manh);
   return ten;
 }
 
 /*
  * Bộ nhớ đệm trong tiến trình: một album khách đang tìm thì vài chục lượt hỏi
- * liền nhau. Khoá theo DANH SÁCH TÊN MẢNH — có mảnh mới là khoá đổi, đọc lại;
- * không có thì khỏi tải lại (egress Supabase). Chỉ giữ vài album gần nhất.
+ * liền nhau. Hai tầng:
+ *   • DEM: bản GỘP, khoá theo danh sách tên mảnh — không có mảnh mới thì dùng lại.
+ *   • DEM_MANH: TỪNG MẢNH đã giải mã, khoá theo "tên:cỡ". Có mảnh mới thì chỉ tải
+ *     ĐÚNG mảnh mới rồi gộp lại trong bộ nhớ. Trước đây có mảnh mới (khách tự quét
+ *     gửi lên cứ 20 ảnh một lần) là tải lại TOÀN BỘ kho — album 1.000 ảnh ~50 lượt
+ *     gửi, mỗi lượt kéo lại cả kho tới 16 MB từ Supabase Storage.
+ * Chỉ giữ vài album gần nhất.
  */
 const DEM = new Map<string, { khoa: string; kho: KhoGop }>();
+const DEM_MANH = new Map<string, Map<string, ManhKho | null>>();
 const DEM_TOI_DA = 8;
+
+function manhCuaAlbum(albumId: string): Map<string, ManhKho | null> {
+  let m = DEM_MANH.get(albumId);
+  if (m) DEM_MANH.delete(albumId); // đẩy lên "mới dùng gần nhất"
+  else m = new Map();
+  DEM_MANH.set(albumId, m);
+  while (DEM_MANH.size > DEM_TOI_DA) DEM_MANH.delete(DEM_MANH.keys().next().value as string);
+  return m;
+}
 
 /** Tải + gộp toàn bộ kho của album. Mảnh hỏng bị bỏ qua (không làm hỏng cả kho). */
 export async function docKho(db: any, albumId: string, files?: FileKho[]): Promise<{ kho: KhoGop; files: FileKho[] }> {
@@ -70,21 +88,28 @@ export async function docKho(db: any, albumId: string, files?: FileKho[]): Promi
   const cu = DEM.get(albumId);
   if (cu && cu.khoa === khoa) return { kho: cu.kho, files: ds };
 
-  const manh: (ManhKho | null)[] = new Array(ds.length).fill(null);
+  const daCo = manhCuaAlbum(albumId);
+  const khoaManh = ds.map((f) => `${f.name}:${f.size}`);
+  const manh: (ManhKho | null)[] = khoaManh.map((k) => daCo.get(k) ?? null);
+  const canTai = khoaManh.map((k, idx) => (daCo.has(k) ? -1 : idx)).filter((idx) => idx >= 0);
   let i = 0;
   const tho = async () => {
-    while (i < ds.length) {
-      const k = i++;
+    while (i < canTai.length) {
+      const k = canTai[i++];
       const { data, error } = await db.storage.from(BUCKET_KHO).download(`${albumId}/${ds[k].name}`);
-      if (error || !data) continue;
+      if (error || !data) continue; // lỗi tạm: không nhớ, lần sau tải lại
       try {
         manh[k] = giaiMaManh(new Uint8Array(await data.arrayBuffer()));
       } catch {
-        /* mảnh hỏng — bỏ */
+        manh[k] = null; /* mảnh hỏng — bỏ, và nhớ là hỏng để khỏi tải lại */
       }
+      daCo.set(khoaManh[k], manh[k]);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(6, ds.length) }, tho));
+  await Promise.all(Array.from({ length: Math.min(6, canTai.length) }, tho));
+  // Mảnh không còn trong danh sách (đã nén / xoá) → bỏ khỏi bộ nhớ.
+  const conLai = new Set(khoaManh);
+  for (const k of daCo.keys()) if (!conLai.has(k)) daCo.delete(k);
   const kho = gopManh(manh.filter((m): m is ManhKho => !!m));
   DEM.delete(albumId);
   DEM.set(albumId, { khoa, kho });
@@ -110,6 +135,7 @@ export async function nenNeuCan(db: any, albumId: string): Promise<boolean> {
   const ten = files.map((f) => `${albumId}/${f.name}`);
   for (let k = 0; k < ten.length; k += 100) await db.storage.from(BUCKET_KHO).remove(ten.slice(k, k + 100));
   DEM.delete(albumId);
+  DEM_MANH.delete(albumId);
   return true;
 }
 

@@ -60,6 +60,28 @@ const A = id(999);
   ok("db không có storage (kiểm thử cũ): bỏ qua êm", !nem2);
 }
 
+/* 2b. có mảnh mới → chỉ tải ĐÚNG mảnh mới, không tải lại cả kho */
+{
+  const { db, files } = fakeStorage();
+  const B = id(777);
+  let tai = 0;
+  const bucket = db.storage.from();
+  const goc = bucket.download.bind(bucket);
+  bucket.download = async (p) => { tai++; return goc(p); };
+  // Ghi thẳng file (như máy chủ khác ghi) → lần đọc đầu phải tải.
+  await ghiManh(db, B, { nguon: NGUON_KHACH, anh: [{ photoId: id(1), faces: [] }] });
+  await ghiManh(db, B, { nguon: NGUON_KHACH, anh: [{ photoId: id(2), faces: [] }] });
+  tai = 0;
+  await docKho(db, B);
+  ok("mảnh do chính tiến trình ghi: đọc không phải tải lại", tai === 0, `tải ${tai}`);
+  // Mảnh do tiến trình khác ghi (chèn thẳng vào Storage giả).
+  const { maHoaManh } = await import("../../src/lib/face-kho.ts");
+  files.set(`${B}/k-zzzzzzzzz-abc.bin`, maHoaManh({ nguon: NGUON_KHACH, anh: [{ photoId: id(3), faces: [] }] }));
+  const { kho } = await docKho(db, B);
+  ok("mảnh mới từ nơi khác: chỉ tải đúng 1 mảnh", tai === 1, `tải ${tai}`);
+  ok("…và bản gộp đủ 3 ảnh", kho.size === 3);
+}
+
 /* 3. nén nhiều mảnh, giữ đúng bản thắng */
 {
   const { db, files } = fakeStorage();

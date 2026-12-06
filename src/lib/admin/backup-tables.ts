@@ -101,7 +101,6 @@ export const BACKUP_TABLES = [
   "crew_available",
   "studio_receipt_seq",
   "album_people",
-  "album_photo_people",
   "studio_bank_transactions",
   "contract_reschedules",
   "studio_vouchers",
@@ -121,6 +120,22 @@ export const BACKUP_TABLES = [
 
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 
+/**
+ * `photos` chỉ sao lưu những dòng mà bảng khác TRỎ TỚI (khách chọn, không thích,
+ * ảnh in tặng, yêu cầu sửa ảnh, ảnh bìa người) — để khôi phục không vỡ khoá
+ * ngoại và không mất lựa chọn của khách. Phần còn lại (đa số) là danh sách file
+ * trên Drive, đồng bộ lại được; đồng bộ upsert theo (album_id, drive_file_id)
+ * nên giữ đúng id của các dòng đã khôi phục. Bảng photos ~100 MB — đọc trọn mỗi
+ * lần sao lưu là một khoản egress Supabase lớn.
+ */
+export const PHOTO_REF_COLUMNS: readonly (readonly [table: string, column: string])[] = [
+  ["selections", "photo_id"],
+  ["dislikes", "photo_id"],
+  ["print_picks", "photo_id"],
+  ["photo_edit_requests", "photo_id"],
+  ["album_people", "cover_photo_id"],
+];
+
 /** Bảng CỐ Ý không sao lưu — và vì sao. */
 export const BACKUP_EXCLUDED: Record<string, string> = {
   admin_drive: "bí mật: refresh token Drive của admin (chính nơi cất bản sao lưu)",
@@ -130,6 +145,7 @@ export const BACKUP_EXCLUDED: Record<string, string> = {
   studio_bank_hooks: "bí mật: khoá webhook SePay — studio tạo lại khi cần",
   push_subscriptions: "thiết bị nhận thông báo đẩy — tự đăng ký lại khi mở app",
   album_faces: "vector khuôn mặt (nặng nhất DB) — quét lại được từ ảnh",
+  album_photo_people: "ảnh nào có người nào — suy ra từ quét khuôn mặt, gom lại được (như album_faces)",
   album_photo_counts: "bảng đếm suy ra từ photos — hàm SQL tự đếm lại",
   album_collages: "nháp ghép ảnh của khách, chỉ giữ 1 ngày",
   rate_limit_hits: "bộ đếm chống dò mật khẩu, chỉ có giá trị vài phút",
@@ -227,7 +243,6 @@ export const TABLE_ORDER_KEYS: Partial<Record<BackupTable, readonly string[]>> =
   studio_saved_signature: ["owner_id"],
   site_views: ["site_id", "day"],
   studio_receipt_seq: ["owner_id", "year"],
-  album_photo_people: ["person_id", "photo_id"],
   system_poll_votes: ["poll_id", "user_id"],
   pets: ["user_id"],
   pet_claims: ["user_id", "day", "task"],

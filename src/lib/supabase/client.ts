@@ -12,7 +12,7 @@ const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "placeholder-
 /* ── Đếm lưu lượng trình duyệt đọc THẲNG từ Supabase (ước tính egress) ───────
    Phần lớn dữ liệu đi qua máy chủ (đã đếm ở @/lib/luu-luong), nhưng vài màn đọc
    thẳng từ trình duyệt — nặng nhất là bước gom khuôn mặt trên máy studio. Số
-   đếm gửi về /api/usage/egress mỗi phút và khi rời trang (sendBeacon). */
+   đếm gửi về /api/usage/egress 5 phút một lần và khi rời trang (sendBeacon). */
 const dem = new BoDem();
 let henGui = false;
 
@@ -33,7 +33,9 @@ function guiSoDem(): void {
 function henGuiSoDem(): void {
   if (henGui || typeof window === "undefined") return;
   henGui = true;
-  setInterval(guiSoDem, 60_000);
+  // Rời trang / ẩn tab đã gửi rồi; nhịp định kỳ chỉ để trang mở cả buổi không
+  // dồn số quá lâu — 5 phút một lần thay vì mỗi phút (mỗi lần là một lượt gọi hàm).
+  setInterval(guiSoDem, 5 * 60_000);
   const roi = () => guiSoDem();
   window.addEventListener("pagehide", roi);
   document.addEventListener("visibilitychange", () => {

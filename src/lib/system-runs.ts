@@ -120,6 +120,7 @@ export async function alertUsage(db: Db, now = Date.now()): Promise<void> {
     .from("system_usage")
     .select("day, source, metric, quantity, unit, cost, requests")
     .gte("day", `${thangUtc(now)}-01`)
+    .not("metric", "like", "bang:%")
     .limit(2000);
   if (error) return;
   const t = tomTatThang((data ?? []) as DongUsage[], thangUtc(now), now);

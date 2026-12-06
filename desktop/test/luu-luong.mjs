@@ -108,7 +108,29 @@ const FOCUS = [
   await L.xa();
   globalThis.fetch = fetchCu;
   const rpc = goi.filter((g) => g.url.includes("/rpc/usage_add"));
-  eq("xả đúng một lượt usage_add: 1.500 byte, 2 request, nguồn máy chủ", rpc.map((g) => [g.body.p_bytes, g.body.p_requests, g.body.p_source]), [[1500, 2, "supabase-may-chu"]]);
+  const tong = rpc.filter((g) => g.body.p_metric === "egress");
+  eq("xả đúng một lượt usage_add tổng: 1.500 byte, 2 request, nguồn máy chủ", tong.map((g) => [g.body.p_bytes, g.body.p_requests, g.body.p_source]), [[1500, 2, "supabase-may-chu"]]);
+  // Theo bảng: nhóm < 2 KB gộp vào "khac" → a (1000) + b (500) = một dòng bang:khac.
+  const bang = rpc.filter((g) => String(g.body.p_metric).startsWith("bang:"));
+  eq("…kèm số theo bảng (nhóm nhỏ gộp 'khac')", bang.map((g) => [g.body.p_metric, g.body.p_bytes, g.body.p_requests]), [["bang:khac", 1500, 2]]);
+}
+
+/* ── 2b. Nhóm theo bảng + tóm tắt không cộng đôi ──────────────────────────── */
+eq("nhóm: bảng REST", R.nhomTuUrl("https://x.supabase.co/rest/v1/photos?select=id"), "photos");
+eq("nhóm: RPC", R.nhomTuUrl("https://x.supabase.co/rest/v1/rpc/usage_add"), "rpc:usage_add");
+eq("nhóm: storage public", R.nhomTuUrl("https://x.supabase.co/storage/v1/object/public/logos/a.png"), "storage:logos");
+eq("nhóm: storage thường", R.nhomTuUrl("https://x.supabase.co/storage/v1/object/face-kho/a/b.bin"), "storage:face-kho");
+eq("nhóm: auth", R.nhomTuUrl("https://x.supabase.co/auth/v1/user"), "auth");
+eq("nhóm: lạ", R.nhomTuUrl("không phải url"), "khac");
+{
+  const rows = [
+    { day: "2026-12-01", source: "supabase-may-chu", metric: "egress", quantity: 1000, unit: "byte", cost: null, requests: 3 },
+    { day: "2026-12-01", source: "supabase-may-chu", metric: "bang:photos", quantity: 700, unit: "byte", cost: null, requests: 2 },
+    { day: "2026-12-02", source: "supabase-may-chu", metric: "bang:photos", quantity: 100, unit: "byte", cost: null, requests: 1 },
+    { day: "2026-12-01", source: "supabase-may-chu", metric: "bang:albums", quantity: 300, unit: "byte", cost: null, requests: 1 },
+  ];
+  eq("tổng tháng KHÔNG cộng đôi dòng theo bảng", R.tomTatThang(rows, "2026-12", Date.parse("2026-12-02T12:00:00Z")).supabase.bytes, 1000);
+  eq("tổng theo bảng, nhiều nhất trước", R.tongTheoBang(rows), [{ bang: "photos", bytes: 800, requests: 3 }, { bang: "albums", bytes: 300, requests: 1 }]);
 }
 
 /* ── 3. Postgres thật ─────────────────────────────────────────────────────── */

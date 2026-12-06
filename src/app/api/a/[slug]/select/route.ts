@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isMissingColumn } from "@/lib/missing-column";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { limitByIp } from "@/lib/rate-limit";
 import { excludeDisliked } from "@/lib/album-dislike";
@@ -230,11 +231,16 @@ async function syncTable(
 export async function GET(req: Request, props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
   const admin = createAdminClient();
-  const { data: album } = await admin
+  // picks_changed_at (migration phien_ban_lua_chon.sql): mốc lựa chọn vừa đổi.
+  // Thiếu cột → đọc lại không có nó (đọc đủ như cũ).
+  let { data: album, error: albumErr } = await admin
     .from("albums")
-    .select("id, status, password_hash")
+    .select("id, status, password_hash, picks_changed_at")
     .eq("slug", params.slug)
     .single();
+  if (albumErr && isMissingColumn(albumErr, "picks_changed_at")) {
+    ({ data: album } = await admin.from("albums").select("id, status, password_hash").eq("slug", params.slug).single());
+  }
 
   if (!album || album.status !== "published") {
     return NextResponse.json({ selected: [], disliked: [], notes: {} });
@@ -250,6 +256,14 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
     return NextResponse.json({ selected: [], disliked: [], notes: {} });
   }
 
+  // Trang khách gửi kèm mốc đã có (?v=). Không ai đổi gì từ lúc đó → trả
+  // "không đổi", KHỎI đọc selections + dislikes (vòng 60 giây của mọi tab đang mở).
+  const version = (album as { picks_changed_at?: string | null }).picks_changed_at ?? null;
+  const have = new URL(req.url).searchParams.get("v");
+  if (version && have && have === version) {
+    return NextResponse.json({ unchanged: true, v: version });
+  }
+
   const [{ data: sel }, { data: dis }] = await Promise.all([
     admin.from("selections").select("photo_id, client_note").eq("album_id", album.id),
     admin.from("dislikes").select("photo_id, client_note").eq("album_id", album.id),
@@ -260,5 +274,5 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   const notes: Record<string, string> = {};
   for (const s of sel ?? []) if (s.client_note) notes[s.photo_id] = s.client_note;
   for (const d of dis ?? []) if (d.client_note) notes[d.photo_id] = d.client_note;
-  return NextResponse.json({ selected, disliked, notes });
+  return NextResponse.json({ selected, disliked, notes, ...(version ? { v: version } : {}) });
 }
