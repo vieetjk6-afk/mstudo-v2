@@ -220,7 +220,7 @@ export function MonthGrid({
                 background: isSel ? "color-mix(in srgb, var(--acS) 70%, transparent)" : out ? "color-mix(in srgb, var(--sf2) 55%, transparent)" : undefined,
               }}
             >
-              <div className="flex items-center justify-center gap-1 sm:justify-between sm:px-0.5">
+              <div className="flex flex-col items-center gap-0.5 sm:flex-row sm:justify-between sm:gap-1 sm:px-0.5">
                 <span
                   className="tnum inline-flex h-[24px] min-w-[24px] items-center justify-center rounded-full px-1 text-[12.5px] font-semibold"
                   style={
@@ -231,9 +231,15 @@ export function MonthGrid({
                 >
                   {Number(date.slice(8))}
                 </span>
-                <span className="hidden items-center gap-1 sm:flex">
-                  {flagOn?.(date)}
-                  <span className="text-[10px] leading-none" style={{ color: "var(--tx3)", opacity: out ? 0.6 : 1 }}>{lunarCellLabel(date)}</span>
+                {/* Ngày âm: điện thoại nằm dưới số ngày, màn rộng nằm bên phải. Mùng 1 tô đỏ như lịch treo tường. */}
+                <span className="flex items-center gap-1">
+                  <span className="hidden sm:contents">{flagOn?.(date)}</span>
+                  <span
+                    className="tnum text-[9.5px] leading-none sm:text-[10px]"
+                    style={{ color: lunarCellLabel(date).includes("/") ? "var(--rd)" : "var(--tx3)", opacity: out ? 0.6 : 1 }}
+                  >
+                    {lunarCellLabel(date)}
+                  </span>
                 </span>
               </div>
 
