@@ -1,4 +1,4 @@
-/* MStudo Desktop — engine đồng bộ.
+/* MStudo Desktop — engine đồng bộ (Windows + macOS).
  * - Hợp đồng: tải bù từ mốc lần-đồng-bộ-cuối, lưu theo cấu trúc
  *   {Loại dịch vụ}/Thang N/{Tên hợp đồng}/, mỗi hợp đồng đúng 1 file PDF (qua
  *   Edge headless) + 1 Word; sửa/ký lại → GHI ĐÈ (không tạo nhiều bản).
@@ -12,14 +12,17 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.2.4"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.3.0"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
 const saveCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
 // Khai báo cho Rust các thư mục gốc được phép thao tác (bảo mật: mọi lệnh file
 // bị giới hạn trong đây). Gọi lúc khởi động + mỗi khi đổi thư mục.
-const syncRoots = () => invoke("set_roots", { paths: [cfg.dir, cfg.mediaDir].filter(Boolean) }).catch(() => {});
+// Công cụ ảnh (tools.js) góp thêm thư mục của nó qua window.toolRoots().
+const syncRoots = () => invoke("set_roots", {
+  paths: [cfg.dir, cfg.mediaDir, ...(window.toolRoots ? window.toolRoots() : [])].filter(Boolean),
+}).catch(() => {});
 
 // Đồng bộ hợp đồng mỗi ~5 phút (5 nhịp Rust, xem __mstudoTick): mỗi lần gọi là
 // 1 lượt hàm trên Vercel + 3 truy vấn; khi mở/focus cửa sổ vẫn đồng bộ ngay
@@ -39,7 +42,12 @@ const textToB64 = (t) => {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 };
-const join = (...parts) => parts.filter(Boolean).join("\\").replace(/[\\/]+/g, "\\");
+// Dấu ngăn thư mục của máy: Windows "\\", macOS "/". Đoán ngay từ trình duyệt
+// (WebKit trên Mac có "Macintosh"), rồi hỏi Rust cho chắc lúc khởi động.
+let IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
+let SEP = IS_MAC ? "/" : "\\";
+invoke("platform").then((p) => { if (p && p.sep) { SEP = p.sep; IS_MAC = p.os === "macos"; } }).catch(() => {});
+const join = (...parts) => parts.filter(Boolean).join(SEP).replace(/[\\/]+/g, SEP);
 // Ngày theo giờ Việt Nam (UTC+7) — toISOString() là ngày UTC, nên từ 0h tới 7h
 // sáng file xuất lại mang ngày hôm trước.
 const today = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
@@ -72,7 +80,7 @@ const fmtTime = (iso) => {
 //
 // Khác alert(): hàm này KHÔNG chặn luồng — chỗ nào cần biết người dùng chọn gì
 // thì phải `await`.
-function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "" } = {}) {
+function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "", options = null } = {}) {
   return new Promise((resolve) => {
     const ov = document.createElement("div");
     ov.className = "dmodal-overlay msgbox";
@@ -89,7 +97,7 @@ function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "" } = {})
     // textContent chứ không innerHTML: nội dung hay kèm lỗi từ máy chủ / tên file.
     body.textContent = text;
     const foot = document.createElement("div");
-    foot.className = "msgbox-actions";
+    foot.className = "msgbox-actions" + (options ? " many" : "");
     const okBtn = document.createElement("button");
     okBtn.className = "btn primary";
     okBtn.textContent = ok;
@@ -100,7 +108,18 @@ function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "" } = {})
       cancelBtn.textContent = cancel;
       foot.appendChild(cancelBtn);
     }
-    foot.appendChild(okBtn);
+    // Nhiều lựa chọn (choose): mỗi nút trả về chỉ số của nó; nút đầu là chính.
+    if (options) {
+      options.forEach((label, i) => {
+        const b = document.createElement("button");
+        b.className = "btn" + (i === 0 ? " primary" : "");
+        b.textContent = label;
+        b.onclick = () => close(i);
+        foot.appendChild(b);
+      });
+    } else {
+      foot.appendChild(okBtn);
+    }
     box.append(head, body, foot);
     ov.appendChild(box);
     document.body.appendChild(ov);
@@ -111,20 +130,22 @@ function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "" } = {})
     };
     // Enter = đồng ý, Esc = huỷ — bàn phím vẫn dùng được như hộp thoại thật.
     const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); close(false); }
-      else if (e.key === "Enter") { e.preventDefault(); close(true); }
+      if (e.key === "Escape") { e.preventDefault(); close(options ? -1 : false); }
+      else if (e.key === "Enter") { e.preventDefault(); close(options ? 0 : true); }
     };
     document.addEventListener("keydown", onKey, true);
     okBtn.onclick = () => close(true);
-    if (cancelBtn) cancelBtn.onclick = () => close(false);
-    ov.onclick = (e) => { if (e.target === ov) close(false); };
-    okBtn.focus();
+    if (cancelBtn) cancelBtn.onclick = () => close(options ? -1 : false);
+    ov.onclick = (e) => { if (e.target === ov) close(options ? -1 : false); };
+    (options ? foot.querySelector(".btn.primary") : okBtn)?.focus();
   });
 }
 /** Báo tin cho người dùng (thay alert). */
 const say = (text, title) => dialog(text, { title });
 /** Hỏi đồng ý (thay confirm) — nhớ `await` để lấy true/false. */
 const ask = (text, title) => dialog(text, { title, cancel: "Huỷ" });
+/** Hỏi chọn một trong nhiều nút — trả chỉ số nút (0 = nút chính), -1 = huỷ. */
+const choose = (text, options, title, cancel = "Huỷ") => dialog(text, { title, options, cancel });
 
 function log(msg, kind = "") {
   const item = { t: new Date().toISOString(), msg, kind };
@@ -207,7 +228,8 @@ function refreshStats() {
   { const sd = $("stDrive"); if (sd) sd.textContent = fmtTime(cfg.lastDriveSync); }
   { const dd = $("driveDir"); if (dd) dd.textContent = cfg.mediaDir || "chưa chọn"; }
   $("mainFolderPath").textContent = cfg.dir || "";
-  $("deviceInfo").textContent = `${cfg.deviceName || "Máy tính Windows"} · máy chủ ${cfg.server || ""}`;
+  $("deviceInfo").textContent = `${cfg.deviceName || (IS_MAC ? "Máy Mac" : "Máy tính Windows")} · máy chủ ${cfg.server || ""}`;
+  { const sf = $("sideFoot"); if (sf) sf.textContent = `${cfg.acct || cfg.deviceName || ""} · bản ${APP_VERSION}`; }
 }
 
 // ─── Màn 1: Kết nối ──────────────────────────────────────────────────────────
@@ -225,7 +247,7 @@ $("btnConnect").onclick = async () => {
     if (r.status === 402) throw new Error("Gói Studio của tài khoản đã hết hạn.");
     if (r.status >= 400) throw new Error("Máy chủ trả lỗi HTTP " + r.status);
     cfg.server = server; cfg.token = token;
-    cfg.deviceName = await invoke("hostname").catch(() => "Máy tính Windows");
+    cfg.deviceName = await invoke("hostname").catch(() => (IS_MAC ? "Máy Mac" : "Máy tính Windows"));
     saveCfg();
     // Đọc luôn tài khoản của mã vừa dán — dán nhầm mã của studio khác thì phải
     // biết NGAY tại đây, chứ không phải sau khi thấy số liệu sai.
@@ -624,7 +646,7 @@ async function scanContract(c, manual = false) {
     let dirErr = null;
     try { await invoke("create_dir", { path: base }); } catch (e) { dirErr = e; }
     for (const node of plan.tree) {
-      try { await invoke("create_dir", { path: join(base, node.path.replace(/\//g, "\\")) }); }
+      try { await invoke("create_dir", { path: join(base, node.path) }); }
       catch (e) { dirErr = e; }
     }
     if (dirErr) log(`Lỗi tạo thư mục HĐ ${c.code || c.id} tại ${base}: ${dirErr.message || dirErr}`, "err");
@@ -637,7 +659,7 @@ async function scanContract(c, manual = false) {
   const pending = [];
   for (const node of plan.tree) {
     if (node.excluded) continue; // thư mục loại trừ (VD Raw, Video gốc) → chỉ giữ ở máy
-    const localDir = join(base, node.path.replace(/\//g, "\\"));
+    const localDir = join(base, node.path);
     let entries = [];
     try { entries = await invoke("list_dir", { path: localDir }); } catch { entries = []; }
     for (const e of entries) {
@@ -973,7 +995,8 @@ async function checkUpdate(manual = false) {
     const rel = JSON.parse(b64ToText(r.body_b64));
     // Bản phát hành desktop-dev có thể còn nhiều file cài cũ → CHỌN file có SỐ
     // PHIÊN BẢN CAO NHẤT (không lấy đại file đầu tiên, tránh "kẹt"/hạ cấp).
-    const setups = (rel.assets || []).filter((a) => /-setup\.exe$/i.test(a.name));
+    // Windows: *-setup.exe · macOS: *.dmg (cùng một bản phát hành).
+    const setups = (rel.assets || []).filter((a) => (IS_MAC ? /\.dmg$/i : /-setup\.exe$/i).test(a.name));
     if (!setups.length) { if (manual) say("Chưa tìm thấy file cài trong bản phát hành.", "Cập nhật"); return; }
     const asset = setups.reduce((best, a) => (cmpVer(parseVer(a.name), parseVer(best.name)) > 0 ? a : best), setups[0]);
     _updateUrl = asset.browser_download_url;
@@ -996,14 +1019,21 @@ async function checkUpdate(manual = false) {
 }
 // App có đang bận không (chặn tự cập nhật giữa chừng để không hỏng việc đang chạy).
 function appBusy() {
-  return busy("sync") || busy("export") || busy("drive");
+  // Công cụ ảnh đang chép thẻ / xuất RAW cũng tính là bận — cập nhật giữa chừng
+  // là cắt ngang một đợt chép thẻ nhớ.
+  return busy("sync") || busy("export") || busy("drive") || !!(window.toolsBusy && window.toolsBusy());
 }
 async function runSelfUpdate(auto = false) {
   if (!_updateUrl) return;
-  if (!auto && !(await ask("Tải và cài bản cập nhật mới? Ứng dụng sẽ đóng lại để cài đặt, rồi mở lại.", "Cập nhật"))) return;
+  if (!auto && !(await ask(IS_MAC
+    ? "Tải bản cập nhật mới? Sau khi tải, cửa sổ cài đặt sẽ mở — kéo MStudo Desktop vào thư mục Applications để thay bản cũ."
+    : "Tải và cài bản cập nhật mới? Ứng dụng sẽ đóng lại để cài đặt, rồi mở lại.", "Cập nhật"))) return;
+  // macOS: app chưa ký số không tự thay được — chỉ tự tải khi người dùng bấm.
+  if (auto && IS_MAC) { log("Đã có bản cập nhật — bấm “Cập nhật ngay” để tải.", "warn"); return; }
   $("btnUpdate").textContent = "Đang tải…"; $("btnUpdate").disabled = true;
   try {
     await invoke("download_and_run", { url: _updateUrl }); // tải xong app tự thoát để cài
+    if (IS_MAC) { $("btnUpdate").disabled = false; $("btnUpdate").textContent = "Đã mở bản cài"; }
   } catch (e) {
     $("btnUpdate").disabled = false; $("btnUpdate").textContent = "Cập nhật ngay";
     const msg = "Không tự cài được: " + (e.message || e);

@@ -124,6 +124,8 @@
     "test:face-finder": "node --experimental-strip-types desktop/test/face-finder-browser.mjs",
     "test:social-frame": "node --experimental-strip-types desktop/test/social-frame.mjs",
     "test:captcha": "node --experimental-strip-types desktop/test/captcha.mjs",
+    "test:desktop-tools": "node desktop/test/desktop-tools.mjs",
+    "test:desktop-media": "node desktop/test/desktop-media-rust.mjs",
     "test:desktop-links": "node --experimental-strip-types desktop/test/desktop-links.mjs",
     "test:desktop-update": "node --experimental-strip-types desktop/test/desktop-update.mjs",
     "test:rls-policy": "node desktop/test/rls-policy.mjs",

@@ -1,4 +1,4 @@
-name: Build MStudo Desktop (Windows)
+name: Build MStudo Desktop (Windows + macOS)
 
 # Build file cài đặt Windows (.exe) trên máy ảo Windows của GitHub.
 #  - Chạy tay: tab Actions → "Build MStudo Desktop (Windows)" → Run workflow.
@@ -165,3 +165,79 @@ jobs:
             skipped) echo "- ⚠️ CHƯA lên kênh cập nhật (thiếu secret RELEASE_TOKEN) — máy studio không thấy bản mới." >> "$GITHUB_STEP_SUMMARY" ;;
             *)       echo "- ❌ ĐẨY HỎNG lên $RELEASE_CHANNEL_REPO — xem log bước \"Đẩy bản cài lên kênh cập nhật\". Máy studio KHÔNG thấy bản mới." >> "$GITHUB_STEP_SUMMARY" ;;
           esac
+
+  # ── macOS (.dmg, chạy cả chip Intel lẫn Apple Silicon) ─────────────────────
+  # Cùng kênh cập nhật với bản Windows (release desktop-dev của repo công khai):
+  # app trên Mac lọc asset *.dmg, app trên Windows lọc *-setup.exe.
+  # CHƯA ký số / notarize: lần đầu mở, Mac báo "không xác minh được nhà phát
+  # triển" → chuột phải app → Open (xem desktop/README.md, mục macOS).
+  build-mac:
+    runs-on: macos-latest
+    env:
+      RELEASE_CHANNEL_REPO: vieetjk6-afk/mstudo-desktop
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cài Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Cài Rust (Intel + Apple Silicon)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Cài phụ thuộc npm
+        run: npm install
+
+      - name: Build (đóng gói .dmg universal)
+        run: npm run build -- --target universal-apple-darwin --bundles dmg
+
+      - name: Tải lên artifact (.dmg)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MStudo-Desktop-macOS
+          path: desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+      - name: Kiểm tra secret kênh cập nhật
+        id: channel
+        shell: bash
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Chưa có secret RELEASE_TOKEN — bản macOS không lên kênh cập nhật."
+          fi
+
+      - name: Dọn file .dmg cũ trên kênh cập nhật
+        if: steps.channel.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          names=$(gh release view desktop-dev --repo "$RELEASE_CHANNEL_REPO" --json assets -q '.assets[].name' 2>/dev/null | grep -iE -- '\.dmg$' || true)
+          for a in $names; do
+            echo "Xóa asset cũ: $a"
+            gh release delete-asset desktop-dev "$a" -y --repo "$RELEASE_CHANNEL_REPO" || true
+          done
+
+      - name: Đẩy bản .dmg lên kênh cập nhật
+        if: steps.channel.outputs.skip != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.RELEASE_CHANNEL_REPO }}
+          token: ${{ secrets.RELEASE_TOKEN }}
+          tag_name: desktop-dev
+          prerelease: true
+          files: desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg

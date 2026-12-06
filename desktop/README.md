@@ -1,4 +1,4 @@
-# MStudo Desktop — client Windows
+# MStudo Desktop — client Windows + macOS
 
 Ứng dụng máy tính cho tài khoản gói Studio: **tự động lưu hợp đồng (PDF + Word)**
 về thư mục đã chọn ngay khi khách ký, và **tự xuất Excel toàn bộ dữ liệu hằng
@@ -15,6 +15,12 @@ tính chỉ giữ những việc trình duyệt không làm được:
 | Xuất Excel + sao lưu JSON hằng ngày, dọn file > 30 ngày | Như trên — chạy ngầm mỗi ngày, không cần mở web |
 | Quét thư mục ảnh/video trên máy → tải lên Google Drive | Trình duyệt không đọc/theo dõi thư mục trên máy |
 | Chạy ngầm dưới khay, tự cập nhật | Để các việc trên chạy cả khi không mở cửa sổ |
+| Chép ảnh từ thẻ nhớ (hỏi khi cắm thẻ, xếp theo ngày chụp, kiểm tra lại) | Trình duyệt không thấy thẻ nhớ, không ghi được vào ổ |
+| Lọc ảnh theo tên — chép ảnh khách chọn từ thư mục trên máy | Chép file trên ổ cứng (kèm RAW, .xmp) |
+| Xuất JPG từ RAW (lấy JPG nhúng, không nén lại) | Đọc file RAW lớn ngay trên máy |
+
+Công cụ ảnh từ **1.3.0** — xem đặc tả `docs/desktop-cong-cu-anh.md` (kèm kế hoạch
+giai đoạn 2 Tối ưu Adobe và giai đoạn 3 Album từ máy studio).
 
 Từ **1.2.0** đã bỏ: cửa sổ nhúng giao diện studio (kèm đăng nhập tự động, xóa
 cookie, xử lý link/cửa sổ in), màn xem/sửa dữ liệu offline (Tổng quan, Lịch,
@@ -85,6 +91,21 @@ Security → App & browser control → Smart App Control → **Off***.
 app: khuyến nghị **Azure Trusted Signing** (~$10/tháng, SmartScreen & SAC đều
 tin) hoặc **chứng chỉ EV**. Khi đã có, ký trong CI qua `bundle.windows.signCommand`
 của Tauri (nhớ ký cả `*-setup.exe` lẫn binary bên trong).
+
+## Cài đặt trên macOS (chưa ký số / notarize)
+
+Bản `.dmg` (chạy cả máy Intel lẫn Apple Silicon) do job `build-mac` của cùng
+workflow tạo ra và đẩy lên cùng kênh cập nhật. Lần đầu mở, macOS báo *"không
+xác minh được nhà phát triển"*: mở Finder → Applications → **chuột phải
+MStudo Desktop → Open → Open**. Nếu báo *"bị hỏng, nên chuyển vào Thùng rác"*
+(do cờ tải từ internet), chạy một lần trong Terminal:
+
+```bash
+xattr -cr "/Applications/MStudo Desktop.app"
+```
+
+Cập nhật trên Mac: app tải `.dmg` mới và mở ra — kéo app vào Applications để
+thay bản cũ (app chưa ký nên không tự thay được như trên Windows).
 
 ## Ghi chú
 
