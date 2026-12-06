@@ -255,9 +255,10 @@ export default async function PublicAlbumPage(
   const textSearch = planAllowsTextSearch(ownerPlan, isAdminOwner) && (await albumCoChu(admin, album.id));
 
   // Album "link máy studio": ảnh lấy thẳng từ máy studio (qua Cloudflare), máy
-  // tắt thì lùi về Drive. Album có mật khẩu giữ ảnh Drive — khoá ký link ảnh
-  // không được lộ trước khi khách nhập mật khẩu. Album thường: 1 câu đọc.
-  const local = !hasPassword && v2 ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
+  // tắt thì lùi về Drive. Album có mật khẩu: khoá ký link ảnh không được lộ
+  // trước khi khách nhập mật khẩu — /access gửi sau khi mở khoá (xem
+  // LocalAlbumImg). Album thường: 1 câu đọc. Cả V1 lẫn V2.
+  const local = !hasPassword ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
 
   // Hai bản nhận ĐÚNG cùng một bộ prop (logic chung ở ./useCustomerAlbum).
   const Album = v2 ? CustomerAlbumV2 : CustomerAlbum;

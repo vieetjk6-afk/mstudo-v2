@@ -74,6 +74,26 @@ create table if not exists public.album_local_photos (
   primary key (album_id, drive_file_id)
 );
 
+-- Thư mục ảnh thu nhỏ trên Drive mstudo + album đang dùng ảnh trong đó. Để cron
+-- /api/cron/cleanup-local-thumbs dọn khi HỢP ĐỒNG đã xoá (contract_id → null):
+-- album vẫn còn sau khi xoá hợp đồng và vẫn hiện các ảnh thu nhỏ này, nên chỉ
+-- xoá ảnh không còn album nào dùng; hết album thì xoá cả thư mục.
+-- owner_id không khoá ngoại: studio xoá tài khoản thì thư mục vẫn phải được dọn.
+create table if not exists public.local_thumb_folders (
+  folder_id   text primary key,
+  owner_id    uuid not null,
+  contract_id uuid references public.studio_contracts (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  checked_at  timestamptz
+);
+create index if not exists local_thumb_folders_orphan_idx on public.local_thumb_folders (checked_at nulls first) where contract_id is null;
+create table if not exists public.local_thumb_albums (
+  folder_id text not null references public.local_thumb_folders (folder_id) on delete cascade,
+  album_id  uuid not null references public.albums (id) on delete cascade,
+  primary key (folder_id, album_id)
+);
+create index if not exists local_thumb_albums_album_idx on public.local_thumb_albums (album_id);
+
 revoke all on public.studio_local from anon, authenticated;
 revoke all on public.contract_local from anon, authenticated;
 revoke all on public.album_local from anon, authenticated;
@@ -82,3 +102,7 @@ alter table public.studio_local enable row level security;
 alter table public.contract_local enable row level security;
 alter table public.album_local enable row level security;
 alter table public.album_local_photos enable row level security;
+revoke all on public.local_thumb_folders from anon, authenticated;
+revoke all on public.local_thumb_albums from anon, authenticated;
+alter table public.local_thumb_folders enable row level security;
+alter table public.local_thumb_albums enable row level security;

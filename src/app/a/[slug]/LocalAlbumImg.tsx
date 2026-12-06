@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
-import { AlbumImgProvider, type AlbumImg } from "./album-v2-ui";
+import { AlbumImgProvider, type AlbumImg } from "./album-img";
 import { fullImageUrl, originalImageUrl, rawImageUrl, thumbnailUrl } from "@/lib/drive";
 import { useLangOptional } from "@/lib/i18n";
 
@@ -26,18 +26,40 @@ export type LocalAlbumView = {
 
 const enc = (lid: string) => lid.split("/").map(encodeURIComponent).join("/");
 
-export default function LocalAlbumImg({ local, children }: { local: LocalAlbumView | null; children: React.ReactNode }) {
-  if (!local) return <>{children}</>;
-  return <LocalProvider local={local}>{children}</LocalProvider>;
+/**
+ * Album CÓ MẬT KHẨU: trang không gửi link ảnh (có khoá ký) cho tới khi khách mở
+ * khoá — /access trả `local`, hook mở khoá gọi setLocal để chuyển sang ảnh máy
+ * studio. Không có provider (màn xem trước) thì là hàm rỗng.
+ */
+const SetLocalCtx = createContext<(v: LocalAlbumView | null) => void>(() => {});
+export const useSetLocalAlbum = () => useContext(SetLocalCtx);
+
+function isView(v: unknown): v is LocalAlbumView {
+  const o = v as LocalAlbumView | null;
+  return !!o && typeof o.base === "string" && o.base.startsWith("https://") && typeof o.ping === "string" && !!o.map && typeof o.map === "object";
 }
 
-function LocalProvider({ local, children }: { local: LocalAlbumView; children: React.ReactNode }) {
+export default function LocalAlbumImg({ local, children }: { local: LocalAlbumView | null; children: React.ReactNode }) {
+  const [view, setView] = useState<LocalAlbumView | null>(local);
+  const set = useMemo(() => (v: LocalAlbumView | null) => setView(isView(v) ? v : null), []);
+  return (
+    <SetLocalCtx.Provider value={set}>
+      {/* Luôn cùng một cây: đổi cây lúc mở khoá sẽ dựng lại album và mất trạng thái. */}
+      <LocalProvider local={view}>{children}</LocalProvider>
+    </SetLocalCtx.Provider>
+  );
+}
+
+const DRIVE_IMG: AlbumImg = { thumb: thumbnailUrl, full: fullImageUrl, original: originalImageUrl, raw: rawImageUrl };
+
+function LocalProvider({ local, children }: { local: LocalAlbumView | null; children: React.ReactNode }) {
   // checking: dùng ảnh máy studio luôn (lạc quan) — ảnh lỗi là chuyển ngay.
   const [state, setState] = useState<"checking" | "online" | "offline">("checking");
   const [hide, setHide] = useState(false);
   const { lang } = useLangOptional();
 
   useEffect(() => {
+    if (!local) return;
     let dead = false;
     const check = async () => {
       const ctl = new AbortController();
@@ -69,9 +91,10 @@ function LocalProvider({ local, children }: { local: LocalAlbumView; children: R
       window.removeEventListener("error", onErr, true);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [local.base, local.ping]);
+  }, [local]);
 
   const img = useMemo<AlbumImg>(() => {
+    if (!local) return DRIVE_IMG;
     const on = state !== "offline";
     const lid = (id: string) => (on ? local.map[id] : undefined);
     return {
@@ -96,7 +119,7 @@ function LocalProvider({ local, children }: { local: LocalAlbumView; children: R
     };
   }, [state, local]);
 
-  const showBanner = state === "offline" && local.fallback === "thumb" && !hide;
+  const showBanner = !!local && state === "offline" && local.fallback === "thumb" && !hide;
   return (
     <AlbumImgProvider value={img}>
       {children}

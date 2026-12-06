@@ -233,8 +233,9 @@ export default async function GalleryPage(
   // Hai bản nhận ĐÚNG cùng một bộ prop (logic chung ở ./useGalleryView).
   const Gallery = v2 ? GalleryViewV2 : GalleryView;
   // Album "link máy studio": ảnh giao khách + tải ảnh gốc thẳng từ máy studio
-  // (xem @/app/a/[slug]/LocalAlbumImg). Có mật khẩu thì giữ ảnh Drive.
-  const local = !hasPassword && v2 ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
+  // (xem @/app/a/[slug]/LocalAlbumImg). Có mật khẩu: /access gửi link ảnh sau
+  // khi khách mở khoá. Cả V1 lẫn V2.
+  const local = !hasPassword ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
   return (
     <LocalAlbumImg local={local}>
       <Gallery

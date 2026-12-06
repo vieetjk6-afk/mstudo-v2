@@ -16,9 +16,10 @@ import ShareButton from "@/components/ShareButton";
 import ShareDialog from "@/components/ShareDialog";
 import { studioUrl } from "@/lib/hosts";
 import { ICON_HALO } from "@/lib/album-icon";
-import { thumbnailUrl, fullImageUrl, originalImageUrl, retryViaProxy, rawImageUrl } from "@/lib/drive";
+import { useAlbumImg } from "@/app/a/[slug]/album-img";
+import { retryViaProxy, rawImageUrl } from "@/lib/drive";
 import PhotoZoom from "@/components/PhotoZoom";
-import { downloadImage } from "@/lib/download";
+import { downloadPhoto } from "@/lib/download";
 import { useMasonry } from "@/lib/masonry";
 import { useGridThumbWidth } from "@/lib/use-img-width";
 import ZoomHiRes from "@/components/ZoomHiRes";
@@ -35,6 +36,7 @@ import { CollageCardV1, CollageLayer } from "./collage/CollageCard";
    diện mới ./GalleryViewV2. File này chỉ còn phần vẽ. */
 
 export default function GalleryView(props: GalleryViewProps) {
+  const img = useAlbumImg();
   const { gallery, shareIds, studioName = "Studio", logoUrl = null, studioHost = null } = props;
   const {
     textSearch,
@@ -113,7 +115,7 @@ export default function GalleryView(props: GalleryViewProps) {
   const gridW = useGridThumbWidth(2, 4);
   const masonry = useMasonry(2, 4, (id) => {
     const f = driveIdOf.get(id);
-    return f ? thumbnailUrl(f, gridW) : null;
+    return f ? img.thumb(f, gridW) : null;
   });
 
   // Đổi ảnh → khung xem dựng lại ở mức 1 (key theo id ảnh), nhãn phóng to cũng về 0.
@@ -248,7 +250,7 @@ export default function GalleryView(props: GalleryViewProps) {
                   const o = masonry.tileProps(sec.id, p.id, dau + k);
                   return (
                   <div key={p.id} ref={o.ref} className="o-anh-cho group relative cursor-pointer overflow-hidden" style={{ background: "var(--surface)", ...o.style }}>
-                    <img {...masonry.imgProps(p.id)} onClick={() => setLbIdx(i)} role="button" tabIndex={0} aria-label={`Xem ${p.name}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLbIdx(i); } }} src={thumbnailUrl(p.drive_file_id, gridW)} alt={p.name} loading="lazy" decoding="async" draggable={false} onContextMenu={(e) => wm && e.preventDefault()} className="block h-full w-full cursor-zoom-in select-none object-cover" />
+                    <img {...masonry.imgProps(p.id)} onClick={() => setLbIdx(i)} role="button" tabIndex={0} aria-label={`Xem ${p.name}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLbIdx(i); } }} src={img.thumb(p.drive_file_id, gridW)} alt={p.name} loading="lazy" decoding="async" draggable={false} onContextMenu={(e) => wm && e.preventDefault()} className="block h-full w-full cursor-zoom-in select-none object-cover" />
                     {wm && (
                       <div className="pointer-events-none absolute inset-0 z-[2] opacity-20" style={watermarkLayer(wm)} />
                     )}
@@ -371,7 +373,7 @@ export default function GalleryView(props: GalleryViewProps) {
               isVideo(lb) ? (
                 <a href={`https://drive.google.com/file/d/${lb.drive_file_id}/view`} target="_blank" rel="noopener noreferrer" aria-label={tr.dlPhoto} title={tr.dlPhoto} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }}><Download size={17} /></a>
               ) : (
-                <button type="button" onClick={() => downloadImage(lb.drive_file_id, lb.name, wm)} aria-label={tr.dlPhoto} title={tr.dlPhoto} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }}><Download size={17} /></button>
+                <button type="button" onClick={() => downloadPhoto(lb.drive_file_id, lb.name, wm, img.download?.(lb.drive_file_id))} aria-label={tr.dlPhoto} title={tr.dlPhoto} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }}><Download size={17} /></button>
               )
             )}
             <button onClick={() => setLbIdx(null)} aria-label="Đóng" className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" }}><X size={17} /></button>
@@ -397,8 +399,8 @@ export default function GalleryView(props: GalleryViewProps) {
               // nút thích vì thế dính đúng góc ảnh.
               <div className="relative inline-block">
                 <PhotoZoom key={lb.id} stageRef={lbStage} onSwipe={go} onZoomChange={(k) => setLbZoomed(k > 1)} className="relative inline-block">
-                  <img key={lb.id} src={fullImageUrl(lb.drive_file_id, fullW)} alt={lb.name} draggable={false} decoding="async" onError={retryViaProxy} onContextMenu={(e) => wm && e.preventDefault()} className="max-h-[82vh] max-w-full select-none rounded object-contain" style={{ boxShadow: "0 30px 80px rgba(0,0,0,.6)", backgroundImage: `url(${thumbnailUrl(lb.drive_file_id, gridW)})`, backgroundSize: "contain", backgroundRepeat: "no-repeat", backgroundPosition: "center" }} />
-                  <ZoomHiRes key={lb.id} srcs={[originalImageUrl(lb.drive_file_id), fullImageUrl(lb.drive_file_id, 4096), rawImageUrl(lb.drive_file_id, 2560)]} active={lbZoomed} onLoadingChange={setHiResLoading} className="rounded" />
+                  <img key={lb.id} src={img.full(lb.drive_file_id, fullW)} alt={lb.name} draggable={false} decoding="async" onError={retryViaProxy} onContextMenu={(e) => wm && e.preventDefault()} className="max-h-[82vh] max-w-full select-none rounded object-contain" style={{ boxShadow: "0 30px 80px rgba(0,0,0,.6)", backgroundImage: `url(${img.thumb(lb.drive_file_id, gridW)})`, backgroundSize: "contain", backgroundRepeat: "no-repeat", backgroundPosition: "center" }} />
+                  <ZoomHiRes key={lb.id} srcs={[img.original(lb.drive_file_id), img.full(lb.drive_file_id, 4096), (img.raw ?? rawImageUrl)(lb.drive_file_id, 2560)]} active={lbZoomed} onLoadingChange={setHiResLoading} className="rounded" />
                   {wm && (
                     <div className="pointer-events-none absolute inset-0 flex flex-wrap content-center items-center justify-center gap-x-12 gap-y-10 opacity-20">
                       {Array.from({ length: 12 }).map((_, wi) => (

@@ -1176,6 +1176,29 @@ create table if not exists public.album_local_photos (
 
 alter table public.album_local_photos enable row level security;
 
+-- Thư mục ảnh thu nhỏ trên Drive mstudo + album đang dùng ảnh trong đó. Để cron
+-- /api/cron/cleanup-local-thumbs dọn khi HỢP ĐỒNG đã xoá (contract_id → null):
+-- album vẫn còn sau khi xoá hợp đồng và vẫn hiện các ảnh thu nhỏ này, nên chỉ
+-- xoá ảnh không còn album nào dùng; hết album thì xoá cả thư mục.
+-- owner_id không khoá ngoại: studio xoá tài khoản thì thư mục vẫn phải được dọn.
+create table if not exists public.local_thumb_folders (
+  folder_id   text primary key,
+  owner_id    uuid not null,
+  contract_id uuid references public.studio_contracts (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  checked_at  timestamptz
+);
+
+alter table public.local_thumb_folders enable row level security;
+
+create table if not exists public.local_thumb_albums (
+  folder_id text not null references public.local_thumb_folders (folder_id) on delete cascade,
+  album_id  uuid not null references public.albums (id) on delete cascade,
+  primary key (folder_id, album_id)
+);
+
+alter table public.local_thumb_albums enable row level security;
+
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- PHẦN 2 — CỘT BỔ SUNG, CHỈ MỤC, HÀM, TRIGGER, DỮ LIỆU MẶC ĐỊNH
@@ -5110,6 +5133,10 @@ alter table public.album_local add constraint album_local_fallback_chk check (fa
 
 create index if not exists album_local_owner_idx on public.album_local (owner_id);
 
+create index if not exists local_thumb_folders_orphan_idx on public.local_thumb_folders (checked_at nulls first) where contract_id is null;
+
+create index if not exists local_thumb_albums_album_idx on public.local_thumb_albums (album_id);
+
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- ▶ migrations/phan_quyen_vai_tro_hop_dong.sql — Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)
@@ -6102,6 +6129,10 @@ revoke all on public.contract_local from anon, authenticated;
 revoke all on public.album_local from anon, authenticated;
 
 revoke all on public.album_local_photos from anon, authenticated;
+
+revoke all on public.local_thumb_folders from anon, authenticated;
+
+revoke all on public.local_thumb_albums from anon, authenticated;
 
 
 -- ══════════════════════════════════════════════════════════════════════════

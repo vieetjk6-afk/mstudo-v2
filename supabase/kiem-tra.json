@@ -1102,6 +1102,8 @@
         "album_local",
         "album_local_photos",
         "contract_local",
+        "local_thumb_albums",
+        "local_thumb_folders",
         "studio_local"
       ],
       "cot": []

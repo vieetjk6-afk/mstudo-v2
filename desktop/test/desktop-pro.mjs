@@ -115,7 +115,12 @@ check("Rust và máy chủ ký cùng một chuỗi", ls.includes('format!("album
 check("token cloudflared qua biến môi trường (không lộ ở danh sách tiến trình)", ls.includes('.env("TUNNEL_TOKEN", token)'), true);
 check("không bao giờ tắt Lightroom/Photoshop/Bridge", ad.includes('["lightroom", "photoshop", "bridge"'), true);
 check("tắt tiến trình không kéo theo cây con (/T)", /taskkill", &\["\/F", "\/PID"/.test(ad) && !ad.includes('"/T"'), true);
-check("album có mật khẩu không lộ khoá ký link ảnh", page.includes("!hasPassword && v2 ? await loadAlbumLocal("), true);
+check("album có mật khẩu không lộ khoá ký link ảnh", page.includes("!hasPassword ? await loadAlbumLocal("), true);
+const acc = rd("../../src/app/api/a/[slug]/access/route.ts");
+check("album có mật khẩu: link ảnh máy studio chỉ gửi SAU khi kiểm mật khẩu", acc.indexOf("loadAlbumLocal(admin") > acc.indexOf("bcrypt.compare(password"), true);
+const acc2 = rd("../../src/app/api/album/[slug]/access/route.ts");
+check("album giao khách có mật khẩu: như trên", acc2.indexOf("loadAlbumLocal(admin") > acc2.indexOf("wrong_password"), true);
+check("album V1 cũng dùng địa chỉ ảnh chung", ["../../src/app/a/[slug]/CustomerAlbum.tsx", "../../src/app/album/[slug]/GalleryView.tsx"].every((f) => { const t = rd(f); return t.includes("useAlbumImg()") && !/(?<![\w.])(thumbnailUrl|fullImageUrl|originalImageUrl)\(/.test(t); }), true);
 check("ảnh không đi qua máy chủ mstudo", !/\/api\/img/.test(rd("../../src/app/a/[slug]/LocalAlbumImg.tsx").split("raw: rawImageUrl")[0].replace(/\/\*[\s\S]*?\*\//g, "")), true);
 
 console.log(fail === 0 ? "\nTất cả đạt." : `\n${fail} mục KHÔNG đạt.`);

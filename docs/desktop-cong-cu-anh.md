@@ -75,7 +75,7 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 **Đường đi của ảnh**: trình duyệt khách → `https://sa-<mã>.<LOCAL_ALBUM_DOMAIN>` (Cloudflare) → `cloudflared` trên máy studio → máy chủ ảnh của app ở `127.0.0.1:47811`. Ảnh **không** qua Vercel / `/api/img`.
 
 **Máy chủ mstudo** (`src/lib/local-album.ts`, `src/app/api/desktop/local/*`, migration `supabase/migrations/album_may_studio.sql`)
-- `studio_local` (cài đặt studio: đồng bộ Drive, kiểu link mặc định, định dạng tên thư mục, máy chính, tunnel, khoá ký), `contract_local` (kiểu link riêng hợp đồng, tên thư mục đã chốt, thư mục ảnh thu nhỏ), `album_local` (album đang lấy ảnh từ máy + kiểu dự phòng), `album_local_photos` (ảnh album ↔ đường dẫn tương đối trên máy). Bật RLS, chỉ service role đọc/ghi.
+- `studio_local` (cài đặt studio — KHÔNG có trong bản sao lưu vì chứa token tunnel + khoá ký; khôi phục xong studio bấm “Làm lại”: đồng bộ Drive, kiểu link mặc định, định dạng tên thư mục, máy chính, tunnel, khoá ký), `contract_local` (kiểu link riêng hợp đồng, tên thư mục đã chốt, thư mục ảnh thu nhỏ), `album_local` (album đang lấy ảnh từ máy + kiểu dự phòng), `album_local_photos` (ảnh album ↔ đường dẫn tương đối trên máy). Bật RLS, chỉ service role đọc/ghi.
 - `POST /local/register` (chỉ từ app): tạo **Cloudflare Tunnel có tên** + bản ghi CNAME `sa-<hex>` + lấy token qua API Cloudflare; trả khoá ký album. Một máy chính; máy khác → `409 other_main_device`. `POST /local/reset` (`{confirm:"LAM LAI"}`, cả từ web) xoá tunnel + DNS + toàn bộ album_local.
 - `POST /local/settings`: đồng bộ Drive, kiểu link mặc định, định dạng tên thư mục (áp dụng cho hợp đồng tạo **sau** lúc lưu — tên đã dùng thì chốt trong `contract_local.folder_name`), kiểu link riêng hợp đồng.
 - `POST /local/publish` (chỉ máy chính): nhận danh sách file của thư mục album → tạo album nếu chưa có ("Chọn ảnh · …" / "Giao khách · …") → ghi bảng ảnh.
@@ -90,15 +90,16 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - `cloudflared` tải về lần đầu từ GitHub Cloudflare (~40 MB, vào thư mục dữ liệu app), chạy với `TUNNEL_TOKEN` qua biến môi trường, tự chạy lại nếu thoát. Tắt app từ khay → dừng tunnel.
 - Tự đăng lại hợp đồng kiểu *link máy studio* mỗi 4 phút nếu thư mục đổi (so chữ ký tên + cỡ + giờ sửa; file sửa < 1 phút trước thì chờ — đang chép dở); ảnh thu nhỏ chỉ làm lại cho file mới / đã sửa.
 
-**Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`): album V2 không mật khẩu có ảnh trên máy → dùng link máy studio; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
+**Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
+- **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
+
+**Dọn ảnh thu nhỏ** (`/api/cron/cleanup-local-thumbs`, thứ Hai hằng tuần): sổ `local_thumb_folders` (thư mục ↔ hợp đồng) + `local_thumb_albums` (thư mục ↔ album đang hiện ảnh trong đó). Hợp đồng bị xoá (contract_id → null) — album đi kèm vẫn còn và vẫn hiện ảnh thu nhỏ, nên cron chỉ xoá ảnh không album nào còn dùng; hết album (album bị xoá) thì xoá cả thư mục. Ảnh thu nhỏ bị thay khi đăng lại đã xoá ngay lúc đăng. "Làm lại" máy chính KHÔNG xoá ảnh thu nhỏ (album vẫn đang dùng).
 
 **Cấu hình máy chủ** (biến môi trường Vercel): `CLOUDFLARE_API_TOKEN` (quyền *Account › Cloudflare Tunnel: Edit* + *Zone › DNS: Edit*), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `LOCAL_ALBUM_DOMAIN` = **tên miền gốc** của zone, vd `mstudo.vn` → máy studio là `sa-<hex>.mstudo.vn` (một cấp, chứng chỉ Universal SSL miễn phí của Cloudflare phủ được; dùng tên miền con như `anh.mstudo.vn` thì phải mua Advanced Certificate cho `*.anh.mstudo.vn`). Dự phòng ảnh thu nhỏ cần Drive quản trị mstudo đã kết nối (như "Drive mstudo" hiện có).
 
 **Giới hạn đã biết**
-- Album có mật khẩu luôn dùng ảnh Drive (không lộ khoá ký link trước khi mở khoá).
 - Tắt đồng bộ Drive: chỉ ảnh JPG/PNG có ảnh thu nhỏ dự phòng; video, HEIC cần bật đồng bộ Drive.
-- Giao diện album V1 không dùng ảnh từ máy (V2 là mặc định).
-- Thư mục ảnh thu nhỏ trên Drive mstudo của hợp đồng đã xoá không tự dọn.
+- Tắt đồng bộ Drive + máy studio tắt: các tính năng web đọc ảnh từ Drive (gom mặt, tìm BIB, in, ghép ảnh, tải ảnh) chạy trên ảnh thu nhỏ 1280px.
 - Khách xem nhiều = dùng **băng thông upload của studio**; máy tắt / mất mạng → khách xem bản dự phòng.
 - Chưa thử với tài khoản Cloudflare / Drive thật trong môi trường phát triển — cần thử một studio trước khi bật rộng.
 

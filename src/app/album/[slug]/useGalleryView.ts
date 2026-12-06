@@ -11,6 +11,7 @@ import { useFullImageWidth } from "@/lib/use-img-width";
 import type { Feedback } from "@/lib/types";
 import type { PrintState } from "@/lib/album-print-rules";
 import { usePrintPicks } from "./PrintPicker";
+import { useSetLocalAlbum } from "@/app/a/[slug]/LocalAlbumImg";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    ALBUM GIAO KHÁCH (/album/[slug]) — TOÀN BỘ LOGIC, dùng chung cho bản cũ
@@ -131,6 +132,8 @@ export function useGalleryView({
 }: GalleryViewProps) {
   const wm = gallery.watermark || null;
   const [unlocked, setUnlocked] = useState(!gallery.hasPassword);
+  // Album lấy ảnh từ máy studio: link ảnh chỉ đến sau khi mở khoá (xem LocalAlbumImg).
+  const setLocalAlbum = useSetLocalAlbum();
   const [photos, setPhotos] = useState<GalleryPhoto[]>(initialPhotos ?? []);
   const [people, setPeople] = useState<PersonChip[]>(initialPeople ?? []);
   /** Thêm / thay một "người" (dùng cho kết quả khách tự tìm — @/app/a/[slug]/useFaceSearch). */
@@ -316,6 +319,7 @@ export function useGalleryView({
     setPeople(data.people ?? []);
     setScan((data.faceScan ?? null) as TienDoQuet | null);
     setAccess(typeof data.access === "string" ? data.access : undefined);
+    setLocalAlbum(data.local ?? null);
     setUnlocked(true);
   }
 

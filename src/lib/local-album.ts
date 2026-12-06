@@ -256,6 +256,8 @@ async function thumbFolder(db: any, ownerId: string, contractId: string, ctx: No
   await db
     .from("contract_local")
     .upsert({ contract_id: contractId, owner_id: ownerId, thumb_folder_id: id, updated_at: new Date().toISOString() }, { onConflict: "contract_id" });
+  // Sổ để cron dọn khi hợp đồng bị xoá (xem cleanupLocalThumbs).
+  await db.from("local_thumb_folders").upsert({ folder_id: id, owner_id: ownerId, contract_id: contractId }, { onConflict: "folder_id" });
   return id;
 }
 
@@ -453,6 +455,7 @@ export async function publishLocal(
       }
       const { rows, stale } = await syncThumbAlbum(db, albumId, mine);
       staleThumbs.push(...stale);
+      if (rows.length) await noteThumbAlbum(db, contract.id, albumId);
       await replaceLocalMap(db, albumId, rows);
       await mark(albumId);
       out.push({ id: albumId, role, count: rows.length, matched: rows.length, token: albumToken(st.secret, albumId), slug: null });
@@ -465,6 +468,83 @@ export async function publishLocal(
   }
   await trashThumbs(staleThumbs).catch(() => undefined);
   return { albums: out, fallback, hostname: st.hostname };
+}
+
+/** Ghi album nào đang hiện ảnh trong thư mục ảnh thu nhỏ của hợp đồng. */
+async function noteThumbAlbum(db: any, contractId: string, albumId: string): Promise<void> {
+  const { data } = await db.from("contract_local").select("thumb_folder_id").eq("contract_id", contractId).maybeSingle();
+  const folder = data?.thumb_folder_id as string | undefined;
+  if (folder) await db.from("local_thumb_albums").upsert({ folder_id: folder, album_id: albumId }, { onConflict: "folder_id,album_id" });
+}
+
+// ─── Dọn ảnh thu nhỏ của hợp đồng đã xoá (cron hằng tuần) ──────────────────
+
+const driveStatus = (e: unknown) => Number((e as { code?: number; status?: number })?.code ?? (e as { status?: number })?.status ?? 0);
+
+/**
+ * Thư mục ảnh thu nhỏ của hợp đồng ĐÃ XOÁ: album đi kèm có thể vẫn còn (xoá hợp
+ * đồng không xoá album) và vẫn hiện các ảnh này, nên chỉ xoá ảnh không album
+ * nào còn dùng; không còn album nào thì xoá cả thư mục (Drive xoá luôn file
+ * bên trong). Thư mục còn album thì xem lại sau 7 ngày.
+ */
+export async function cleanupLocalThumbs(budgetMs = 240_000): Promise<{ ok: boolean; folders: number; deletedFolders: number; deletedFiles: number; error?: string }> {
+  const t0 = Date.now();
+  const db = createAdminClient();
+  const out = { ok: true, folders: 0, deletedFolders: 0, deletedFiles: 0 };
+  const week = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data: rows, error } = await db
+    .from("local_thumb_folders")
+    .select("folder_id")
+    .is("contract_id", null)
+    .or(`checked_at.is.null,checked_at.lt.${week}`)
+    .order("checked_at", { ascending: true, nullsFirst: true })
+    .limit(100);
+  if (error) return missingTable(error) ? out : { ...out, ok: false, error: error.message };
+  if (!rows?.length) return out;
+  const ctx = await adminDriveUploadCtx();
+  if (!ctx) return { ...out, ok: false, error: "admin_drive_not_connected" };
+
+  for (const r of rows as { folder_id: string }[]) {
+    if (Date.now() - t0 > budgetMs) break;
+    out.folders++;
+    const folder = r.folder_id;
+    const { data: al } = await db.from("local_thumb_albums").select("album_id").eq("folder_id", folder);
+    const albums = ((al ?? []) as { album_id: string }[]).map((a) => a.album_id);
+    if (!albums.length) {
+      try {
+        await ctx.drive.files.delete({ fileId: folder });
+      } catch (e) {
+        if (driveStatus(e) !== 404) continue; // lỗi tạm → lần sau
+      }
+      await db.from("local_thumb_folders").delete().eq("folder_id", folder);
+      out.deletedFolders++;
+      continue;
+    }
+    // Còn album: xoá ảnh không album nào trong số đó còn dùng.
+    let pageToken: string | undefined;
+    let gone = false;
+    try {
+      do {
+        const res = await ctx.drive.files.list({ q: `'${folder}' in parents and trashed = false`, fields: "nextPageToken, files(id)", pageSize: 1000, pageToken });
+        const ids = (res.data.files ?? []).map((f) => f.id as string).filter(Boolean);
+        for (const part of chunk(ids, 200)) {
+          const { data: used, error: e2 } = await db.from("photos").select("drive_file_id").in("album_id", albums).in("drive_file_id", part);
+          if (e2) throw new Error(e2.message);
+          const keep = new Set(((used ?? []) as { drive_file_id: string }[]).map((u) => u.drive_file_id));
+          const drop = part.filter((id) => !keep.has(id));
+          for (const d of chunk(drop, 10)) await Promise.all(d.map((fileId) => ctx.drive.files.delete({ fileId }).catch(() => undefined)));
+          out.deletedFiles += drop.length;
+        }
+        pageToken = res.data.nextPageToken ?? undefined;
+      } while (pageToken && Date.now() - t0 < budgetMs);
+    } catch (e) {
+      if (driveStatus(e) === 404) gone = true;
+      else continue;
+    }
+    if (gone) await db.from("local_thumb_folders").delete().eq("folder_id", folder);
+    else await db.from("local_thumb_folders").update({ checked_at: new Date().toISOString() }).eq("folder_id", folder);
+  }
+  return out;
 }
 
 // ─── Trang album của khách ─────────────────────────────────────────────────

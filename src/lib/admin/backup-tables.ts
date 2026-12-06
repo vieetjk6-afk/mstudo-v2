@@ -117,12 +117,20 @@ export const BACKUP_TABLES = [
   // Bé Máy Ảnh: mất pet_claims là mất cả XP lẫn chuỗi ngày của người dùng.
   "pets",
   "pet_claims",
+  // Album từ máy studio: tên thư mục hợp đồng đã chốt, bản đồ ảnh ↔ file trên
+  // máy, sổ thư mục ảnh thu nhỏ để cron dọn. (studio_local: xem BACKUP_EXCLUDED.)
+  "contract_local",
+  "album_local",
+  "album_local_photos",
+  "local_thumb_folders",
+  "local_thumb_albums",
 ] as const;
 
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 
 /** Bảng CỐ Ý không sao lưu — và vì sao. */
 export const BACKUP_EXCLUDED: Record<string, string> = {
+  studio_local: "bí mật: token Cloudflare Tunnel + khoá ký link ảnh của máy chính — studio bấm “Làm lại” và chọn lại máy chính",
   admin_drive: "bí mật: refresh token Drive của admin (chính nơi cất bản sao lưu)",
   admin_ai_providers: "bí mật: API key AI chung (đã mã hoá) — nhập lại khi cần",
   studio_ai_providers: "bí mật: API key AI riêng của studio — studio nhập lại khi cần",
@@ -231,6 +239,11 @@ export const TABLE_ORDER_KEYS: Partial<Record<BackupTable, readonly string[]>> =
   system_poll_votes: ["poll_id", "user_id"],
   pets: ["user_id"],
   pet_claims: ["user_id", "day", "task"],
+  contract_local: ["contract_id"],
+  album_local: ["album_id"],
+  album_local_photos: ["album_id", "drive_file_id"],
+  local_thumb_folders: ["folder_id"],
+  local_thumb_albums: ["folder_id", "album_id"],
 };
 
 export function orderKeysFor(table: string): readonly string[] {
