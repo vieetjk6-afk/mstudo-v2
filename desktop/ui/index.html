@@ -64,9 +64,9 @@
         <button class="side-item" data-page="card"><span class="ico">▣</span> Chép ảnh từ thẻ nhớ</button>
         <button class="side-item" data-page="filter"><span class="ico">☰</span> Lọc ảnh theo tên</button>
         <button class="side-item" data-page="raw"><span class="ico">◩</span> Xuất JPG từ RAW</button>
-        <div class="side-group">Sắp có</div>
-        <button class="side-item soon" disabled title="Giai đoạn 2"><span class="ico">⚙</span> Tối ưu phần mềm Adobe <span class="badge">Sắp có</span></button>
-        <button class="side-item soon" disabled title="Giai đoạn 3"><span class="ico">⇪</span> Album từ máy studio <span class="badge">Sắp có</span></button>
+        <div class="side-group">Studio</div>
+        <button class="side-item" data-page="local"><span class="ico">⇪</span> Album từ máy studio</button>
+        <button class="side-item" data-page="adobe"><span class="ico">⚙</span> Tối ưu phần mềm Adobe</button>
       </nav>
       <div class="side-foot" id="sideFoot"></div>
     </aside>
@@ -250,6 +250,74 @@
           </div>
           <div class="note">ⓘ <b>Ảnh gốc luôn nguyên vẹn.</b> RAW chỉ được đọc. JPG tạo ra nằm trong thư mục bạn chọn, không ghi đè file có sẵn. Một số máy (vài đời Sony, Fujifilm) chỉ nhúng ảnh khoảng 1600–1920px — app sẽ báo rõ những ảnh đó.</div>
         </div>
+
+        <!-- ═══ Trang: Album từ máy studio ═══ -->
+        <div class="page hidden" id="page-local">
+          <p class="lead">Khách xem và tải ảnh <b>thẳng từ máy này</b> qua đường truyền riêng của mstudo (Cloudflare) — không phải chờ tải lên Drive. Máy tắt thì album tự chuyển sang ảnh trên Drive.</p>
+          <div class="card">
+            <div class="row-between"><h2>Máy chính chứa ảnh</h2><span id="localBadge" class="badge">—</span></div>
+            <div id="localMainBox" class="muted">Đang kiểm tra…</div>
+            <div class="row-gap" style="margin-top:12px">
+              <button id="localRegister" class="btn small primary hidden">Đặt máy này làm máy chính</button>
+              <button id="localRestart" class="btn small hidden">↻ Khởi động lại kết nối</button>
+              <button id="localReset" class="btn small danger hidden">Làm lại (đổi máy chính)</button>
+            </div>
+            <ul id="localLog" class="log hidden" style="max-height:120px"></ul>
+          </div>
+          <div class="card">
+            <h2>Cài đặt</h2>
+            <label class="check"><input type="checkbox" id="localDriveSync" /> Đồng bộ ảnh lên Google Drive của studio
+              <span class="hint" id="localDriveSyncHint"></span></label>
+            <label>Link album mặc định cho hợp đồng</label>
+            <div class="seg" id="localModeSeg">
+              <button data-mode="drive">Link Google Drive</button>
+              <button data-mode="local">Link máy studio</button>
+            </div>
+            <label style="margin-top:12px">Tên thư mục hợp đồng <span class="hint">— áp dụng cho hợp đồng mới, tự bỏ dấu</span></label>
+            <div class="folder-row">
+              <input id="localFormat" type="text" maxlength="120" placeholder="Hop dong {ma} - {khach} - {sdt}" spellcheck="false" />
+              <button id="localFormatSave" class="btn small">Lưu</button>
+            </div>
+            <p class="hint">Ô ghép: {ma} mã HĐ · {khach} tên khách · {sdt} · {ngay} 06-12-2026 · {nam} · {thang} · {tieude}. Để trống = tên mặc định.</p>
+          </div>
+          <div class="card">
+            <div class="row-between"><h2>Hợp đồng</h2><button id="localReload" class="btn small">↻ Tải lại</button></div>
+            <p class="hint">Hợp đồng dùng <b>link máy studio</b> tự đăng ảnh mỗi khi thư mục JPG Goc / File ChinhSua thay đổi (app đang chạy). Đổi kiểu link riêng từng hợp đồng ở đây.</p>
+            <div id="localContracts" class="item-list"><p class="muted">Chưa có hợp đồng.</p></div>
+            <div id="localProgress" class="task-progress hidden">
+              <div class="sync-head"><span id="localProgTitle">Đang chuẩn bị ảnh…</span><span id="localProgPct" class="sync-pct">0%</span></div>
+              <div class="sync-bar"><div id="localProgFill" class="sync-bar-fill"></div></div>
+              <div class="row-between" style="margin:6px 0 0"><span id="localProgMeta" class="muted"></span><button id="localCancel" class="btn small danger">Dừng</button></div>
+            </div>
+          </div>
+          <div class="note">ⓘ Máy chủ ảnh chỉ <b>đọc</b>, chỉ trả ảnh trong thư mục album đã đăng (link có chữ ký theo album), chỉ nghe trong máy (127.0.0.1). Ảnh đi thẳng máy studio → Cloudflare → khách, không qua máy chủ mstudo. Tốn mạng <b>tải lên</b> của studio khi khách xem.</div>
+        </div>
+
+        <!-- ═══ Trang: Tối ưu Adobe ═══ -->
+        <div class="page hidden" id="page-adobe">
+          <p class="lead">Kiểm tra máy và cài đặt cho <b>Lightroom Classic, Photoshop, Camera Raw</b>. App không sửa file cài đặt của Adobe; những thay đổi trên Windows đều lưu lại để khôi phục.</p>
+          <div class="card">
+            <div class="row-between"><h2>Máy này</h2><button id="adobeScan" class="btn small primary">Kiểm tra máy</button></div>
+            <div id="adobeInfo" class="muted">Bấm “Kiểm tra máy” (mất vài giây).</div>
+          </div>
+          <div class="card">
+            <h2>Gợi ý</h2>
+            <div id="adobeRecs" class="item-list"><p class="muted">Chưa kiểm tra.</p></div>
+          </div>
+          <div class="card">
+            <h2>Khi mở Lightroom</h2>
+            <label class="check"><input type="checkbox" id="adobeWatch" /> Tự tắt app nền của Adobe khi Lightroom đang mở</label>
+            <div class="folder-row"><span class="muted">Chờ</span><input id="adobeDelay" type="number" min="15" max="900" step="5" style="width:90px" /><span class="muted">giây sau khi Lightroom mở (để nhận bản quyền xong)</span></div>
+            <div id="adobeProcs" class="checks-inline"></div>
+            <label class="check hidden" id="adobePrioRow"><input type="checkbox" id="adobePrio" /> Đặt ưu tiên CPU “Cao” cho Lightroom</label>
+            <p class="hint">Không bao giờ tắt Lightroom, Photoshop, Bridge. Nhóm “thêm” (Creative Cloud, Adobe Desktop Service…) có thể làm Creative Cloud hỏi đăng nhập lại khi mở lần sau.</p>
+            <div class="row-gap"><button id="adobeKillNow" class="btn small">Tắt app nền ngay</button></div>
+          </div>
+          <div class="card">
+            <div class="row-between"><h2>Đã thay đổi</h2><button id="adobeRestore" class="btn small">Khôi phục tất cả</button></div>
+            <div id="adobeChanges" class="muted">Chưa thay đổi gì.</div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -257,5 +325,7 @@
   <script src="tools-core.js"></script>
   <script src="app.js"></script>
   <script src="tools.js"></script>
+  <script src="pro-core.js"></script>
+  <script src="pro.js"></script>
 </body>
 </html>

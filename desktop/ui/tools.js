@@ -113,7 +113,7 @@
   }
 
   // ─── Menu trái ─────────────────────────────────────────────────────────────
-  const TITLES = { sync: "Đồng bộ & sao lưu", card: "Chép ảnh từ thẻ nhớ", filter: "Lọc ảnh theo tên", raw: "Xuất JPG từ RAW" };
+  const TITLES = { sync: "Đồng bộ & sao lưu", card: "Chép ảnh từ thẻ nhớ", filter: "Lọc ảnh theo tên", raw: "Xuất JPG từ RAW", adobe: "Tối ưu phần mềm Adobe", local: "Album từ máy studio" };
   const entered = new Set();
   function go(page) {
     for (const p of Object.keys(TITLES)) $("page-" + p)?.classList.toggle("hidden", p !== page);
@@ -122,6 +122,7 @@
     if (page === "card") refreshCards();
     if (page === "filter" && !entered.has("filter")) loadAlbums();
     if (page === "raw") fillContracts();
+    if (window.onPageEnter) window.onPageEnter(page, !entered.has(page)); // pro.js: Adobe, album từ máy
     entered.add(page);
   }
   window.goPage = go;
@@ -146,6 +147,8 @@
     return { base, photo: abs(t.photo), raw: abs(t.raw), video: abs(t.video) };
   }
   const contractLabel = (c) => [c.code, c.client_name, c.event_date ? T.viDate(String(c.event_date).slice(0, 10)) : ""].filter(Boolean).join(" · ");
+  // Cho pro.js (Tối ưu Adobe, Album từ máy studio) dùng chung.
+  window.toolsShared = { progressUI, runTask, contractsList, contractFolders, contractLabel, esc, allow, countBy, errorList, showResult, pickFolder };
 
   // ═══ CHÉP ẢNH TỪ THẺ NHỚ ═══════════════════════════════════════════════════
   const cardUI = progressUI("card");

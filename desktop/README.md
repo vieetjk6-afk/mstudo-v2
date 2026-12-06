@@ -18,9 +18,14 @@ tính chỉ giữ những việc trình duyệt không làm được:
 | Chép ảnh từ thẻ nhớ (hỏi khi cắm thẻ, xếp theo ngày chụp, kiểm tra lại) | Trình duyệt không thấy thẻ nhớ, không ghi được vào ổ |
 | Lọc ảnh theo tên — chép ảnh khách chọn từ thư mục trên máy | Chép file trên ổ cứng (kèm RAW, .xmp) |
 | Xuất JPG từ RAW (lấy JPG nhúng, không nén lại) | Đọc file RAW lớn ngay trên máy |
+| Album từ máy studio — khách xem/tải ảnh thẳng từ máy qua Cloudflare Tunnel | Trình duyệt không mở được máy chủ ảnh trên máy |
+| Tối ưu Lightroom Classic / Photoshop / Camera Raw (kiểm tra máy, chế độ điện, card rời, tắt app nền Adobe) | Đọc cấu hình máy, đổi cài đặt Windows, quản lý tiến trình |
 
-Công cụ ảnh từ **1.3.0** — xem đặc tả `docs/desktop-cong-cu-anh.md` (kèm kế hoạch
-giai đoạn 2 Tối ưu Adobe và giai đoạn 3 Album từ máy studio).
+Công cụ ảnh từ **1.3.0**, Album từ máy studio + Tối ưu Adobe từ **1.4.0** — xem
+đặc tả `docs/desktop-cong-cu-anh.md` (kiến trúc, biến môi trường Cloudflare,
+migration `album_may_studio.sql`, giới hạn). Album từ máy studio tải `cloudflared`
+(~40 MB) lần đầu bật, không gói sẵn trong bộ cài. Test: `npm run test:desktop-pro`
+và `cargo test` trong `src-tauri` (media, adobe, localsrv).
 
 Từ **1.2.0** đã bỏ: cửa sổ nhúng giao diện studio (kèm đăng nhập tự động, xóa
 cookie, xử lý link/cửa sổ in), màn xem/sửa dữ liệu offline (Tổng quan, Lịch,

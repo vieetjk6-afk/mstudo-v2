@@ -35,6 +35,11 @@ export type AlbumImg = {
    * /api/img?…&raw=1 như ảnh tải lẻ có watermark; màn xem trước khai ảnh giả.
    */
   raw?: (driveId: string, w: number) => string;
+  /**
+   * Link TẢI ảnh gốc khác Drive (album "link máy studio": tải thẳng từ máy
+   * studio qua Cloudflare). null/không khai = tải từ Drive như cũ.
+   */
+  download?: (driveId: string) => string | null;
 };
 const DRIVE_IMG: AlbumImg = { thumb: thumbnailUrl, full: fullImageUrl, original: originalImageUrl, raw: rawImageUrl };
 const ImgCtx = createContext<AlbumImg>(DRIVE_IMG);

@@ -1,6 +1,6 @@
 # MStudo Desktop 1.3+ — Công cụ ảnh, album từ máy studio, tối ưu Adobe
 
-> Trạng thái: **Giai đoạn 0 + 1 đã làm** (bản desktop 1.3.0). Giai đoạn 2, 3 chưa làm.
+> Trạng thái: **Giai đoạn 0 + 1** đã làm (bản desktop 1.3.0); **giai đoạn 2 + 3** đã làm (bản desktop 1.4.0).
 > Chỉ gói Studio (như cả app desktop). Chạy trên **Windows và macOS**.
 
 ## 1. Quyết định đã chốt (12/2026)
@@ -41,7 +41,7 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 ## 3. Các giai đoạn
 
 ### Giai đoạn 0 — giao diện mới ✅ (1.3.0)
-- Bảng điều khiển có **menu trái**: Đồng bộ & sao lưu · Công cụ ảnh (Chép thẻ nhớ, Lọc ảnh theo tên, Xuất JPG từ RAW) · Sắp có (Tối ưu Adobe, Album từ máy studio).
+- Bảng điều khiển có **menu trái**: Đồng bộ & sao lưu · Công cụ ảnh (Chép thẻ nhớ, Lọc ảnh theo tên, Xuất JPG từ RAW) · Studio (Album từ máy studio, Tối ưu Adobe — từ 1.4.0).
 - Chạy trên macOS: đường dẫn theo dấu ngăn của máy (`platform()`), mở thư mục / trình duyệt bằng `open`, PDF hợp đồng bằng Edge/Chrome nếu có, cập nhật bằng file `.dmg` (mở ra để kéo vào Applications — app chưa ký nên không tự thay được).
 - Workflow build thêm job **macOS** (`.dmg` universal: Intel + Apple Silicon), cùng kênh cập nhật `desktop-dev`.
 
@@ -61,18 +61,45 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 
 > ⚠️ Cần thử với file RAW thật của các hãng studio đang dùng (Canon CR3/CR2, Nikon NEF, Sony ARW, Fujifilm RAF) trước khi phát hành rộng — test hiện dùng file dựng tay.
 
-### Giai đoạn 2 — Tối ưu Adobe (chưa làm)
-- Kiểm tra máy: CPU, RAM, card đồ hoạ, màn hình, vị trí catalog (SSD/HDD).
-- Danh sách kiểm tra Lightroom Classic / Photoshop / Camera Raw: GPU, bộ nhớ đệm Camera Raw, Smart Preview, kích thước preview chuẩn, chế độ điện, ưu tiên CPU.
-- Tắt Adobe chạy nền khi mở Lightroom (chờ nhận bản quyền xong); không bao giờ tắt Lightroom/Photoshop/Bridge.
-- Mọi thay đổi có sao lưu + khôi phục; việc cần quyền admin thì Windows hỏi đúng lúc bấm.
-- macOS: phần tắt tiến trình nền + cài đặt Lightroom/Camera Raw làm được; chế độ điện / ưu tiên CPU kiểu Windows thì không.
+### Giai đoạn 2 — Tối ưu Adobe ✅ (1.4.0)
+`src-tauri/src/adobe.rs` (đọc máy + thao tác), `ui/pro-core.js` (tính gợi ý), `ui/pro.js` (trang).
+- **Kiểm tra máy**: hệ điều hành, CPU, RAM, card đồ hoạ (VRAM), màn hình, ổ đĩa (SSD/HDD/NVMe, chỗ trống), chế độ điện, dịch vụ Adobe, app Adobe đã cài, catalog Lightroom gần nhất (đọc `Lightroom Classic … Preferences.agprefs`) + cỡ preview, cache Camera Raw. Windows: PowerShell CIM; macOS: `sysctl`, `system_profiler`.
+- **Gợi ý** (xếp cảnh báo trước): RAM < 16 GB → Smart Preview; catalog trên HDD; máy 2 card mà Lightroom/Photoshop chạy card tích hợp; chế độ điện; kích thước preview chuẩn theo màn hình lớn nhất; cache Camera Raw (10–50 GB theo chỗ trống, đặt trên SSD trống nhiều nhất); scratch disk Photoshop (SSD khác ổ C); preview catalog quá lớn; dịch vụ Adobe tự chạy.
+- **Thao tác app tự làm** (Windows, mỗi thao tác có **sao lưu → Khôi phục**): bật *Hiệu suất cao* (`powercfg`, máy không có thì tạo bản sao); đặt Lightroom/Photoshop chạy **card rời** (`HKCU\…\DirectX\UserGpuPreferences`, không cần admin); chuyển dịch vụ Adobe sang *chạy khi cần* (hỏi quyền admin đúng lúc bấm — UAC); tắt app nền Adobe ngay.
+- **Tự tắt app nền khi mở Lightroom**: luồng Rust xem tiến trình mỗi 5 giây; Lightroom mở → chờ N giây (mặc định 90, để nhận bản quyền xong) → tắt các app nền đã chọn (`CCXProcess`, `CoreSync`, `AdobeIPCBroker`…), tuỳ chọn đặt Lightroom ưu tiên *High*. **Không bao giờ** tắt Lightroom/Photoshop/Bridge/Camera Raw; `taskkill` không kèm `/T` (không kéo theo tiến trình con).
+- macOS: kiểm tra máy, gợi ý, tắt app nền làm được; chế độ điện / dịch vụ / card rời kiểu Windows thì không (không hiện).
+- Không sửa file cài đặt của Adobe — các mục cài trong Lightroom/Camera Raw chỉ hướng dẫn bấm ở đâu.
 - Rủi ro: app chưa ký số mà đổi dịch vụ / tắt tiến trình dễ bị phần mềm diệt virus nghi ngờ.
 
-### Giai đoạn 3 — Album từ máy studio (chưa làm)
-- App chạy máy chủ ảnh nhỏ trên máy studio (chỉ đọc, chỉ các thư mục hợp đồng đã đăng ký, có ảnh thu nhỏ cache trên máy) + **Cloudflare Tunnel có tên** dưới tên miền mstudo (vd `<studio>.anh.<tên miền>`); máy chủ mstudo tạo tunnel + token cho từng studio qua API Cloudflare.
-- Album thêm kiểu nguồn "máy studio" song song Drive (ảnh hiện gắn `drive_file_id` ở khoảng 76 file: album, gom mặt, tìm BIB, collage, in, yêu cầu sửa, tải gốc…).
-- Link ảnh có chữ ký theo album (không dò được file khác trên máy).
-- Ảnh thu nhỏ dự phòng khi máy tắt lưu trên Drive của mstudo (quyết định #5) — cần tính dung lượng Drive đó (~100–200 KB/ảnh).
-- Định dạng tên thư mục hợp đồng do studio chọn; công tắc bật/tắt đồng bộ Drive; chọn máy chính.
-- Bộ cài nặng thêm ~50 MB (cloudflared).
+### Giai đoạn 3 — Album từ máy studio ✅ (1.4.0)
+**Đường đi của ảnh**: trình duyệt khách → `https://sa-<mã>.<LOCAL_ALBUM_DOMAIN>` (Cloudflare) → `cloudflared` trên máy studio → máy chủ ảnh của app ở `127.0.0.1:47811`. Ảnh **không** qua Vercel / `/api/img`.
+
+**Máy chủ mstudo** (`src/lib/local-album.ts`, `src/app/api/desktop/local/*`, migration `supabase/migrations/album_may_studio.sql`)
+- `studio_local` (cài đặt studio: đồng bộ Drive, kiểu link mặc định, định dạng tên thư mục, máy chính, tunnel, khoá ký), `contract_local` (kiểu link riêng hợp đồng, tên thư mục đã chốt, thư mục ảnh thu nhỏ), `album_local` (album đang lấy ảnh từ máy + kiểu dự phòng), `album_local_photos` (ảnh album ↔ đường dẫn tương đối trên máy). Bật RLS, chỉ service role đọc/ghi.
+- `POST /local/register` (chỉ từ app): tạo **Cloudflare Tunnel có tên** + bản ghi CNAME `sa-<hex>` + lấy token qua API Cloudflare; trả khoá ký album. Một máy chính; máy khác → `409 other_main_device`. `POST /local/reset` (`{confirm:"LAM LAI"}`, cả từ web) xoá tunnel + DNS + toàn bộ album_local.
+- `POST /local/settings`: đồng bộ Drive, kiểu link mặc định, định dạng tên thư mục (áp dụng cho hợp đồng tạo **sau** lúc lưu — tên đã dùng thì chốt trong `contract_local.folder_name`), kiểu link riêng hợp đồng.
+- `POST /local/publish` (chỉ máy chính): nhận danh sách file của thư mục album → tạo album nếu chưa có ("Chọn ảnh · …" / "Giao khách · …") → ghi bảng ảnh.
+  - Bật đồng bộ Drive (hoặc hợp đồng đã có thư mục Drive): ảnh album là ảnh Drive như cũ, chỉ ghép tên → đường dẫn trên máy (dự phòng = ảnh Drive nét).
+  - Tắt đồng bộ: app tạo ảnh thu nhỏ 1280px, tải thẳng lên **Drive của mstudo** qua link tải lên do máy chủ cấp (`POST /local/upload-sessions`, tối đa 50/lượt) → ảnh album là các ảnh thu nhỏ đó (dự phòng = ảnh thu nhỏ + báo "máy studio đang tắt").
+- `/api/desktop/drive/prepare` trả thêm `driveSync`, `linkMode`; tắt đồng bộ + chưa có thư mục Drive → không tạo thư mục Drive, app không tải ảnh lên.
+- Thư mục: *JPG Goc* → album chọn ảnh; *File ChinhSua* (+ *Video HoanThien* khi bật Drive) → album giao khách.
+
+**App** (`src-tauri/src/localsrv.rs`, `ui/pro.js`)
+- Máy chủ ảnh `tiny_http` chỉ nghe `127.0.0.1`, chỉ đọc file media trong thư mục album đã đăng (so đường dẫn thật sau `canonicalize` → chặn symlink / `..`).
+- Link: `/a/<album>/<khoá>/{t|m|f|d}/<đường dẫn tương đối>` — `khoá = HMAC-SHA256(khoá studio, "album:<id>")` 32 ký tự hex; `t` ảnh lưới ≤480px, `m` ảnh xem ≤2048px (cache trên máy, xoay theo EXIF), `f` file gốc (hỗ trợ Range — video tua được), `d` tải về. `/ping` để trang khách biết máy đang bật.
+- `cloudflared` tải về lần đầu từ GitHub Cloudflare (~40 MB, vào thư mục dữ liệu app), chạy với `TUNNEL_TOKEN` qua biến môi trường, tự chạy lại nếu thoát. Tắt app từ khay → dừng tunnel.
+- Tự đăng lại hợp đồng kiểu *link máy studio* mỗi 4 phút nếu thư mục đổi (so chữ ký tên + cỡ + giờ sửa; file sửa < 1 phút trước thì chờ — đang chép dở); ảnh thu nhỏ chỉ làm lại cho file mới / đã sửa.
+
+**Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`): album V2 không mật khẩu có ảnh trên máy → dùng link máy studio; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
+
+**Cấu hình máy chủ** (biến môi trường Vercel): `CLOUDFLARE_API_TOKEN` (quyền *Account › Cloudflare Tunnel: Edit* + *Zone › DNS: Edit*), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `LOCAL_ALBUM_DOMAIN` = **tên miền gốc** của zone, vd `mstudo.vn` → máy studio là `sa-<hex>.mstudo.vn` (một cấp, chứng chỉ Universal SSL miễn phí của Cloudflare phủ được; dùng tên miền con như `anh.mstudo.vn` thì phải mua Advanced Certificate cho `*.anh.mstudo.vn`). Dự phòng ảnh thu nhỏ cần Drive quản trị mstudo đã kết nối (như "Drive mstudo" hiện có).
+
+**Giới hạn đã biết**
+- Album có mật khẩu luôn dùng ảnh Drive (không lộ khoá ký link trước khi mở khoá).
+- Tắt đồng bộ Drive: chỉ ảnh JPG/PNG có ảnh thu nhỏ dự phòng; video, HEIC cần bật đồng bộ Drive.
+- Giao diện album V1 không dùng ảnh từ máy (V2 là mặc định).
+- Thư mục ảnh thu nhỏ trên Drive mstudo của hợp đồng đã xoá không tự dọn.
+- Khách xem nhiều = dùng **băng thông upload của studio**; máy tắt / mất mạng → khách xem bản dự phòng.
+- Chưa thử với tài khoản Cloudflare / Drive thật trong môi trường phát triển — cần thử một studio trước khi bật rộng.
+
+Test: `npm run test:desktop-pro` (tính toán + chốt an toàn), `cargo test` trong `desktop/src-tauri` (adobe, localsrv: khoá ký, Range, chặn đường dẫn).

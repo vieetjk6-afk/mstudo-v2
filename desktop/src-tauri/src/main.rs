@@ -3,6 +3,8 @@
 // Frontend (ui/) gọi các lệnh dưới đây qua window.__TAURI__.core.invoke.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adobe;
+mod localsrv;
 mod media;
 
 use base64::Engine as _;
@@ -980,6 +982,163 @@ async fn media_copy(app: tauri::AppHandle, task: String, jobs: Vec<MediaJob>, ve
     .map_err(|e| e.to_string())
 }
 
+// ─── Tối ưu Adobe ─────────────────────────────────────────────────────────
+
+/// Thông tin máy + Adobe (CPU, RAM, card đồ hoạ, ổ đĩa, catalog, cache…).
+#[tauri::command]
+async fn adobe_info() -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(adobe::machine_info).await.unwrap_or(serde_json::Value::Null)
+}
+
+/// Một thao tác tối ưu (xem adobe::apply). Trả giá trị cũ để khôi phục.
+#[tauri::command]
+async fn adobe_apply(action: String, arg: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || adobe::apply(&action, &arg.unwrap_or(serde_json::Value::Null)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Theo dõi Lightroom mở → sau `delay` giây tắt app nền đã chọn (+ ưu tiên CPU).
+#[tauri::command]
+fn adobe_watch(app: tauri::AppHandle, enabled: bool, delay: u64, names: Vec<String>, priority: bool) {
+    adobe::set_watch(&app, enabled, delay, names, priority);
+}
+
+// ─── Album từ máy studio ──────────────────────────────────────────────────
+
+fn app_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let d = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// Bật máy chủ ảnh (127.0.0.1) với khoá ký của studio + các album đã đăng.
+#[tauri::command]
+fn local_start(app: tauri::AppHandle, secret: String, albums: Vec<localsrv::AlbumRoot>) -> Result<(), String> {
+    for a in &albums {
+        if !path_allowed(&a.base) || has_control_chars(&a.base) || a.dirs.iter().any(|d| localsrv::safe_rel(d).is_none()) {
+            return Err("bad_album_root".into());
+        }
+    }
+    localsrv::configure(&secret, app_dir(&app)?.join("album-cache"), albums)?;
+    localsrv::start()
+}
+
+/// Tải cloudflared (bản chính thức của Cloudflare trên GitHub) vào thư mục app.
+#[tauri::command]
+async fn local_tunnel_install(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = app_dir(&app)?;
+    let bin = localsrv::cloudflared_path(&dir);
+    let url = localsrv::cloudflared_url();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .timeout(Duration::from_secs(900))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client.get(url).header("User-Agent", "MStudoDesktop/cloudflared").send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("tải cloudflared lỗi HTTP {}", resp.status().as_u16()));
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() < 5_000_000 {
+        return Err("tải cloudflared hụt".into());
+    }
+    if url.ends_with(".tgz") {
+        let tgz = dir.join("cloudflared.tgz");
+        fs::write(&tgz, &bytes).map_err(|e| e.to_string())?;
+        let ok = std::process::Command::new("tar").arg("-xzf").arg(&tgz).arg("-C").arg(&dir).status().map(|s| s.success()).unwrap_or(false);
+        let _ = fs::remove_file(&tgz);
+        if !ok || !bin.exists() {
+            return Err("giải nén cloudflared lỗi".into());
+        }
+    } else {
+        let tmp = dir.join("cloudflared.download");
+        fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+        localsrv::tunnel_stop();
+        fs::rename(&tmp, &bin).map_err(|e| e.to_string())?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&bin, fs::Permissions::from_mode(0o755));
+        let _ = std::process::Command::new("xattr").arg("-d").arg("com.apple.quarantine").arg(&bin).status();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn local_tunnel_start(app: tauri::AppHandle, token: String) -> Result<(), String> {
+    if token.len() < 40 || token.len() > 4000 || has_control_chars(&token) {
+        return Err("bad_token".into());
+    }
+    localsrv::tunnel_start(localsrv::cloudflared_path(&app_dir(&app)?), token)
+}
+
+#[tauri::command]
+fn local_tunnel_stop() {
+    localsrv::tunnel_stop();
+}
+
+#[derive(Serialize)]
+struct LocalStatus {
+    installed: bool,
+    #[serde(flatten)]
+    st: localsrv::TunnelStatus,
+}
+
+#[tauri::command]
+fn local_status(app: tauri::AppHandle) -> LocalStatus {
+    let installed = app_dir(&app).map(|d| localsrv::cloudflared_path(&d).exists()).unwrap_or(false);
+    LocalStatus { installed, st: localsrv::status() }
+}
+
+/// Chuẩn bị ảnh để đăng album: tạo sẵn ảnh lưới + ảnh xem (cache máy chủ ảnh);
+/// có `dst_dir` = địa chỉ phiên tải Drive → tạo ảnh thu nhỏ 1280px và tải thẳng
+/// lên Drive mstudo (kết quả: `dest` = id file Drive).
+#[tauri::command]
+async fn local_prepare(app: tauri::AppHandle, task: String, jobs: Vec<MediaJob>) -> Result<Vec<MediaJobResult>, String> {
+    for j in &jobs {
+        if !path_allowed(&j.src) || media::kind_of(&j.src) != media::Kind::Photo {
+            return Err("bad_source".into());
+        }
+        if !j.dst_dir.is_empty() {
+            let u = reqwest::Url::parse(&j.dst_dir).map_err(|_| "bad_session".to_string())?;
+            if u.scheme() != "https" || u.host_str() != Some("www.googleapis.com") || !u.path().starts_with("/upload/drive/v3/files") {
+                return Err("bad_session".into());
+            }
+        }
+    }
+    let cache = app_dir(&app)?.join("album-cache");
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(120)).build().ok();
+        run_media_jobs(app, task, jobs, 3, |j, _| {
+            let fail = |e: String| MediaJobResult { src: j.src.clone(), status: "error", dest: String::new(), error: e, width: 0, height: 0 };
+            let up = !j.dst_dir.is_empty();
+            let bytes = match localsrv::prepare_variants(&cache, Path::new(&j.src), up) {
+                Ok(b) => b,
+                Err(e) => return fail(e),
+            };
+            let (Some(bytes), Some(client)) = (bytes, client.as_ref()) else {
+                return MediaJobResult { src: j.src.clone(), status: "copied", dest: String::new(), error: String::new(), width: 0, height: 0 };
+            };
+            match client.put(&j.dst_dir).header("Content-Type", "image/jpeg").body(bytes).send() {
+                Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
+                    Ok(v) => match v["id"].as_str() {
+                        Some(id) => MediaJobResult { src: j.src.clone(), status: "copied", dest: id.to_string(), error: String::new(), width: 0, height: 0 },
+                        None => fail("drive_no_id".into()),
+                    },
+                    Err(e) => fail(e.to_string()),
+                },
+                Ok(r) => fail(format!("drive HTTP {}", r.status().as_u16())),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Xuất JPEG nhúng sẵn trong file RAW (không giải mã lại, chất lượng giữ nguyên).
 /// Đích đã có file cùng tên → giữ file cũ, báo "existed" (không ghi đè).
 #[tauri::command]
@@ -1172,7 +1331,11 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                     let _ = w.eval("window.syncAllNow && window.syncAllNow()");
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                // Tắt cloudflared trước — không để tiến trình con mồ côi.
+                localsrv::tunnel_stop();
+                app.exit(0)
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -1335,7 +1498,16 @@ fn main() {
             media_cancel,
             raw_to_jpeg,
             list_cards,
-            show_window
+            show_window,
+            adobe_info,
+            adobe_apply,
+            adobe_watch,
+            local_start,
+            local_tunnel_install,
+            local_tunnel_start,
+            local_tunnel_stop,
+            local_status,
+            local_prepare
         ])
         .run(tauri::generate_context!())
         .expect("Không khởi động được MStudo Desktop");

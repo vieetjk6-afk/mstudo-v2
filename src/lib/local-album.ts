@@ -1,0 +1,510 @@
+import "server-only";
+import { createHmac, randomBytes } from "crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { contractBaseName } from "@/lib/desktop/contract-doc";
+import { adminDriveUploadCtx } from "@/lib/mstudo-drive";
+import { coverImageUrl } from "@/lib/drive";
+import { chunk, fetchAllPhotos } from "@/lib/photos";
+import { localFolderName, type LinkMode } from "@/lib/local-album-core";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+/**
+ * ALBUM TỪ MÁY STUDIO (MStudo Desktop 1.4) — phía máy chủ.
+ *
+ * Ảnh KHÔNG BAO GIỜ đi qua Vercel: trình duyệt khách → Cloudflare → máy studio
+ * (cloudflared + máy chủ ảnh nhỏ trong app). Máy chủ mstudo chỉ:
+ *  - tạo Cloudflare Tunnel + tên miền con cố định cho studio (1 lần);
+ *  - lưu bản đồ drive_file_id → đường dẫn ảnh trên máy cho từng album;
+ *  - ký link ảnh theo album (HMAC) để máy studio chỉ trả ảnh của album đã đăng ký;
+ *  - studio TẮT đồng bộ Drive: tạo phiên tải lên Drive mstudo cho ẢNH THU NHỎ dự
+ *    phòng (byte do app tải thẳng lên Google).
+ * Xem supabase/migrations/album_may_studio.sql và docs/desktop-cong-cu-anh.md.
+ */
+
+/** Cổng máy chủ ảnh trên máy studio (cloudflared trỏ vào 127.0.0.1:PORT). */
+export const LOCAL_PORT = 47811;
+
+const CF_TOKEN = process.env.CLOUDFLARE_API_TOKEN || "";
+const CF_ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "";
+const CF_ZONE = process.env.CLOUDFLARE_ZONE_ID || "";
+/** Tên miền gốc cho máy studio, vd "mstudo.vn" → sa-xxxx.mstudo.vn (MỘT cấp, Universal SSL phủ được). */
+const LOCAL_DOMAIN = (process.env.LOCAL_ALBUM_DOMAIN || "").replace(/^\.+|\.+$/g, "");
+
+export function tunnelConfigured(): boolean {
+  return !!(CF_TOKEN && CF_ACCOUNT && CF_ZONE && LOCAL_DOMAIN);
+}
+
+export type StudioLocalRow = {
+  owner_id: string;
+  drive_sync: boolean;
+  link_mode: LinkMode;
+  folder_format: string | null;
+  folder_format_at: string | null;
+  device_id: string | null;
+  device_name: string | null;
+  hostname: string | null;
+  tunnel_id: string | null;
+  tunnel_token: string | null;
+  dns_record_id: string | null;
+  secret: string | null;
+};
+
+/** Bảng chưa tạo (chưa chạy migration) — mọi chỗ đọc đều coi như "chưa bật". */
+export function missingTable(err: unknown): boolean {
+  const e = err as { code?: string; message?: string } | null;
+  return !!e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|Could not find the table/i.test(e.message || ""));
+}
+
+export async function loadStudioLocal(db: any, ownerId: string): Promise<StudioLocalRow | null> {
+  const { data, error } = await db.from("studio_local").select("*").eq("owner_id", ownerId).maybeSingle();
+  if (error) return null;
+  return (data as StudioLocalRow) ?? null;
+}
+
+/** Phần cài đặt được phép gửi ra giao diện (KHÔNG có token tunnel / khoá ký). */
+export function publicSettings(row: StudioLocalRow | null) {
+  return {
+    driveSync: row?.drive_sync ?? true,
+    linkMode: (row?.link_mode ?? "drive") as LinkMode,
+    folderFormat: row?.folder_format ?? null,
+    folderFormatAt: row?.folder_format_at ?? null,
+    device: row?.device_id ? { id: row.device_id, name: row.device_name || "" } : null,
+    hostname: row?.hostname ?? null,
+    tunnelReady: !!row?.tunnel_id,
+  };
+}
+
+/** Khoá ký link ảnh của MỘT album (máy studio tính lại y hệt bằng cùng khoá). */
+export function albumToken(secretHex: string, albumId: string): string {
+  return createHmac("sha256", Buffer.from(secretHex, "hex")).update(`album:${albumId}`).digest("hex").slice(0, 32);
+}
+
+// ─── Tên thư mục hợp đồng theo định dạng studio chọn ──────────────────────
+
+/**
+ * Tên thư mục hợp đồng. Định dạng studio chọn CHỈ áp dụng cho hợp đồng tạo SAU
+ * lúc đặt định dạng; tên đã tính thì chốt lại trong contract_local (đổi định
+ * dạng sau này không làm thư mục cũ đổi tên → không lệch máy ↔ Drive).
+ */
+export async function contractFolderName(db: any, ownerId: string, contract: { id: string } & Record<string, any>): Promise<string> {
+  const fallback = contractBaseName(contract as any);
+  const { data: cl, error } = await db.from("contract_local").select("folder_name").eq("contract_id", contract.id).maybeSingle();
+  if (error) return fallback; // chưa chạy migration
+  if (cl?.folder_name) return cl.folder_name as string;
+  const st = await loadStudioLocal(db, ownerId);
+  if (!st?.folder_format || !st.folder_format_at) return fallback;
+  let created = contract.created_at as string | undefined;
+  let c = contract;
+  if (!created || !("client_name" in contract)) {
+    const { data } = await db
+      .from("studio_contracts")
+      .select("id, code, title, client_name, client_phone, event_date, created_at")
+      .eq("id", contract.id)
+      .maybeSingle();
+    if (!data) return fallback;
+    c = { ...contract, ...data };
+    created = data.created_at as string;
+  }
+  if (!created || Date.parse(created) < Date.parse(st.folder_format_at)) return fallback;
+  const name = localFolderName(st.folder_format, c as any) || fallback;
+  await db
+    .from("contract_local")
+    .upsert({ contract_id: contract.id, owner_id: ownerId, folder_name: name, updated_at: new Date().toISOString() }, { onConflict: "contract_id" });
+  return name;
+}
+
+/** Hợp đồng này dùng link máy studio hay link Drive (riêng hợp đồng đè mặc định). */
+export async function contractLinkMode(db: any, ownerId: string, contractId: string, st?: StudioLocalRow | null): Promise<LinkMode> {
+  const s = st === undefined ? await loadStudioLocal(db, ownerId) : st;
+  const { data } = await db.from("contract_local").select("link_mode").eq("contract_id", contractId).maybeSingle();
+  const m = (data?.link_mode as LinkMode | null) ?? s?.link_mode ?? "drive";
+  return m === "local" ? "local" : "drive";
+}
+
+// ─── Cloudflare Tunnel ─────────────────────────────────────────────────────
+
+async function cf(path: string, init: RequestInit = {}): Promise<any> {
+  const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${CF_TOKEN}`, "Content-Type": "application/json", ...(init.headers || {}) },
+    cache: "no-store",
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || j?.success === false) {
+    const msg = j?.errors?.[0]?.message || `HTTP ${res.status}`;
+    throw new Error(`cloudflare: ${msg}`);
+  }
+  return j.result;
+}
+
+/**
+ * Tạo tunnel (cấu hình do Cloudflare giữ) → trỏ tên miền con về máy chủ ảnh
+ * 127.0.0.1:LOCAL_PORT trên máy studio → bản ghi CNAME → token chạy cloudflared.
+ * Lỗi giữa chừng thì dọn những gì đã tạo.
+ */
+async function provisionTunnel(ownerId: string): Promise<{ tunnel_id: string; tunnel_token: string; hostname: string; dns_record_id: string }> {
+  const label = `sa-${randomBytes(5).toString("hex")}`;
+  const hostname = `${label}.${LOCAL_DOMAIN}`;
+  const tunnel = await cf(`/accounts/${CF_ACCOUNT}/cfd_tunnel`, {
+    method: "POST",
+    body: JSON.stringify({ name: `mstudo-${ownerId.slice(0, 8)}-${label}`, config_src: "cloudflare" }),
+  });
+  const tunnelId = tunnel.id as string;
+  try {
+    await cf(`/accounts/${CF_ACCOUNT}/cfd_tunnel/${tunnelId}/configurations`, {
+      method: "PUT",
+      body: JSON.stringify({
+        config: {
+          ingress: [
+            { hostname, service: `http://127.0.0.1:${LOCAL_PORT}`, originRequest: { connectTimeout: 10, noTLSVerify: false } },
+            { service: "http_status:404" },
+          ],
+        },
+      }),
+    });
+    const dns = await cf(`/zones/${CF_ZONE}/dns_records`, {
+      method: "POST",
+      body: JSON.stringify({ type: "CNAME", name: hostname, content: `${tunnelId}.cfargotunnel.com`, proxied: true, comment: "mstudo album may studio" }),
+    });
+    const token = await cf(`/accounts/${CF_ACCOUNT}/cfd_tunnel/${tunnelId}/token`);
+    return { tunnel_id: tunnelId, tunnel_token: String(token), hostname, dns_record_id: dns.id as string };
+  } catch (e) {
+    await cf(`/accounts/${CF_ACCOUNT}/cfd_tunnel/${tunnelId}?cascade=true`, { method: "DELETE" }).catch(() => undefined);
+    throw e;
+  }
+}
+
+async function deleteTunnel(row: StudioLocalRow): Promise<void> {
+  if (!tunnelConfigured()) return;
+  if (row.dns_record_id) await cf(`/zones/${CF_ZONE}/dns_records/${row.dns_record_id}`, { method: "DELETE" }).catch(() => undefined);
+  if (row.tunnel_id) {
+    // Xoá kết nối đang mở trước (máy studio có thể còn chạy) rồi mới xoá tunnel.
+    await cf(`/accounts/${CF_ACCOUNT}/cfd_tunnel/${row.tunnel_id}/connections`, { method: "DELETE" }).catch(() => undefined);
+    await cf(`/accounts/${CF_ACCOUNT}/cfd_tunnel/${row.tunnel_id}?cascade=true`, { method: "DELETE" }).catch(() => undefined);
+  }
+}
+
+export type RegisterResult =
+  | { ok: true; hostname: string; tunnelToken: string; secret: string; port: number }
+  | { ok: false; status: number; error: string; deviceName?: string | null };
+
+/**
+ * Chọn máy này làm MÁY CHÍNH chứa ảnh (quyết định #10: chỉ 1 máy, không đổi —
+ * muốn đổi thì "Làm lại" để xoá rồi chọn lại). Gọi lại từ chính máy chính thì
+ * trả lại đúng thông tin cũ (app cài lại / mất cấu hình).
+ */
+export async function registerMainDevice(ownerId: string, deviceId: string, deviceName: string): Promise<RegisterResult> {
+  if (!tunnelConfigured()) return { ok: false, status: 503, error: "tunnel_not_configured" };
+  const db = createAdminClient();
+  const row = await loadStudioLocal(db, ownerId);
+  if (row?.device_id && row.device_id !== deviceId) {
+    return { ok: false, status: 409, error: "other_main_device", deviceName: row.device_name };
+  }
+  if (row?.device_id === deviceId && row.tunnel_id && row.tunnel_token && row.hostname && row.secret) {
+    return { ok: true, hostname: row.hostname, tunnelToken: row.tunnel_token, secret: row.secret, port: LOCAL_PORT };
+  }
+  const t = await provisionTunnel(ownerId);
+  const secret = row?.secret || randomBytes(32).toString("hex");
+  const now = new Date().toISOString();
+  const { error } = await db.from("studio_local").upsert(
+    { owner_id: ownerId, device_id: deviceId, device_name: deviceName.slice(0, 80), secret, ...t, updated_at: now },
+    { onConflict: "owner_id" }
+  );
+  if (error) {
+    await deleteTunnel({ ...(row as StudioLocalRow), ...t } as StudioLocalRow);
+    return { ok: false, status: missingTable(error) ? 503 : 500, error: missingTable(error) ? "migration_missing" : error.message };
+  }
+  return { ok: true, hostname: t.hostname, tunnelToken: t.tunnel_token, secret, port: LOCAL_PORT };
+}
+
+/**
+ * "Làm lại": xoá tunnel + bỏ máy chính. Album đang dùng link máy studio tạm lùi
+ * về ảnh trên Drive cho tới khi máy mới đăng ký và đăng ảnh lại (khoá ký đổi).
+ */
+export async function resetMainDevice(ownerId: string): Promise<void> {
+  const db = createAdminClient();
+  const row = await loadStudioLocal(db, ownerId);
+  if (!row) return;
+  await deleteTunnel(row);
+  await db
+    .from("studio_local")
+    .update({ device_id: null, device_name: null, hostname: null, tunnel_id: null, tunnel_token: null, dns_record_id: null, secret: null, updated_at: new Date().toISOString() })
+    .eq("owner_id", ownerId);
+  await db.from("album_local").delete().eq("owner_id", ownerId);
+}
+
+// ─── Ảnh thu nhỏ dự phòng trên Drive mstudo (studio TẮT đồng bộ Drive) ─────
+
+async function thumbFolder(db: any, ownerId: string, contractId: string, ctx: NonNullable<Awaited<ReturnType<typeof adminDriveUploadCtx>>>): Promise<string> {
+  const { data } = await db.from("contract_local").select("thumb_folder_id").eq("contract_id", contractId).maybeSingle();
+  const old = data?.thumb_folder_id as string | undefined;
+  if (old) {
+    const alive = await ctx.drive.files
+      .get({ fileId: old, fields: "id, trashed" })
+      .then((r) => !!r.data.id && !r.data.trashed)
+      .catch(() => false);
+    if (alive) return old;
+  }
+  const res = await ctx.drive.files.create({
+    requestBody: { name: `thu-nho ${contractId}`, mimeType: "application/vnd.google-apps.folder", parents: [ctx.folderId] },
+    fields: "id",
+  });
+  const id = res.data.id as string;
+  // Cả thư mục "ai có link xem được" → file bên trong thừa hưởng, khỏi đặt quyền từng ảnh.
+  await ctx.drive.permissions.create({ fileId: id, requestBody: { role: "reader", type: "anyone" } });
+  await db
+    .from("contract_local")
+    .upsert({ contract_id: contractId, owner_id: ownerId, thumb_folder_id: id, updated_at: new Date().toISOString() }, { onConflict: "contract_id" });
+  return id;
+}
+
+/** Tối đa mỗi lượt xin phiên tải lên (app gọi nhiều lượt). */
+export const MAX_SESSIONS = 50;
+
+/**
+ * Tạo phiên tải lên (resumable) trên Drive mstudo cho từng ảnh thu nhỏ. App
+ * desktop PUT thẳng byte vào địa chỉ phiên — địa chỉ đó chỉ ghi được ĐÚNG 1 file
+ * vào đúng thư mục, không lộ quyền Drive nào khác.
+ */
+export async function thumbUploadSessions(ownerId: string, contractId: string, names: string[]): Promise<{ sessions: (string | null)[] } | { error: string }> {
+  const ctx = await adminDriveUploadCtx();
+  if (!ctx) return { error: "mstudo_drive_not_connected" };
+  const db = createAdminClient();
+  const folder = await thumbFolder(db, ownerId, contractId, ctx);
+  const one = async (name: string): Promise<string | null> => {
+    const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${ctx.accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": "image/jpeg",
+      },
+      body: JSON.stringify({ name: name.slice(0, 200), parents: [folder] }),
+      cache: "no-store",
+    });
+    return res.ok ? res.headers.get("location") : null;
+  };
+  const sessions: (string | null)[] = [];
+  for (const part of chunk(names.slice(0, MAX_SESSIONS), 10)) sessions.push(...(await Promise.all(part.map((n) => one(n).catch(() => null)))));
+  return { sessions };
+}
+
+async function trashThumbs(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const ctx = await adminDriveUploadCtx();
+  if (!ctx) return;
+  for (const part of chunk(ids.slice(0, 200), 10)) {
+    await Promise.all(part.map((fileId) => ctx.drive.files.delete({ fileId }).catch(() => undefined)));
+  }
+}
+
+// ─── Đăng ảnh lên album ────────────────────────────────────────────────────
+
+export type PublishFile = {
+  /** Đường dẫn tương đối trong thư mục hợp đồng, vd "Photo/JPG Goc/IMG_1.JPG". */
+  local_id: string;
+  role: "selection" | "delivery";
+  name: string;
+  /** Ảnh thu nhỏ đã tải lên Drive mstudo (chỉ khi studio TẮT đồng bộ Drive). */
+  thumb_id?: string | null;
+};
+
+/** local_id an toàn: tương đối, dấu "/", không "..", không ký tự điều khiển. */
+export function cleanLocalId(s: unknown): string | null {
+  if (typeof s !== "string") return null;
+  const v = s.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!v || v.length > 400 || /[\u0000-\u001f]/.test(v) || v.split("/").some((p) => p === ".." || p === "." || p === "")) return null;
+  return v;
+}
+
+const nameKey = (n: string) => n.trim().toLowerCase();
+
+export type PublishResult = {
+  albums: { id: string; role: "selection" | "delivery"; count: number; matched: number; token: string; slug: string | null }[];
+  fallback: "drive" | "thumb";
+  hostname: string;
+};
+
+/**
+ * Ảnh dự phòng khi máy tắt. Hợp đồng ĐÃ có thư mục Drive (tạo lúc còn bật đồng
+ * bộ) giữ kiểu Drive — tắt đồng bộ chỉ áp dụng cho hợp đồng chưa có cây Drive,
+ * nếu không album Drive cũ sẽ bị thay bằng ảnh thu nhỏ.
+ */
+export function publishFallback(st: Pick<StudioLocalRow, "drive_sync">, contract: { drive_folder_id?: string | null }): "drive" | "thumb" {
+  return st.drive_sync || contract.drive_folder_id ? "drive" : "thumb";
+}
+
+type Contract = { id: string; owner_id: string; drive_folder_id?: string | null; title?: string | null; code?: string | null; client_name?: string | null; client_phone?: string | null; event_date?: string | null; selection_album_id?: string | null; gallery_album_id?: string | null };
+
+/**
+ * Album dùng ĐỒNG BỘ DRIVE (ảnh đã lên Drive studio qua luồng cũ): chỉ ghép tên
+ * file trên máy ↔ ảnh trong album (theo giai đoạn của nguồn) → bản đồ local_id.
+ */
+async function mapDriveAlbum(db: any, albumId: string, files: PublishFile[]): Promise<{ rows: { album_id: string; drive_file_id: string; local_id: string }[]; count: number }> {
+  const [{ data: sources }, photos] = await Promise.all([
+    db.from("album_sources").select("id, stage").eq("album_id", albumId),
+    fetchAllPhotos(db, albumId, "drive_file_id, name, source_id"),
+  ]);
+  const stage = new Map<string, string>(((sources ?? []) as any[]).map((s) => [s.id, s.stage === "delivery" ? "delivery" : "selection"]));
+  const byKey = new Map<string, string>();
+  const byName = new Map<string, string>();
+  for (const f of files) {
+    byKey.set(`${f.role}|${nameKey(f.name)}`, f.local_id);
+    if (!byName.has(nameKey(f.name))) byName.set(nameKey(f.name), f.local_id);
+  }
+  const rows: { album_id: string; drive_file_id: string; local_id: string }[] = [];
+  for (const p of photos as any[]) {
+    const st = p.source_id ? stage.get(p.source_id) : undefined;
+    const lid = (st ? byKey.get(`${st}|${nameKey(p.name || "")}`) : undefined) ?? (st ? undefined : byName.get(nameKey(p.name || "")));
+    if (lid) rows.push({ album_id: albumId, drive_file_id: p.drive_file_id, local_id: lid });
+  }
+  return { rows, count: photos.length };
+}
+
+/**
+ * Album KHÔNG đồng bộ Drive: ảnh của album CHÍNH LÀ danh sách trên máy, mỗi ảnh
+ * gắn ảnh thu nhỏ trên Drive mstudo làm drive_file_id (mọi tính năng cũ — chọn
+ * ảnh, gom mặt, in… — vẫn chạy trên ảnh thu nhỏ khi máy studio tắt).
+ */
+async function syncThumbAlbum(db: any, albumId: string, files: PublishFile[]): Promise<{ rows: { album_id: string; drive_file_id: string; local_id: string }[]; stale: string[] }> {
+  const withThumb = files.filter((f) => f.thumb_id);
+  const keep = new Set(withThumb.map((f) => f.thumb_id as string));
+  const existing = await fetchAllPhotos(db, albumId, "id, drive_file_id");
+  const stale = (existing as any[]).filter((p) => !keep.has(p.drive_file_id));
+  for (const ids of chunk(stale.map((p) => p.id as string), 200)) await db.from("photos").delete().in("id", ids);
+  const rows = withThumb.map((f, i) => ({ album_id: albumId, drive_file_id: f.thumb_id as string, name: f.name, position: i, is_video: false }));
+  for (const part of chunk(rows, 500)) {
+    const { error } = await db.from("photos").upsert(part, { onConflict: "album_id,drive_file_id" });
+    if (error) throw new Error(error.message);
+  }
+  if (withThumb[0]) {
+    const { data: al } = await db.from("albums").select("cover_url").eq("id", albumId).maybeSingle();
+    const coverId = (al?.cover_url as string | undefined)?.match(/id=([a-zA-Z0-9_-]+)/)?.[1];
+    if (!al?.cover_url || (coverId && !keep.has(coverId))) await db.from("albums").update({ cover_url: coverImageUrl(withThumb[0].thumb_id as string) }).eq("id", albumId);
+  }
+  return {
+    rows: withThumb.map((f) => ({ album_id: albumId, drive_file_id: f.thumb_id as string, local_id: f.local_id })),
+    stale: stale.map((p) => p.drive_file_id as string),
+  };
+}
+
+async function replaceLocalMap(db: any, albumId: string, rows: { album_id: string; drive_file_id: string; local_id: string }[]): Promise<void> {
+  await db.from("album_local_photos").delete().eq("album_id", albumId);
+  for (const part of chunk(rows, 500)) {
+    const { error } = await db.from("album_local_photos").upsert(part, { onConflict: "album_id,drive_file_id" });
+    if (error) throw new Error(error.message);
+  }
+}
+
+/**
+ * Đăng danh sách ảnh trên máy studio vào album của hợp đồng.
+ *  - Đồng bộ Drive BẬT: album do luồng Drive tạo (prepare) — chỉ thêm bản đồ.
+ *  - Đồng bộ Drive TẮT: tạo album chọn ảnh / giao khách nếu chưa có, ảnh = ảnh
+ *    thu nhỏ đã tải lên Drive mstudo.
+ * `createAlbum` do lớp gọi truyền vào (studio-drive.insertContractAlbum) để
+ * album tạo ra cùng mặc định với album tạo từ Drive.
+ */
+export async function publishLocal(
+  ownerId: string,
+  contract: Contract,
+  files: PublishFile[],
+  st: StudioLocalRow,
+  createAlbum: (role: "selection" | "delivery") => Promise<{ id: string | null; error?: string }>
+): Promise<PublishResult | { error: string }> {
+  if (!st.secret || !st.hostname) return { error: "no_main_device" };
+  const db = createAdminClient();
+  const fallback = publishFallback(st, contract);
+  const roles: ("selection" | "delivery")[] = ["selection", "delivery"];
+  const out: PublishResult["albums"] = [];
+  const staleThumbs: string[] = [];
+
+  const mark = async (albumId: string) =>
+    db
+      .from("album_local")
+      .upsert({ album_id: albumId, owner_id: ownerId, contract_id: contract.id, fallback, published_at: new Date().toISOString() }, { onConflict: "album_id" });
+
+  if (fallback === "drive") {
+    // Album do luồng Drive tạo. Album giao khách có thể là CHÍNH album chọn ảnh
+    // đã chuyển giai đoạn → gom theo album, mỗi album ghép với file các vai của nó.
+    const sel = contract.selection_album_id ?? null;
+    const del = contract.gallery_album_id ?? sel;
+    const groups = new Map<string, ("selection" | "delivery")[]>();
+    if (sel) groups.set(sel, ["selection"]);
+    if (del) groups.set(del, [...(groups.get(del) ?? []), "delivery"]);
+    for (const [albumId, rs] of groups) {
+      const mine = files.filter((f) => rs.includes(f.role));
+      if (!mine.length) continue;
+      const { rows, count } = await mapDriveAlbum(db, albumId, mine);
+      await replaceLocalMap(db, albumId, rows);
+      await mark(albumId);
+      out.push({ id: albumId, role: rs.includes("delivery") ? "delivery" : "selection", count, matched: rows.length, token: albumToken(st.secret, albumId), slug: null });
+    }
+  } else {
+    for (const role of roles) {
+      const mine = files.filter((f) => f.role === role);
+      let albumId = (role === "selection" ? contract.selection_album_id : contract.gallery_album_id) ?? null;
+      if (!mine.length && !albumId) continue;
+      if (!albumId) {
+        const created = await createAlbum(role);
+        if (!created.id) return { error: created.error || "album_create_failed" };
+        albumId = created.id;
+        await db.from("studio_contracts").update(role === "selection" ? { selection_album_id: albumId } : { gallery_album_id: albumId }).eq("id", contract.id);
+      }
+      const { rows, stale } = await syncThumbAlbum(db, albumId, mine);
+      staleThumbs.push(...stale);
+      await replaceLocalMap(db, albumId, rows);
+      await mark(albumId);
+      out.push({ id: albumId, role, count: rows.length, matched: rows.length, token: albumToken(st.secret, albumId), slug: null });
+    }
+  }
+
+  if (out.length) {
+    const { data: slugs } = await db.from("albums").select("id, slug").in("id", out.map((a) => a.id));
+    for (const a of out) a.slug = ((slugs ?? []) as any[]).find((s) => s.id === a.id)?.slug ?? null;
+  }
+  await trashThumbs(staleThumbs).catch(() => undefined);
+  return { albums: out, fallback, hostname: st.hostname };
+}
+
+// ─── Trang album của khách ─────────────────────────────────────────────────
+
+export type AlbumLocalView = {
+  /** https://<máy studio>/a/<album>/<khoá ký> — thêm /t|m|f|d/<local_id>. */
+  base: string;
+  ping: string;
+  fallback: "drive" | "thumb";
+  /** drive_file_id → local_id */
+  map: Record<string, string>;
+};
+
+/**
+ * Album này có dùng link máy studio không → địa chỉ gốc + bản đồ ảnh cho trang
+ * khách. null = không (hoặc chưa chạy migration / chưa có máy chính) → trang
+ * chạy y như album Drive bình thường. Chỉ 1 câu đọc với album thường.
+ */
+export async function loadAlbumLocal(db: any, albumId: string, ownerId: string): Promise<AlbumLocalView | null> {
+  try {
+    const { data: al, error } = await db.from("album_local").select("fallback").eq("album_id", albumId).maybeSingle();
+    if (error || !al) return null;
+    const st = await loadStudioLocal(db, ownerId);
+    if (!st?.hostname || !st.secret) return null;
+    const map: Record<string, string> = {};
+    for (let from = 0; ; from += 1000) {
+      const { data, error: e2 } = await db
+        .from("album_local_photos")
+        .select("drive_file_id, local_id")
+        .eq("album_id", albumId)
+        .order("drive_file_id")
+        .range(from, from + 999);
+      if (e2) return null;
+      for (const r of (data ?? []) as any[]) map[r.drive_file_id] = r.local_id;
+      if (!data || data.length < 1000 || from > 50_000) break;
+    }
+    if (!Object.keys(map).length) return null;
+    const origin = `https://${st.hostname}`;
+    return { base: `${origin}/a/${albumId}/${albumToken(st.secret, albumId)}`, ping: `${origin}/ping`, fallback: al.fallback === "thumb" ? "thumb" : "drive", map };
+  } catch {
+    return null;
+  }
+}

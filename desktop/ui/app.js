@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.3.0"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.4.0"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -619,7 +619,13 @@ async function getPlan(id, updatedAt, force = false) {
   const segments = Array.isArray(plan.pathSegments) && plan.pathSegments.length
     ? plan.pathSegments
     : [plan.rootFolderName, plan.folderName].filter(Boolean);
-  const entry = { tree: plan.tree, folderId: plan.folderId, folderName: plan.folderName, pathSegments: segments, updatedAt: updatedAt || null, at: Date.now() };
+  // driveSync=false: studio tắt đồng bộ Drive (album từ máy studio) — chỉ tạo
+  // thư mục trên máy, không tải lên. linkMode: hợp đồng dùng link máy studio?
+  const entry = {
+    tree: plan.tree, folderId: plan.folderId, folderName: plan.folderName, pathSegments: segments, updatedAt: updatedAt || null, at: Date.now(),
+    driveSync: plan.driveSync !== false, linkMode: plan.linkMode === "local" ? "local" : "drive",
+    selectionAlbumId: plan.selectionAlbumId || null, galleryAlbumId: plan.galleryAlbumId || null,
+  };
   planCache.set(id, entry);
   savePlanCache();
   return entry;
@@ -657,8 +663,9 @@ async function scanContract(c, manual = false) {
     }
   }
   const pending = [];
-  for (const node of plan.tree) {
-    if (node.excluded) continue; // thư mục loại trừ (VD Raw, Video gốc) → chỉ giữ ở máy
+  // Tắt đồng bộ Drive (hoặc nút chưa có thư mục Drive) → chỉ giữ ảnh trên máy.
+  for (const node of plan.driveSync === false ? [] : plan.tree) {
+    if (node.excluded || !node.id) continue; // thư mục loại trừ (VD Raw, Video gốc) → chỉ giữ ở máy
     const localDir = join(base, node.path);
     let entries = [];
     try { entries = await invoke("list_dir", { path: localDir }); } catch { entries = []; }

@@ -6,6 +6,8 @@ import { khachTuQuetBat } from "@/lib/face-kho-server";
 import { albumCoChu } from "@/lib/photo-text-server";
 import CustomerAlbum from "./CustomerAlbum";
 import CustomerAlbumV2 from "./CustomerAlbumV2";
+import LocalAlbumImg from "./LocalAlbumImg";
+import { loadAlbumLocal } from "@/lib/local-album";
 import AlbumUnavailableV2 from "./AlbumUnavailableV2";
 import { customerUiV2 } from "@/lib/ui-server";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -252,10 +254,15 @@ export default async function PublicAlbumPage(
   // này (câu đếm một dòng trên chỉ mục GIN). Album cưới không ai quét → ẩn.
   const textSearch = planAllowsTextSearch(ownerPlan, isAdminOwner) && (await albumCoChu(admin, album.id));
 
+  // Album "link máy studio": ảnh lấy thẳng từ máy studio (qua Cloudflare), máy
+  // tắt thì lùi về Drive. Album có mật khẩu giữ ảnh Drive — khoá ký link ảnh
+  // không được lộ trước khi khách nhập mật khẩu. Album thường: 1 câu đọc.
+  const local = !hasPassword && v2 ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
+
   // Hai bản nhận ĐÚNG cùng một bộ prop (logic chung ở ./useCustomerAlbum).
   const Album = v2 ? CustomerAlbumV2 : CustomerAlbum;
   return (
-    <>
+    <LocalAlbumImg local={local}>
       <Album
         album={{
           id: album.id,
@@ -286,6 +293,6 @@ export default async function PublicAlbumPage(
         logoUrl={brand.logoUrl}
         studioHost={studioHost}
       />
-    </>
+    </LocalAlbumImg>
   );
 }

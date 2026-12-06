@@ -3,7 +3,7 @@ import { google } from "googleapis";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contractKind, kindHasPhotoWork } from "@/lib/contract-kind";
 import { signOAuthState, verifyOAuthState } from "@/lib/oauth-state";
-import { contractBaseName } from "@/lib/desktop/contract-doc";
+import { contractFolderName } from "@/lib/local-album";
 import { cleanFolderName, serviceFolderName, monthFolderName, contractFolderSegments } from "@/lib/desktop/contract-path";
 import { syncAlbumPhotos } from "@/lib/album-sync";
 import { storageUntil } from "@/lib/storage-lifecycle";
@@ -428,8 +428,8 @@ async function ensureRootFolder(
  * (mediaDir) CHÍNH LÀ gốc. (Trên Drive vẫn có thư mục gốc riêng vì đó là thư mục
  * thật trong Drive.) Dùng CHUNG quy ước với file hợp đồng để 2 bên cùng cấu trúc.
  */
-async function contractPathSegments(db: any, contract: ContractForDrive): Promise<string[]> {
-  return contractFolderSegments(db, contract, contractBaseName(contract as any));
+async function contractPathSegments(db: any, ownerId: string, contract: ContractForDrive): Promise<string[]> {
+  return contractFolderSegments(db, contract, await contractFolderName(db, ownerId, contract));
 }
 
 /**
@@ -452,7 +452,7 @@ export async function ensureContractDriveTree(
   // Đã tạo rồi → trả lại (không tạo trùng). Vẫn tính lại đường dẫn (chỉ đọc DB)
   // để desktop lồng thư mục local đúng cấu trúc.
   if (contract.drive_folder_id && Array.isArray(contract.drive_tree)) {
-    const pathSegments = await contractPathSegments(db, contract);
+    const pathSegments = await contractPathSegments(db, ownerId, contract);
     return { folderId: contract.drive_folder_id, tree: contract.drive_tree as DriveTreeNode[], pathSegments };
   }
 
@@ -469,10 +469,11 @@ export async function ensureContractDriveTree(
   const parentId = month ? await findOrCreateFolder(drive, month, serviceFolderId) : serviceFolderId;
 
   // 2) Thư mục hợp đồng (nằm trong thư mục tháng của loại dịch vụ).
-  const contractFolderName = contractBaseName(contract as any);
-  const contractFolderId = await findOrCreateFolder(drive, contractFolderName, parentId);
+  // Tên theo định dạng studio chọn (hợp đồng mới) — xem @/lib/local-album.
+  const folderName = await contractFolderName(db, ownerId, contract);
+  const contractFolderId = await findOrCreateFolder(drive, folderName, parentId);
   // Đường dẫn local KHÔNG kèm thư mục gốc — mediaDir của studio chính là gốc.
-  const pathSegments = [svcName, ...(month ? [month] : []), contractFolderName];
+  const pathSegments = [svcName, ...(month ? [month] : []), folderName];
 
   const tree: DriveTreeNode[] = [];
   const makePhoto = contract.drive_make_photo !== false;
@@ -501,6 +502,29 @@ export async function ensureContractDriveTree(
   await db.from("studio_contracts").update({ drive_folder_id: contractFolderId, drive_tree: tree }).eq("id", contract.id);
 
   return { folderId: contractFolderId, tree, pathSegments };
+}
+
+/**
+ * Cây thư mục hợp đồng KHÔNG tạo trên Drive — studio TẮT đồng bộ Drive (album
+ * dùng link máy studio, xem @/lib/local-album). Cùng mẫu thư mục, cùng đường
+ * dẫn với cây Drive; `id` rỗng để app desktop biết không có gì để tải lên.
+ */
+export async function localContractTree(
+  ownerId: string,
+  contract: ContractForDrive
+): Promise<{ tree: DriveTreeNode[]; pathSegments: string[] } | { error: string }> {
+  const db = createAdminClient();
+  if ((await contractAlbumMode(db, contract.id)) === "manual") return { error: "manual_album_mode" };
+  const row = await loadStudioDrive(ownerId);
+  const template = normalizeTemplate(row?.folder_template);
+  const tree: DriveTreeNode[] = [];
+  if (contract.drive_make_photo !== false) {
+    for (const n of template.photo) tree.push({ path: `Photo/${n.name}`, id: "", role: n.role ?? null, excluded: !!n.excluded });
+  }
+  if (contract.drive_make_video === true) {
+    for (const n of template.video) tree.push({ path: `Video/${n.name}`, id: "", role: n.role ?? null, excluded: !!n.excluded });
+  }
+  return { tree, pathSegments: await contractPathSegments(db, ownerId, contract) };
 }
 
 // ─── Tạo album chọn ảnh (JPG Goc) + gallery giao khách (File ChinhSua) ────────
@@ -582,7 +606,7 @@ async function resyncIfEmpty(db: any, albumId: string): Promise<void> {
  * thư mục Drive (createAlbumFromFolder) và album trống của chế độ "Nhập link
  * ảnh riêng" (ensureManualContractAlbum) — cùng cột, cùng mặc định.
  */
-async function insertContractAlbum(
+export async function insertContractAlbum(
   db: any,
   ownerId: string,
   opts: {
