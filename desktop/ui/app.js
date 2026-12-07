@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.4.1"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.4.2"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -324,7 +324,8 @@ async function refreshDriveConn() {
   } catch { /* mất mạng */ }
   if (!j) { el.textContent = "không kiểm tra được (mất mạng?)"; el.className = ""; btn.classList.add("hidden"); return null; }
   if (!j.configured) { el.textContent = "máy chủ mstudo chưa bật tính năng Drive"; el.className = ""; btn.classList.add("hidden"); return j; }
-  el.textContent = j.connected ? "đã kết nối" : "chưa kết nối";
+  const acc = j.account;
+  el.textContent = j.connected ? (acc?.email ? `đã kết nối · ${acc.email}${acc.name ? ` (${acc.name})` : ""}` : "đã kết nối") : "chưa kết nối";
   el.className = j.connected ? "ok-text" : "err";
   btn.textContent = j.connected ? "Đổi tài khoản Google" : "Kết nối Google Drive";
   btn.classList.toggle("hidden", false);

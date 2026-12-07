@@ -150,10 +150,19 @@ export async function connectStudioDrive(ownerId: string, code: string): Promise
   const { tokens } = await o.getToken(code);
   if (!tokens.refresh_token) throw new Error("no_refresh_token");
   const db = createAdminClient();
+  // Kết nối lại bằng tài khoản Google KHÁC (nút "Đổi tài khoản" trong app):
+  // thư mục gốc cũ nằm ở tài khoản kia (drive.file không với tới) → tạo gốc mới.
+  const old = await loadStudioDrive(ownerId);
+  let resetRoot = false;
+  if (old?.refresh_token && old.root_folder_id) {
+    const [a, b] = await Promise.all([driveAccount(old.refresh_token), driveAccount(tokens.refresh_token)]);
+    resetRoot = !!(a?.email && b?.email && a.email.toLowerCase() !== b.email.toLowerCase());
+  }
   await db.from("studio_drive").upsert(
     {
       owner_id: ownerId,
       refresh_token: tokens.refresh_token,
+      ...(resetRoot ? { root_folder_id: null } : {}),
       connected_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     },
@@ -170,16 +179,43 @@ export async function disconnectStudioDrive(ownerId: string): Promise<void> {
     .eq("owner_id", ownerId);
 }
 
+export type StudioDriveAccount = { email: string | null; name: string | null };
+
+/** Tài khoản Google đang kết nối — nhớ tạm 10 phút theo refresh token (đổi tài khoản = token khác). */
+const accountCache = new Map<string, { at: number; acc: StudioDriveAccount | null }>();
+
+async function driveAccount(refreshToken: string): Promise<StudioDriveAccount | null> {
+  const hit = accountCache.get(refreshToken);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.acc;
+  let acc: StudioDriveAccount | null = null;
+  try {
+    const o = oauth();
+    o.setCredentials({ refresh_token: refreshToken });
+    // about.get chạy được với scope drive.file — không phải xin thêm quyền.
+    const r = await google.drive({ version: "v3", auth: o }).about.get({ fields: "user(emailAddress,displayName)" });
+    const u = r.data.user;
+    if (u) acc = { email: u.emailAddress ?? null, name: u.displayName ?? null };
+  } catch {
+    acc = null; // token hỏng / mạng — không chặn trang
+  }
+  if (accountCache.size > 500) accountCache.clear();
+  accountCache.set(refreshToken, { at: Date.now(), acc });
+  return acc;
+}
+
 export async function studioDriveStatus(
-  ownerId: string
-): Promise<{ configured: boolean; connected: boolean; rootFolderName: string; rootCreated: boolean; template: FolderTemplate }> {
+  ownerId: string,
+  opts?: { withAccount?: boolean }
+): Promise<{ configured: boolean; connected: boolean; rootFolderName: string; rootCreated: boolean; template: FolderTemplate; account?: StudioDriveAccount | null }> {
   const row = await loadStudioDrive(ownerId);
+  const connected = !!row?.refresh_token;
   return {
     configured: studioDriveConfigured(),
-    connected: !!row?.refresh_token,
+    connected,
     rootFolderName: row?.root_folder_name || ROOT_FOLDER_NAME,
     rootCreated: !!row?.root_folder_id,
     template: normalizeTemplate(row?.folder_template),
+    ...(opts?.withAccount ? { account: connected ? await driveAccount(row!.refresh_token as string) : null } : {}),
   };
 }
 
@@ -374,7 +410,7 @@ export type ContractForDrive = {
 };
 
 // Cột chọn cho các query hợp đồng cần đồng bộ Drive (thêm service_id để chọn root).
-const CONTRACT_DRIVE_COLS =
+export const CONTRACT_DRIVE_COLS =
   "id, code, title, client_name, client_phone, event_date, shoot_type, service_id, status, drive_folder_id, drive_tree, drive_make_photo, drive_make_video, selection_album_id, gallery_album_id";
 
 // ─── Cây thư mục: Gốc / Loại dịch vụ / Thang N / Hợp đồng ─────────────────────

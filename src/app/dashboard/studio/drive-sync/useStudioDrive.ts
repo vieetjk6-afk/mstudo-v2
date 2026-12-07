@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 export type DriveRole = "selection" | "delivery" | null;
 export type DriveNode = { name: string; role?: DriveRole; excluded?: boolean };
 export type DriveTemplate = { photo: DriveNode[]; video: DriveNode[] };
-export type DriveStatus = { configured: boolean; connected: boolean; rootFolderName: string; rootCreated: boolean; template: DriveTemplate };
+export type DriveStatus = { configured: boolean; connected: boolean; rootFolderName: string; rootCreated: boolean; template: DriveTemplate; account?: { email: string | null; name: string | null } | null };
 
 export const ROLE_LABEL: Record<string, string> = { selection: "Album chọn ảnh", delivery: "Gallery giao khách", none: "Chỉ sao lưu" };
 
