@@ -8,6 +8,7 @@ import { tienDoChoKhach } from "@/lib/face-pending";
 import { effectivePlan, planAllowsFaceSearch, type Plan } from "@/lib/plans";
 import { mintAlbumAccess } from "@/lib/album-access";
 import { albumDataVersion, loadAlbumPeopleCached, loadAlbumPhotos } from "@/lib/album-data-cache";
+import { loadAlbumLocal } from "@/lib/local-album";
 
 export const dynamic = "force-dynamic";
 
@@ -80,12 +81,15 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     ? pickFolderLinks((sources ?? []).filter((x) => x.stage !== "delivery"))
     : [];
 
-  const [{ data: sel }, { data: dis }, peopleData] = await Promise.all([
+  const [{ data: sel }, { data: dis }, peopleData, local] = await Promise.all([
     admin.from("selections").select("photo_id, client_note").eq("album_id", album.id),
     admin.from("dislikes").select("photo_id, client_note").eq("album_id", album.id),
     // Nhóm người studio đã lưu — cùng dữ liệu mà trang không mật khẩu dựng sẵn
     // ở src/app/a/[slug]/page.tsx (xem @/lib/face-people-load).
     loadAlbumPeopleCached(album.id, canFaceSearch, version).catch(() => ({ people: [], links: [] })),
+    // Album lấy ảnh từ máy studio: link ảnh có khoá ký nên CHỈ gửi sau khi mật
+    // khẩu đúng (trang không gửi cho album có mật khẩu). Xem LocalAlbumImg.
+    loadAlbumLocal(admin, album.id, album.owner_id),
   ]);
   const selected = (sel ?? []).map((s) => s.photo_id);
   const disliked = (dis ?? []).map((d) => d.photo_id);
@@ -112,5 +116,6 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     // Chưa có mặt nào: phân biệt "máy chủ đang quét tới đâu" với "quét rồi mà
     // album không có mặt người" — hai câu trả lời rất khác nhau cho khách.
     faceScan: canFaceSearch && people.length === 0 ? await tienDoChoKhach(admin, album.id) : null,
+    local,
   });
 }

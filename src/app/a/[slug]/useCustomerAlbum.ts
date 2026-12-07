@@ -23,6 +23,7 @@ import { studioUrl } from "@/lib/hosts";
 import type { DriveFolder } from "@/components/DriveFolderLinks";
 import type { TextFilter } from "@/components/album/TextSearchBar";
 import { duplicatesToHide, type DuplicateGroup } from "@/lib/photo-ai";
+import { useSetLocalAlbum } from "./LocalAlbumImg";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    ALBUM CHỌN ẢNH (/a/[slug]) — TOÀN BỘ LOGIC, dùng chung cho bản cũ
@@ -121,6 +122,8 @@ export function useCustomerAlbum({
   const { t, lang } = useLang();
 
   const [unlocked, setUnlocked] = useState(!album.hasPassword);
+  // Album lấy ảnh từ máy studio: link ảnh chỉ đến sau khi mở khoá (xem LocalAlbumImg).
+  const setLocalAlbum = useSetLocalAlbum();
   const [photos, setPhotos] = useState<PublicPhoto[]>(initialPhotos ?? []);
   const [sources, setSources] = useState<PublicSource[]>(initialSources ?? []);
   // Link thư mục Drive của album. Album có mật khẩu thì server chưa trả về gì
@@ -607,6 +610,7 @@ export function useCustomerAlbum({
       { selected: data.selected ?? [], disliked: data.disliked ?? [], notes: data.notes ?? {} },
       true
     );
+    setLocalAlbum(data.local ?? null);
     setUnlocked(true);
   }
 

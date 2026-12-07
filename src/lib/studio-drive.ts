@@ -3,7 +3,7 @@ import { google } from "googleapis";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contractKind, kindHasPhotoWork } from "@/lib/contract-kind";
 import { signOAuthState, verifyOAuthState } from "@/lib/oauth-state";
-import { contractBaseName } from "@/lib/desktop/contract-doc";
+import { contractFolderName } from "@/lib/local-album";
 import { cleanFolderName, serviceFolderName, monthFolderName, contractFolderSegments } from "@/lib/desktop/contract-path";
 import { syncAlbumPhotos } from "@/lib/album-sync";
 import { storageUntil } from "@/lib/storage-lifecycle";
@@ -115,6 +115,28 @@ export function studioDriveAuthUrl(ownerId: string): string {
   });
 }
 
+/**
+ * Như trên nhưng mở từ APP DESKTOP: trình duyệt mặc định của máy có thể chưa
+ * đăng nhập mstudo, nên callback không dựa vào phiên web mà dựa vào state ký
+ * kèm máy đã xác thực (`studio-desktop:<owner>:<device>`, hạn 10 phút) — chỉ
+ * app cầm token thiết bị mới xin được URL này.
+ */
+export function studioDriveAuthUrlDesktop(ownerId: string, deviceId: string): string {
+  return oauth().generateAuthUrl({
+    access_type: "offline",
+    prompt: "consent",
+    scope: [SCOPE],
+    state: signOAuthState(`studio-desktop:${ownerId}:${deviceId}`),
+  });
+}
+
+/** state của luồng desktop → chủ studio + máy đã xin. */
+export function desktopFromState(state: string | null | undefined): { ownerId: string; deviceId: string } | null {
+  const payload = verifyOAuthState(state);
+  const m = payload ? /^studio-desktop:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(payload) : null;
+  return m ? { ownerId: m[1], deviceId: m[2] } : null;
+}
+
 /** Lấy ownerId từ state đã ký ở callback (chống account-linking CSRF). */
 export function ownerFromState(state: string | null | undefined): string | null {
   const payload = verifyOAuthState(state);
@@ -128,10 +150,19 @@ export async function connectStudioDrive(ownerId: string, code: string): Promise
   const { tokens } = await o.getToken(code);
   if (!tokens.refresh_token) throw new Error("no_refresh_token");
   const db = createAdminClient();
+  // Kết nối lại bằng tài khoản Google KHÁC (nút "Đổi tài khoản" trong app):
+  // thư mục gốc cũ nằm ở tài khoản kia (drive.file không với tới) → tạo gốc mới.
+  const old = await loadStudioDrive(ownerId);
+  let resetRoot = false;
+  if (old?.refresh_token && old.root_folder_id) {
+    const [a, b] = await Promise.all([driveAccount(old.refresh_token), driveAccount(tokens.refresh_token)]);
+    resetRoot = !!(a?.email && b?.email && a.email.toLowerCase() !== b.email.toLowerCase());
+  }
   await db.from("studio_drive").upsert(
     {
       owner_id: ownerId,
       refresh_token: tokens.refresh_token,
+      ...(resetRoot ? { root_folder_id: null } : {}),
       connected_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     },
@@ -148,16 +179,43 @@ export async function disconnectStudioDrive(ownerId: string): Promise<void> {
     .eq("owner_id", ownerId);
 }
 
+export type StudioDriveAccount = { email: string | null; name: string | null };
+
+/** Tài khoản Google đang kết nối — nhớ tạm 10 phút theo refresh token (đổi tài khoản = token khác). */
+const accountCache = new Map<string, { at: number; acc: StudioDriveAccount | null }>();
+
+async function driveAccount(refreshToken: string): Promise<StudioDriveAccount | null> {
+  const hit = accountCache.get(refreshToken);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.acc;
+  let acc: StudioDriveAccount | null = null;
+  try {
+    const o = oauth();
+    o.setCredentials({ refresh_token: refreshToken });
+    // about.get chạy được với scope drive.file — không phải xin thêm quyền.
+    const r = await google.drive({ version: "v3", auth: o }).about.get({ fields: "user(emailAddress,displayName)" });
+    const u = r.data.user;
+    if (u) acc = { email: u.emailAddress ?? null, name: u.displayName ?? null };
+  } catch {
+    acc = null; // token hỏng / mạng — không chặn trang
+  }
+  if (accountCache.size > 500) accountCache.clear();
+  accountCache.set(refreshToken, { at: Date.now(), acc });
+  return acc;
+}
+
 export async function studioDriveStatus(
-  ownerId: string
-): Promise<{ configured: boolean; connected: boolean; rootFolderName: string; rootCreated: boolean; template: FolderTemplate }> {
+  ownerId: string,
+  opts?: { withAccount?: boolean }
+): Promise<{ configured: boolean; connected: boolean; rootFolderName: string; rootCreated: boolean; template: FolderTemplate; account?: StudioDriveAccount | null }> {
   const row = await loadStudioDrive(ownerId);
+  const connected = !!row?.refresh_token;
   return {
     configured: studioDriveConfigured(),
-    connected: !!row?.refresh_token,
+    connected,
     rootFolderName: row?.root_folder_name || ROOT_FOLDER_NAME,
     rootCreated: !!row?.root_folder_id,
     template: normalizeTemplate(row?.folder_template),
+    ...(opts?.withAccount ? { account: connected ? await driveAccount(row!.refresh_token as string) : null } : {}),
   };
 }
 
@@ -352,7 +410,7 @@ export type ContractForDrive = {
 };
 
 // Cột chọn cho các query hợp đồng cần đồng bộ Drive (thêm service_id để chọn root).
-const CONTRACT_DRIVE_COLS =
+export const CONTRACT_DRIVE_COLS =
   "id, code, title, client_name, client_phone, event_date, shoot_type, service_id, status, drive_folder_id, drive_tree, drive_make_photo, drive_make_video, selection_album_id, gallery_album_id";
 
 // ─── Cây thư mục: Gốc / Loại dịch vụ / Thang N / Hợp đồng ─────────────────────
@@ -428,8 +486,8 @@ async function ensureRootFolder(
  * (mediaDir) CHÍNH LÀ gốc. (Trên Drive vẫn có thư mục gốc riêng vì đó là thư mục
  * thật trong Drive.) Dùng CHUNG quy ước với file hợp đồng để 2 bên cùng cấu trúc.
  */
-async function contractPathSegments(db: any, contract: ContractForDrive): Promise<string[]> {
-  return contractFolderSegments(db, contract, contractBaseName(contract as any));
+async function contractPathSegments(db: any, ownerId: string, contract: ContractForDrive): Promise<string[]> {
+  return contractFolderSegments(db, contract, await contractFolderName(db, ownerId, contract));
 }
 
 /**
@@ -452,7 +510,7 @@ export async function ensureContractDriveTree(
   // Đã tạo rồi → trả lại (không tạo trùng). Vẫn tính lại đường dẫn (chỉ đọc DB)
   // để desktop lồng thư mục local đúng cấu trúc.
   if (contract.drive_folder_id && Array.isArray(contract.drive_tree)) {
-    const pathSegments = await contractPathSegments(db, contract);
+    const pathSegments = await contractPathSegments(db, ownerId, contract);
     return { folderId: contract.drive_folder_id, tree: contract.drive_tree as DriveTreeNode[], pathSegments };
   }
 
@@ -469,10 +527,11 @@ export async function ensureContractDriveTree(
   const parentId = month ? await findOrCreateFolder(drive, month, serviceFolderId) : serviceFolderId;
 
   // 2) Thư mục hợp đồng (nằm trong thư mục tháng của loại dịch vụ).
-  const contractFolderName = contractBaseName(contract as any);
-  const contractFolderId = await findOrCreateFolder(drive, contractFolderName, parentId);
+  // Tên theo định dạng studio chọn (hợp đồng mới) — xem @/lib/local-album.
+  const folderName = await contractFolderName(db, ownerId, contract);
+  const contractFolderId = await findOrCreateFolder(drive, folderName, parentId);
   // Đường dẫn local KHÔNG kèm thư mục gốc — mediaDir của studio chính là gốc.
-  const pathSegments = [svcName, ...(month ? [month] : []), contractFolderName];
+  const pathSegments = [svcName, ...(month ? [month] : []), folderName];
 
   const tree: DriveTreeNode[] = [];
   const makePhoto = contract.drive_make_photo !== false;
@@ -501,6 +560,29 @@ export async function ensureContractDriveTree(
   await db.from("studio_contracts").update({ drive_folder_id: contractFolderId, drive_tree: tree }).eq("id", contract.id);
 
   return { folderId: contractFolderId, tree, pathSegments };
+}
+
+/**
+ * Cây thư mục hợp đồng KHÔNG tạo trên Drive — studio TẮT đồng bộ Drive (album
+ * dùng link máy studio, xem @/lib/local-album). Cùng mẫu thư mục, cùng đường
+ * dẫn với cây Drive; `id` rỗng để app desktop biết không có gì để tải lên.
+ */
+export async function localContractTree(
+  ownerId: string,
+  contract: ContractForDrive
+): Promise<{ tree: DriveTreeNode[]; pathSegments: string[] } | { error: string }> {
+  const db = createAdminClient();
+  if ((await contractAlbumMode(db, contract.id)) === "manual") return { error: "manual_album_mode" };
+  const row = await loadStudioDrive(ownerId);
+  const template = normalizeTemplate(row?.folder_template);
+  const tree: DriveTreeNode[] = [];
+  if (contract.drive_make_photo !== false) {
+    for (const n of template.photo) tree.push({ path: `Photo/${n.name}`, id: "", role: n.role ?? null, excluded: !!n.excluded });
+  }
+  if (contract.drive_make_video === true) {
+    for (const n of template.video) tree.push({ path: `Video/${n.name}`, id: "", role: n.role ?? null, excluded: !!n.excluded });
+  }
+  return { tree, pathSegments: await contractPathSegments(db, ownerId, contract) };
 }
 
 // ─── Tạo album chọn ảnh (JPG Goc) + gallery giao khách (File ChinhSua) ────────
@@ -582,7 +664,7 @@ async function resyncIfEmpty(db: any, albumId: string): Promise<void> {
  * thư mục Drive (createAlbumFromFolder) và album trống của chế độ "Nhập link
  * ảnh riêng" (ensureManualContractAlbum) — cùng cột, cùng mặc định.
  */
-async function insertContractAlbum(
+export async function insertContractAlbum(
   db: any,
   ownerId: string,
   opts: {

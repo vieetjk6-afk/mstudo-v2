@@ -8,6 +8,7 @@ import {
 import { Badge, Callout, Field, PageHead, Progress, Section, Stack, btn, iconBtn, inputCls } from "@/components/v2/kit";
 import { Switch } from "@/components/v2/kit-client";
 import { ROLE_LABEL, useStudioDrive, type DriveRole } from "./useStudioDrive";
+import LocalAlbumSettingsV2 from "./LocalAlbumSettingsV2";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    ĐỒNG BỘ GOOGLE DRIVE — giao diện mới. Cùng dữ liệu, cùng thao tác với
@@ -154,6 +155,12 @@ export default function StudioDriveV2() {
                     ? `Hợp đồng đã ký tự đồng bộ vào thư mục gốc “${state.rootFolderName || "MStudo"}”.`
                     : "Chọn tài khoản Google chứa ảnh của studio. Chỉ làm một lần."}
                 </p>
+                {state?.connected && state.account?.email ? (
+                  <p className="mt-0.5 truncate text-[13px]" style={{ color: "var(--tx2)" }}>
+                    Tài khoản: <b>{state.account.email}</b>
+                    {state.account.name ? ` · ${state.account.name}` : ""}
+                  </p>
+                ) : null}
               </div>
             </div>
             {state?.configured ? (
@@ -289,6 +296,9 @@ export default function StudioDriveV2() {
             </Callout>
           </div>
         </Section>
+
+        {/* Album từ máy studio: công tắc đồng bộ Drive, link mặc định, tên thư mục, máy chính. */}
+        <LocalAlbumSettingsV2 />
 
         {/* Thanh lưu dính đáy khi mẫu thư mục có thay đổi chưa lưu. */}
         {d.dirty && (

@@ -1,4 +1,4 @@
-/* MStudo Desktop — engine đồng bộ.
+/* MStudo Desktop — engine đồng bộ (Windows + macOS).
  * - Hợp đồng: tải bù từ mốc lần-đồng-bộ-cuối, lưu theo cấu trúc
  *   {Loại dịch vụ}/Thang N/{Tên hợp đồng}/, mỗi hợp đồng đúng 1 file PDF (qua
  *   Edge headless) + 1 Word; sửa/ký lại → GHI ĐÈ (không tạo nhiều bản).
@@ -12,18 +12,21 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.2.4"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.4.3"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
 const saveCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
 // Khai báo cho Rust các thư mục gốc được phép thao tác (bảo mật: mọi lệnh file
 // bị giới hạn trong đây). Gọi lúc khởi động + mỗi khi đổi thư mục.
-const syncRoots = () => invoke("set_roots", { paths: [cfg.dir, cfg.mediaDir].filter(Boolean) }).catch(() => {});
+// Công cụ ảnh (tools.js) góp thêm thư mục của nó qua window.toolRoots().
+const syncRoots = () => invoke("set_roots", {
+  paths: [cfg.dir, cfg.mediaDir, ...(window.toolRoots ? window.toolRoots() : []), ...(window.localRoots ? window.localRoots() : [])].filter(Boolean),
+}).catch(() => {});
 
-// 5 phút (trước 60s): mỗi lần gọi là 1 lượt hàm trên Vercel + 3 truy vấn; khi
-// mở/focus cửa sổ vẫn đồng bộ ngay (focusSync) nên người dùng không thấy chậm.
-const SYNC_EVERY_MS = 5 * 60 * 1000;     // đồng bộ hợp đồng mỗi 5 phút
+// Đồng bộ hợp đồng mỗi ~5 phút (5 nhịp Rust, xem __mstudoTick): mỗi lần gọi là
+// 1 lượt hàm trên Vercel + 3 truy vấn; khi mở/focus cửa sổ vẫn đồng bộ ngay
+// (focusSync) nên người dùng không thấy chậm.
 const KEEP_DAYS = 30;                     // giữ file xuất 30 ngày
 const EXPORTS = [
   ["customers", "KhachHang"], ["quotes", "BaoGia"], ["expenses", "ChiTieu"],
@@ -39,7 +42,12 @@ const textToB64 = (t) => {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 };
-const join = (...parts) => parts.filter(Boolean).join("\\").replace(/[\\/]+/g, "\\");
+// Dấu ngăn thư mục của máy: Windows "\\", macOS "/". Đoán ngay từ trình duyệt
+// (WebKit trên Mac có "Macintosh"), rồi hỏi Rust cho chắc lúc khởi động.
+let IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
+let SEP = IS_MAC ? "/" : "\\";
+invoke("platform").then((p) => { if (p && p.sep) { SEP = p.sep; IS_MAC = p.os === "macos"; } }).catch(() => {});
+const join = (...parts) => parts.filter(Boolean).join(SEP).replace(/[\\/]+/g, SEP);
 // Ngày theo giờ Việt Nam (UTC+7) — toISOString() là ngày UTC, nên từ 0h tới 7h
 // sáng file xuất lại mang ngày hôm trước.
 const today = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
@@ -72,7 +80,7 @@ const fmtTime = (iso) => {
 //
 // Khác alert(): hàm này KHÔNG chặn luồng — chỗ nào cần biết người dùng chọn gì
 // thì phải `await`.
-function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "" } = {}) {
+function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "", options = null } = {}) {
   return new Promise((resolve) => {
     const ov = document.createElement("div");
     ov.className = "dmodal-overlay msgbox";
@@ -89,7 +97,7 @@ function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "" } = {})
     // textContent chứ không innerHTML: nội dung hay kèm lỗi từ máy chủ / tên file.
     body.textContent = text;
     const foot = document.createElement("div");
-    foot.className = "msgbox-actions";
+    foot.className = "msgbox-actions" + (options ? " many" : "");
     const okBtn = document.createElement("button");
     okBtn.className = "btn primary";
     okBtn.textContent = ok;
@@ -100,7 +108,18 @@ function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "" } = {})
       cancelBtn.textContent = cancel;
       foot.appendChild(cancelBtn);
     }
-    foot.appendChild(okBtn);
+    // Nhiều lựa chọn (choose): mỗi nút trả về chỉ số của nó; nút đầu là chính.
+    if (options) {
+      options.forEach((label, i) => {
+        const b = document.createElement("button");
+        b.className = "btn" + (i === 0 ? " primary" : "");
+        b.textContent = label;
+        b.onclick = () => close(i);
+        foot.appendChild(b);
+      });
+    } else {
+      foot.appendChild(okBtn);
+    }
     box.append(head, body, foot);
     ov.appendChild(box);
     document.body.appendChild(ov);
@@ -111,20 +130,22 @@ function dialog(text, { title = "MStudo Desktop", ok = "OK", cancel = "" } = {})
     };
     // Enter = đồng ý, Esc = huỷ — bàn phím vẫn dùng được như hộp thoại thật.
     const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); close(false); }
-      else if (e.key === "Enter") { e.preventDefault(); close(true); }
+      if (e.key === "Escape") { e.preventDefault(); close(options ? -1 : false); }
+      else if (e.key === "Enter") { e.preventDefault(); close(options ? 0 : true); }
     };
     document.addEventListener("keydown", onKey, true);
     okBtn.onclick = () => close(true);
-    if (cancelBtn) cancelBtn.onclick = () => close(false);
-    ov.onclick = (e) => { if (e.target === ov) close(false); };
-    okBtn.focus();
+    if (cancelBtn) cancelBtn.onclick = () => close(options ? -1 : false);
+    ov.onclick = (e) => { if (e.target === ov) close(options ? -1 : false); };
+    (options ? foot.querySelector(".btn.primary") : okBtn)?.focus();
   });
 }
 /** Báo tin cho người dùng (thay alert). */
 const say = (text, title) => dialog(text, { title });
 /** Hỏi đồng ý (thay confirm) — nhớ `await` để lấy true/false. */
 const ask = (text, title) => dialog(text, { title, cancel: "Huỷ" });
+/** Hỏi chọn một trong nhiều nút — trả chỉ số nút (0 = nút chính), -1 = huỷ. */
+const choose = (text, options, title, cancel = "Huỷ") => dialog(text, { title, options, cancel });
 
 function log(msg, kind = "") {
   const item = { t: new Date().toISOString(), msg, kind };
@@ -140,35 +161,45 @@ function renderLog() {
     .join("");
 }
 
-// ─── Tạm nghỉ khi máy chủ TỪ CHỐI quyền ──────────────────────────────────────
-// Trước đây máy bị từ chối (gói hết hạn, tài khoản khoá…) vẫn hỏi lại mỗi 10
-// giây suốt ngày đêm: ~12.000 lượt/ngày, mỗi lượt 2 truy vấn Supabase, mà câu
-// trả lời không bao giờ đổi. Bị từ chối một lần → các vòng TỰ ĐỘNG nghỉ 30 phút;
-// bấm tay vẫn chạy ngay (và chạy được thì hết nghỉ).
-const NGHI_KHI_TU_CHOI_MS = 30 * 60 * 1000;
-let _nghiDen = 0;
-const dangNghi = () => Date.now() < _nghiDen;
-/** true nếu `status` là từ chối quyền (401/402/403) — đã xử lý + bật nghỉ. */
-function xetTuChoi(status) {
-  if (status !== 401 && status !== 402 && status !== 403) return false;
-  if (status === 401) onRevoked();
-  if (status === 402) setPlanLocked(true);
-  if (!dangNghi()) log(`Máy chủ từ chối (HTTP ${status}) — tạm dừng đồng bộ tự động 30 phút.`, "warn");
-  _nghiDen = Date.now() + NGHI_KHI_TU_CHOI_MS;
-  return true;
+// ─── Lùi dần khi mất mạng / máy chủ lỗi ──────────────────────────────────────
+// Trước đây mọi vòng tự động cứ đúng nhịp là gọi máy chủ, kể cả khi máy mất mạng
+// hay máy chủ đang lỗi — lỗi càng lâu càng nện nhiều. Giờ: lỗi mạng / 5xx → các
+// vòng TỰ ĐỘNG nghỉ 1 → 5 → 30 phút (bấm tay vẫn chạy). Gọi được lại là về 0.
+// Máy báo offline thì nghỉ hẳn tới lúc có mạng lại (sự kiện "online").
+const NET_BACKOFF_STEPS = [60 * 1000, 5 * 60 * 1000, 30 * 60 * 1000];
+const net = { until: 0, step: 0 };
+const netFail = () => {
+  net.until = Date.now() + NET_BACKOFF_STEPS[Math.min(net.step, NET_BACKOFF_STEPS.length - 1)];
+  net.step++;
+};
+const netOk = () => { net.until = 0; net.step = 0; };
+/** Vòng tự động có nên gọi máy chủ lúc này không. */
+const netReady = () => navigator.onLine !== false && Date.now() >= net.until;
+// Gọi qua Rust; ghi nhận lỗi mạng / 5xx cho bộ lùi dần.
+async function httpGet(url, token) {
+  let r;
+  try { r = await invoke("http_get", { url, token }); } catch (e) { netFail(); throw e; }
+  if (r.status >= 500) netFail(); else netOk();
+  return r;
+}
+async function httpPost(url, token, bodyJson) {
+  let r;
+  try { r = await invoke("http_post", { url, token, bodyJson }); } catch (e) { netFail(); throw e; }
+  if (r.status >= 500) netFail(); else netOk();
+  return r;
 }
 
 // ─── Gọi API mstudo (qua Rust để tránh CORS) ─────────────────────────────────
 async function api(path) {
-  const r = await invoke("http_get", { url: cfg.server + path, token: cfg.token });
-  if (xetTuChoi(r.status)) throw new Error(r.status === 401 ? "device_revoked" : r.status === 402 ? "plan_expired" : "forbidden");
+  const r = await httpGet(cfg.server + path, cfg.token);
+  if (r.status === 401) { onRevoked(); throw new Error("device_revoked"); }
+  if (r.status === 402) { setPlanLocked(true); throw new Error("plan_expired"); }
   if (r.status >= 400) {
     let detail = "";
     try { detail = JSON.parse(b64ToText(r.body_b64)).error || ""; } catch { /* body không phải JSON */ }
     throw new Error("HTTP " + r.status + (detail ? " · " + detail : ""));
   }
   setPlanLocked(false);
-  _nghiDen = 0;
   return r;
 }
 const apiJson = async (path) => JSON.parse(b64ToText((await api(path)).body_b64));
@@ -197,7 +228,8 @@ function refreshStats() {
   { const sd = $("stDrive"); if (sd) sd.textContent = fmtTime(cfg.lastDriveSync); }
   { const dd = $("driveDir"); if (dd) dd.textContent = cfg.mediaDir || "chưa chọn"; }
   $("mainFolderPath").textContent = cfg.dir || "";
-  $("deviceInfo").textContent = `${cfg.deviceName || "Máy tính Windows"} · máy chủ ${cfg.server || ""}`;
+  $("deviceInfo").textContent = `${cfg.deviceName || (IS_MAC ? "Máy Mac" : "Máy tính Windows")} · máy chủ ${cfg.server || ""}`;
+  { const sf = $("sideFoot"); if (sf) sf.textContent = `${cfg.acct || cfg.deviceName || ""} · bản ${APP_VERSION}`; }
 }
 
 // ─── Màn 1: Kết nối ──────────────────────────────────────────────────────────
@@ -215,7 +247,7 @@ $("btnConnect").onclick = async () => {
     if (r.status === 402) throw new Error("Gói Studio của tài khoản đã hết hạn.");
     if (r.status >= 400) throw new Error("Máy chủ trả lỗi HTTP " + r.status);
     cfg.server = server; cfg.token = token;
-    cfg.deviceName = await invoke("hostname").catch(() => "Máy tính Windows");
+    cfg.deviceName = await invoke("hostname").catch(() => (IS_MAC ? "Máy Mac" : "Máy tính Windows"));
     saveCfg();
     // Đọc luôn tài khoản của mã vừa dán — dán nhầm mã của studio khác thì phải
     // biết NGAY tại đây, chứ không phải sau khi thấy số liệu sai.
@@ -249,7 +281,7 @@ $("btnFolderNext").onclick = async () => {
   if (!p || p === "Chưa chọn thư mục") return;
   cfg.dir = p; cfg.saved = cfg.saved || {}; saveCfg();
   log("Đã chọn thư mục lưu: " + p);
-  show("main"); refreshStats(); renderLog();
+  show("main"); refreshStats(); renderLog(); refreshDriveConn();
   bootSync(true); // lần đầu: tải TOÀN BỘ hợp đồng đã ký + xuất đủ bộ Excel
 };
 
@@ -267,6 +299,16 @@ $("btnOpenWeb").onclick = openWebApp;
 $("btnCheckUpdate").onclick = () => checkUpdate(true);
 $("appVer").textContent = "Phiên bản " + APP_VERSION;
 
+// Giao diện Tự động / Sáng / Tối (theme.js áp dụng; lưu riêng, không cần đăng nhập).
+function paintThemePick() {
+  const cur = window.mstudoTheme ? window.mstudoTheme.get() : "auto";
+  document.querySelectorAll("[data-theme-mode]").forEach((b) => b.classList.toggle("active", b.dataset.themeMode === cur));
+}
+document.querySelectorAll("[data-theme-mode]").forEach((b) => {
+  b.onclick = () => { window.mstudoTheme?.set(b.dataset.themeMode); paintThemePick(); };
+});
+paintThemePick();
+
 // ─── Màn 3: hành động ────────────────────────────────────────────────────────
 // "Đồng bộ ngay" (nút + menu khay): hợp đồng mới về máy rồi quét ảnh/video lên Drive.
 function syncAllNow() {
@@ -277,10 +319,54 @@ window.syncAllNow = syncAllNow;
 $("btnSyncNow").onclick = syncAllNow;
 $("btnExportNow").onclick = () => runExports(true);
 $("btnDriveSync").onclick = () => runDriveSync(true);
+
+// ─── Kết nối Google Drive của studio NGAY TRONG APP ──────────────────────────
+// Trước đây phải vào web mstudo để kết nối; studio chưa kết nối thì app chỉ
+// báo "chưa kết nối" mà không có lối nào. Giờ: app xin máy chủ link Google
+// (gắn với máy này), mở trình duyệt mặc định, rồi hỏi lại tới khi xong.
+let driveConnPoll = null;
+async function refreshDriveConn() {
+  const el = $("driveConn"), btn = $("btnDriveConnect");
+  let j = null;
+  try {
+    const r = await httpGet(cfg.server + "/api/desktop/drive/connect", cfg.token);
+    if (r.status < 400) j = safeJson(r.body_b64);
+  } catch { /* mất mạng */ }
+  if (!j) { el.textContent = "không kiểm tra được (mất mạng?)"; el.className = ""; btn.classList.add("hidden"); return null; }
+  if (!j.configured) { el.textContent = "máy chủ mstudo chưa bật tính năng Drive"; el.className = ""; btn.classList.add("hidden"); return j; }
+  const acc = j.account;
+  el.textContent = j.connected ? (acc?.email ? `đã kết nối · ${acc.email}${acc.name ? ` (${acc.name})` : ""}` : "đã kết nối") : "chưa kết nối";
+  el.className = j.connected ? "ok-text" : "err";
+  btn.textContent = j.connected ? "Đổi tài khoản Google" : "Kết nối Google Drive";
+  btn.classList.toggle("hidden", false);
+  btn.classList.toggle("primary", !j.connected);
+  return j;
+}
+$("btnDriveConnect").onclick = async () => {
+  const j = await refreshDriveConn();
+  if (!j?.url) return;
+  await invoke("open_url", { url: j.url }).catch(() => {});
+  log("Đã mở trình duyệt để kết nối Google Drive — chọn tài khoản Google của studio và cho phép quyền Drive.");
+  const was = !!j.connected;
+  const t0 = Date.now();
+  clearInterval(driveConnPoll);
+  driveConnPoll = setInterval(async () => {
+    if (Date.now() - t0 > 5 * 60 * 1000) { clearInterval(driveConnPoll); return; }
+    const k = await refreshDriveConn();
+    // Đổi tài khoản: không phân biệt được "xong" qua cờ connected → hỏi đủ 5 phút
+    // là thôi; kết nối lần đầu thì dừng ngay khi thấy đã kết nối.
+    if (k?.connected && !was) {
+      clearInterval(driveConnPoll);
+      driveTok = { v: null, exp: 0, none: 0 }; // quên "chưa kết nối" đã nhớ
+      log("Đã kết nối Google Drive của studio.", "ok");
+      runDriveSync(true);
+    }
+  }, 3000);
+};
 $("btnPickMediaDir").onclick = async () => {
   const p = await invoke("pick_folder");
   if (!p) return;
-  cfg.mediaDir = p; saveCfg(); syncRoots(); refreshStats();
+  cfg.mediaDir = p; saveCfg(); syncRoots(); refreshStats(); startDirWatch();
   log("Đã chọn thư mục gốc ảnh/video: " + p);
   runDriveSync(true);
 };
@@ -317,7 +403,8 @@ function onRevoked() {
 
 // ─── Đồng bộ hợp đồng ────────────────────────────────────────────────────────
 async function runSync(manual = false) {
-  if (busy("sync") || !cfg.token || !cfg.dir || (!manual && dangNghi())) return;
+  if (busy("sync") || !cfg.token || !cfg.dir) return;
+  if (!manual && !netReady()) return; // mất mạng / máy chủ đang lỗi → nghỉ (lùi dần)
   busyOn("sync");
   try {
     const since = cfg.lastSync ? `?since=${encodeURIComponent(cfg.lastSync)}` : "";
@@ -394,12 +481,26 @@ async function saveContract(c) {
 //    sách ?drive=1 đã cache, không gọi server riêng.
 //  - Hợp đồng ĐÃ HOÀN THÀNH hơn 30 ngày: vòng tự động bỏ qua (bấm "Đồng bộ Drive
 //    ngay" vẫn quét hết) — không quét đĩa hàng trăm hợp đồng cũ mỗi 2 phút.
-//  - Cây thư mục Drive (plan) cache theo id + updated_at của hợp đồng, lưu cả vào
-//    localStorage, hạn 30 ngày → chỉ gọi /drive/prepare khi hợp đồng thực sự đổi.
-const DRIVE_FULL_SYNC_MS = 2 * 60 * 1000;   // quét (trên máy) toàn bộ hợp đồng đã ký
-const DRIVE_LIST_TTL_MS = 10 * 60 * 1000;   // cache danh sách hợp đồng ?drive=1
-const DRIVE_WATCH_MS = 10 * 1000;           // theo dõi nhanh hợp đồng đang thực hiện
-const PLAN_TTL_MS = 30 * 24 * 3600 * 1000;  // cache cây thư mục Drive mỗi hợp đồng (đổi thì updated_at đổi)
+//  - Cây thư mục Drive (plan) cache theo id + tree_key của hợp đồng (mã băm máy
+//    chủ tính từ các trường quyết định thư mục/album — thêm ghi chú hay thu tiền
+//    KHÔNG đổi nó), lưu cả vào localStorage → chỉ gọi /drive/prepare khi cần.
+//
+// TỐI ƯU 12/2026 (tránh tốn tài nguyên máy chủ):
+//  - MỘT nhịp duy nhất: nhịp Rust 60 giây (__mstudoTick) — bỏ các setInterval
+//    chạy trùng với nó. File phải "nằm yên" 60 giây mới tải (SETTLE_MS) nên vòng
+//    10 giây trước đây không nhanh hơn được bao nhiêu. Có thêm theo dõi thư mục
+//    của hệ điều hành (watch_dirs) → bỏ ảnh vào là đánh thức ngay.
+//  - Danh sách ?drive=1 lấy TĂNG DẦN (since) mỗi 10 phút, đủ cả danh sách mỗi
+//    24 giờ — trước đây tải lại toàn bộ 10 phút một lần.
+//  - Đồng bộ lại album (prepare?resync) được GOM: chờ hợp đồng yên ảnh mới
+//    RESYNC_QUIET_MS rồi mới xin, mỗi hợp đồng tối đa một lần / RESYNC_MIN_GAP_MS.
+//  - Lỗi mạng / máy chủ → lùi dần (netReady), chưa kết nối Drive → nhớ 10 phút.
+const DRIVE_LIST_TTL_MS = 10 * 60 * 1000;        // làm mới (tăng dần) danh sách ?drive=1
+const DRIVE_LIST_FULL_MS = 24 * 3600 * 1000;     // lấy đủ cả danh sách (bắt hợp đồng bị gỡ)
+const PLAN_TTL_MS = 7 * 24 * 3600 * 1000;        // cache cây thư mục — hỏi lại tối đa 7 ngày/lần
+const RESYNC_QUIET_MS = 2 * 60 * 1000;           // hợp đồng yên ảnh mới chừng này → xin đồng bộ album
+const RESYNC_MAX_WAIT_MS = 10 * 60 * 1000;       // đổ ảnh liên tục → vẫn đồng bộ sau tối đa chừng này
+const RESYNC_MIN_GAP_MS = 5 * 60 * 1000;         // mỗi hợp đồng tối đa 1 lần / khoảng này
 const OLD_DONE_MS = 30 * 24 * 3600 * 1000;  // HĐ hoàn thành lâu hơn → vòng tự động bỏ qua
 const SETTLE_MS = 60 * 1000;                // file sửa gần hơn → có thể đang chép dở, chờ vòng sau
 const THUMB_MAX_BYTES = 16 * 1024 * 1024;   // ảnh lớn hơn → không tạo xem trước
@@ -409,7 +510,9 @@ const THUMB_MAX_BYTES = 16 * 1024 * 1024;   // ảnh lớn hơn → không tạo
 // 10 luồng chạy rất nhanh mà vẫn nhẹ RAM.
 const DRIVE_CONCURRENCY_DEFAULT = 10;
 const DRIVE_UPLOAD_RETRIES = 2;             // thử lại file lỗi (tạm mạng) trước khi bỏ qua
-let driveTok = { v: null, exp: 0 };
+let driveTok = { v: null, exp: 0, none: 0 };
+// Máy chủ báo chưa kết nối Drive (409) → nhớ 10 phút, không hỏi lại mỗi vòng.
+const DRIVE_NONE_TTL_MS = 10 * 60 * 1000;
 let driveWarned = false;
 // contractId → { tree, folderId, folderName, pathSegments, updatedAt, at } — nạp
 // lại từ localStorage để mở app lại không phải gọi prepare cho từng hợp đồng.
@@ -522,72 +625,61 @@ if (window.__TAURI__ && window.__TAURI__.event) {
 }
 
 // Access token tạm (server cấp) để tải file thẳng lên Drive; cache tới gần hết hạn.
-// "Chưa kết nối Drive" cũng nhớ 10 phút — vòng 10 giây trước đây hỏi lại mãi.
-// force=true (bấm tay) bỏ qua phần nhớ đó: studio vừa nối Drive xong thì chạy ngay.
-const CHUA_NOI_DRIVE_MS = 10 * 60 * 1000;
-let _chuaNoiDriveDen = 0;
-async function getDriveToken(force = false) {
+async function getDriveToken(manual = false) {
   const now = Date.now();
   if (driveTok.v && now < driveTok.exp - 60000) return driveTok.v;
-  if (!force && now < _chuaNoiDriveDen) return null;
-  const r = await invoke("http_get", { url: cfg.server + "/api/desktop/drive/token", token: cfg.token });
-  if (r.status === 409) { _chuaNoiDriveDen = now + CHUA_NOI_DRIVE_MS; return null; } // chưa kết nối Drive
-  _chuaNoiDriveDen = 0;
-  if (xetTuChoi(r.status)) throw new Error("token HTTP " + r.status);
+  if (!manual && now < driveTok.none) return null; // vừa biết là chưa kết nối
+  const r = await httpGet(cfg.server + "/api/desktop/drive/token", cfg.token);
+  if (r.status === 409) { driveTok.none = now + DRIVE_NONE_TTL_MS; return null; } // chưa kết nối Drive
   if (r.status >= 400) throw new Error("token HTTP " + r.status);
   const j = safeJson(r.body_b64);
-  driveTok = { v: j.access_token, exp: j.expiry || now + 50 * 60 * 1000 };
+  driveTok = { v: j.access_token, exp: j.expiry || now + 50 * 60 * 1000, none: 0 };
   return driveTok.v;
 }
 
 // Tạo cây thư mục Drive + album cho 1 hợp đồng; resync=true → đồng bộ lại ảnh album.
-async function prepareContract(id, resync = false) {
-  const r = await invoke("http_post", { url: cfg.server + "/api/desktop/drive/prepare", token: cfg.token, bodyJson: JSON.stringify({ contractId: id, resync }) });
+async function prepareContract(id, resync = false, manual = false) {
+  const r = await httpPost(cfg.server + "/api/desktop/drive/prepare", cfg.token, JSON.stringify({ contractId: id, resync, manual }));
   if (r.status === 409) return { skip: safeJson(r.body_b64).error || "not_connected" };
-  if (xetTuChoi(r.status)) throw new Error("prepare HTTP " + r.status);
   if (r.status >= 400) throw new Error("prepare HTTP " + r.status);
   return safeJson(r.body_b64);
 }
-// Lấy cây thư mục hợp đồng — cache theo updated_at: hợp đồng không đổi thì dùng
-// lại plan cũ (tối đa 6 giờ), đổi (đổi tên/ngày/loại dịch vụ…) thì gọi lại server.
-// force=true (bấm tay) → luôn hỏi lại server.
+// Khoá phiên bản cây thư mục: tree_key (máy chủ mới) hoặc updated_at (máy chủ cũ).
+const planKey = (c) => c.tree_key || c.updated_at || null;
+// Lấy cây thư mục hợp đồng — cache theo planKey: hợp đồng không đổi thì dùng
+// lại plan cũ (tối đa PLAN_TTL_MS), đổi (đổi tên/ngày/loại dịch vụ/trạng thái…)
+// thì gọi lại server. force=true (bấm tay) → luôn hỏi lại server.
 // Hợp đồng vừa lỗi prepare (Drive lỗi, server 5xx) → nghỉ một lúc rồi mới hỏi
 // lại. Trước đây vòng nhanh 10s gọi lại prepare liên tục cho hợp đồng lỗi (hàng
 // trăm lần/ngày), vừa tốn server vừa ngập nhật ký lỗi. Bấm tay (force) bỏ qua.
 const PLAN_FAIL_BACKOFF_MS = 10 * 60 * 1000;
 const planFail = new Map(); // contractId → { at, msg }
-// Máy chủ bảo BỎ QUA (409: chưa ký, chưa nối Drive…) cũng phải nhớ. Trước đây
-// không nhớ: mỗi hợp đồng chưa ký trong danh sách "đang thực hiện" bị gọi lại
-// prepare MỖI 10 GIÂY — mỗi lượt 3 truy vấn Supabase, cả ngày lẫn đêm. Hợp đồng
-// đổi (ký xong → updated_at đổi) thì hỏi lại ngay; không đổi thì 30 phút/lần.
-const PLAN_SKIP_TTL_MS = 30 * 60 * 1000;
-const planSkip = new Map(); // contractId → { at, updatedAt, skip }
 async function getPlan(id, updatedAt, force = false) {
   const c = planCache.get(id);
   if (!force && c && Date.now() - c.at < PLAN_TTL_MS && (!updatedAt || c.updatedAt === updatedAt)) return c;
-  const sk = planSkip.get(id);
-  if (!force && sk && Date.now() - sk.at < PLAN_SKIP_TTL_MS && sk.updatedAt === (updatedAt || null)) return { skip: sk.skip };
   const f = planFail.get(id);
   if (!force && f && Date.now() - f.at < PLAN_FAIL_BACKOFF_MS) throw new Error(f.msg);
   let plan;
   try {
-    plan = await prepareContract(id, false);
+    plan = await prepareContract(id, false, force);
   } catch (e) {
     planFail.set(id, { at: Date.now(), msg: e instanceof Error ? e.message : String(e) });
     throw e;
   }
   planFail.delete(id);
-  if (plan.skip) {
-    planSkip.set(id, { at: Date.now(), updatedAt: updatedAt || null, skip: plan.skip });
-    return { skip: plan.skip };
-  }
-  planSkip.delete(id);
+  if (plan.skip) return { skip: plan.skip };
   // pathSegments = [Gốc, Loại dịch vụ, Thang N, Tên hợp đồng]; bản server cũ chỉ
   // có folderName (+ rootFolderName) → dựng tạm để vẫn chạy.
   const segments = Array.isArray(plan.pathSegments) && plan.pathSegments.length
     ? plan.pathSegments
     : [plan.rootFolderName, plan.folderName].filter(Boolean);
-  const entry = { tree: plan.tree, folderId: plan.folderId, folderName: plan.folderName, pathSegments: segments, updatedAt: updatedAt || null, at: Date.now() };
+  // driveSync=false: studio tắt đồng bộ Drive (album từ máy studio) — chỉ tạo
+  // thư mục trên máy, không tải lên. linkMode: hợp đồng dùng link máy studio?
+  const entry = {
+    tree: plan.tree, folderId: plan.folderId, folderName: plan.folderName, pathSegments: segments, updatedAt: updatedAt || null, at: Date.now(),
+    driveSync: plan.driveSync !== false, linkMode: plan.linkMode === "local" ? "local" : "drive",
+    selectionAlbumId: plan.selectionAlbumId || null, galleryAlbumId: plan.galleryAlbumId || null,
+  };
   planCache.set(id, entry);
   savePlanCache();
   return entry;
@@ -596,7 +688,7 @@ async function getPlan(id, updatedAt, force = false) {
 // Quét 1 hợp đồng: trả DANH SÁCH file cần tải (chưa tải) + tham chiếu manifest,
 // để lõi đồng bộ gom tổng số ảnh/tổng dung lượng trước khi tải (tính % + ETA).
 async function scanContract(c, manual = false) {
-  const plan = await getPlan(c.id, c.updated_at, manual);
+  const plan = await getPlan(c.id, planKey(c), manual);
   if (plan.skip) throw new Error(plan.skip);
   // Cây thư mục local = mediaDir + [Loại dịch vụ, Thang N, Tên hợp đồng] — y hệt
   // cấu trúc trên Drive (không kèm thư mục gốc; mediaDir chính là gốc trên máy).
@@ -610,24 +702,25 @@ async function scanContract(c, manual = false) {
   // Chỉ khi cần: lần đầu (chưa có manifest), khi cây thư mục đổi (hợp đồng sửa),
   // hoặc bấm tay — không gọi create_dir cho từng nút của mọi hợp đồng mỗi 2 phút.
   // KHÔNG nuốt lỗi tạo thư mục → nếu ổ đĩa/quyền có vấn đề, ghi rõ ra log.
-  if (!hadMan || manual || man.treeAt !== (c.updated_at || null)) {
+  if (!hadMan || manual || man.treeAt !== planKey(c)) {
     let dirErr = null;
     try { await invoke("create_dir", { path: base }); } catch (e) { dirErr = e; }
     for (const node of plan.tree) {
-      try { await invoke("create_dir", { path: join(base, node.path.replace(/\//g, "\\")) }); }
+      try { await invoke("create_dir", { path: join(base, node.path) }); }
       catch (e) { dirErr = e; }
     }
     if (dirErr) log(`Lỗi tạo thư mục HĐ ${c.code || c.id} tại ${base}: ${dirErr.message || dirErr}`, "err");
     else {
       if (manual) log(`HĐ ${c.code || c.id}: đã tạo ${plan.tree.length} thư mục con tại ${base}`);
-      man.treeAt = c.updated_at || null;
+      man.treeAt = planKey(c);
       await invoke("write_file_b64", { path: manPath, contentsB64: textToB64(JSON.stringify(man, null, 2)) }).catch(() => {});
     }
   }
   const pending = [];
-  for (const node of plan.tree) {
-    if (node.excluded) continue; // thư mục loại trừ (VD Raw, Video gốc) → chỉ giữ ở máy
-    const localDir = join(base, node.path.replace(/\//g, "\\"));
+  // Tắt đồng bộ Drive (hoặc nút chưa có thư mục Drive) → chỉ giữ ảnh trên máy.
+  for (const node of plan.driveSync === false ? [] : plan.tree) {
+    if (node.excluded || !node.id) continue; // thư mục loại trừ (VD Raw, Video gốc) → chỉ giữ ở máy
+    const localDir = join(base, node.path);
     let entries = [];
     try { entries = await invoke("list_dir", { path: localDir }); } catch { entries = []; }
     for (const e of entries) {
@@ -737,18 +830,89 @@ async function driveSyncRun(contracts, manual = false) {
     dsync.inflight.clear();
     dsync.active = false; dsync.curThumb = ""; renderSyncStatus(true);
   }
-  // Có file mới vào JPG Goc / File ChinhSua → đồng bộ lại danh sách ảnh của album.
-  for (const id of resyncNeeded) { try { await prepareContract(id, true); } catch { /* thử lại lần sau */ } }
+  // Có file mới vào JPG Goc / File ChinhSua → cần đồng bộ lại danh sách ảnh của
+  // album. KHÔNG xin ngay: ghi vào hàng chờ, flushResyncs gom lại (bấm tay thì
+  // xin luôn).
+  for (const id of resyncNeeded) markResync(id);
+  if (manual && resyncNeeded.size) await flushResyncs(true);
   return uploaded;
+}
+
+// ─── Hàng chờ đồng bộ lại album (gom) ────────────────────────────────────────
+// Trước đây mỗi đợt tải (vòng 10 giây) là một lượt prepare?resync — máy chủ đọc
+// lại toàn bộ ảnh của album mỗi lượt. Giờ: chờ hợp đồng YÊN ảnh mới
+// RESYNC_QUIET_MS (đổ liên tục thì tối đa RESYNC_MAX_WAIT_MS), mỗi hợp đồng tối
+// đa 1 lần / RESYNC_MIN_GAP_MS. Lưu localStorage để tắt app giữa chừng không mất.
+const loadJson = (k) => { try { return JSON.parse(localStorage.getItem(k) || "{}"); } catch { return {}; } };
+const saveJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* đầy → chỉ giữ trong bộ nhớ */ } };
+const resyncDue = loadJson("resyncDue");   // id → { first, last }
+const resyncDone = loadJson("resyncDone"); // id → lần xin gần nhất
+function markResync(id) {
+  const now = Date.now();
+  resyncDue[id] = { first: resyncDue[id]?.first || now, last: now };
+  saveJson("resyncDue", resyncDue);
+}
+async function flushResyncs(force = false) {
+  if (busy("resync")) return;
+  const now = Date.now();
+  const ids = Object.keys(resyncDue).filter((id) => {
+    if (force) return true;
+    const d = resyncDue[id];
+    const ready = now - d.last >= RESYNC_QUIET_MS || now - d.first >= RESYNC_MAX_WAIT_MS;
+    return ready && now - (resyncDone[id] || 0) >= RESYNC_MIN_GAP_MS;
+  });
+  if (!ids.length || (!force && !netReady())) return;
+  busyOn("resync");
+  try {
+    for (const id of ids) {
+      const mark = resyncDue[id];
+      try {
+        await prepareContract(id, true, force);
+        resyncDone[id] = Date.now();
+        // Trong lúc xin có thêm ảnh mới → giữ lại cho lượt sau.
+        if (resyncDue[id] === mark) delete resyncDue[id];
+      } catch { break; /* lỗi mạng/máy chủ → lượt sau (đã lùi dần) */ }
+    }
+  } finally {
+    for (const id of Object.keys(resyncDone)) if (now - resyncDone[id] > 24 * 3600 * 1000) delete resyncDone[id];
+    saveJson("resyncDue", resyncDue); saveJson("resyncDone", resyncDone);
+    busyOff("resync");
+  }
 }
 
 let mediaDirWarned = false;
 
+// Danh sách hợp đồng cần thư mục Drive (?drive=1) — nhớ cả vào localStorage để
+// mở app lại không phải tải lại toàn bộ. at = lần làm mới gần nhất, fullAt = lần
+// lấy ĐỦ gần nhất, since = mốc máy chủ trả (để lấy tăng dần).
+let _driveList = (() => {
+  const d = loadJson("driveList");
+  return Array.isArray(d.list) ? { at: 0, fullAt: d.fullAt || 0, since: d.since || null, list: d.list } : { at: 0, fullAt: 0, since: null, list: [] };
+})();
+async function refreshDriveList(full) {
+  const incremental = !full && _driveList.since && _driveList.list.length;
+  const r = await apiJson("/api/desktop/contracts?drive=1" + (incremental ? `&since=${encodeURIComponent(_driveList.since)}` : ""));
+  const now = Date.now();
+  if (incremental && r.incremental) {
+    // Gộp phần đổi: eligible=false (vừa huỷ, chuyển nhập link riêng…) → bỏ ra.
+    const byId = new Map(_driveList.list.map((c) => [c.id, c]));
+    for (const c of r.contracts || []) {
+      const { eligible, ...rest } = c;
+      if (eligible === false) byId.delete(c.id); else byId.set(c.id, rest);
+    }
+    _driveList = { ..._driveList, at: now, since: r.now || _driveList.since, list: [...byId.values()] };
+  } else {
+    // Lấy đủ (hoặc máy chủ cũ không hiểu since → đã trả đủ danh sách).
+    _driveList = { at: now, fullAt: now, since: r.now || null, list: r.contracts || [] };
+  }
+  saveJson("driveList", { fullAt: _driveList.fullAt, since: _driveList.since, list: _driveList.list });
+}
+
 // Vòng CHẬM + nút bấm tay: quét toàn bộ hợp đồng đã ký.
-// fresh=true: bỏ qua cache danh sách (vừa có hợp đồng mới ký/sửa).
-let _driveList = { at: 0, list: [] };
+// fresh=true: làm mới danh sách ngay (vừa có hợp đồng mới ký/sửa).
 async function runDriveSync(manual = false, fresh = false) {
-  if (busy("drive") || !cfg.token || (!manual && dangNghi())) return;
+  if (busy("drive") || !cfg.token) return;
+  if (!manual && !netReady()) return;
   if (!cfg.mediaDir) {
     // Cảnh báo cả ở vòng TỰ ĐỘNG (một lần), không chỉ khi bấm tay. Studio bỏ qua
     // bước chọn thư mục gốc rồi dùng desktop như app studio sẽ không bao giờ có
@@ -764,15 +928,14 @@ async function runDriveSync(manual = false, fresh = false) {
     let token;
     try { token = await getDriveToken(manual); } catch { token = null; }
     if (!token) {
-      if (manual || !driveWarned) { log("Chưa kết nối Google Drive — vào mstudo (web) › Khách hàng › Đồng bộ Drive để kết nối.", "warn"); driveWarned = true; }
+      if (manual || !driveWarned) { log("Chưa kết nối Google Drive của studio — bấm “Kết nối Google Drive” ngay bên dưới (mục Ảnh / Video lên Google Drive).", "warn"); driveWarned = true; }
       return;
     }
     driveWarned = false;
     // ?drive=1: hợp đồng khách đã ký HOẶC studio đã duyệt/đang thực hiện/hoàn thành
     // (không chỉ hợp đồng khách e-ký) → mới tạo đủ thư mục trên máy.
     if (manual || fresh || Date.now() - _driveList.at >= DRIVE_LIST_TTL_MS) {
-      const list = await apiJson("/api/desktop/contracts?drive=1");
-      _driveList = { at: Date.now(), list: list.contracts || [] };
+      await refreshDriveList(manual || Date.now() - _driveList.fullAt >= DRIVE_LIST_FULL_MS);
     }
     // Vòng tự động bỏ qua hợp đồng đã hoàn thành lâu (bấm tay thì quét hết).
     const cutoff = Date.now() - OLD_DONE_MS;
@@ -789,11 +952,13 @@ async function runDriveSync(manual = false, fresh = false) {
   }
 }
 
-// Vòng NHANH (10s): CHỈ hợp đồng đang thực hiện / hậu kỳ → tải ảnh mới gần như
-// tức thì. Lọc từ danh sách ?drive=1 đã cache — không gọi server mỗi vòng.
+// Vòng NHANH (mỗi nhịp 60s, hoặc ngay khi hệ điều hành báo thư mục đổi): CHỈ hợp
+// đồng đang thực hiện / hậu kỳ → tải ảnh mới gần như tức thì. Lọc từ danh sách
+// ?drive=1 đã cache — không gọi server mỗi vòng.
 const ACTIVE = new Set(["in_progress", "post_production"]);
 async function runDriveWatch() {
-  if (busy("drive") || !cfg.token || !cfg.mediaDir || dangNghi()) return;
+  if (busy("drive") || !cfg.token || !cfg.mediaDir) return;
+  if (navigator.onLine === false) return;
   const list = _driveList.list.filter((c) => ACTIVE.has(c.status));
   if (!list.length) return;                 // không có hợp đồng đang làm → khỏi quét
   busyOn("drive");                          // giữ cờ TRƯỚC mọi await — không để vòng khác chen vào
@@ -824,18 +989,9 @@ async function checkAccount() {
 }
 
 // ─── Xuất Excel ──────────────────────────────────────────────────────────────
-// Lượt xuất TỰ ĐỘNG hỏng → nghỉ 2 giờ, tối đa 3 lượt/ngày. Trước đây hỏng ở bất
-// kỳ bước nào (ghi file, một file Excel…) là 10 phút sau tải lại NGUYÊN bản sao
-// lưu (kèm ảnh chữ ký) — cả trăm lượt/ngày mỗi máy, mà lỗi thì im lặng.
-const EXPORT_FAIL_WAIT_MS = 2 * 3600 * 1000;
-const EXPORT_FAIL_MAX_PER_DAY = 3;
-function exportDangNghi() {
-  const f = cfg.exportFail;
-  if (!f || f.date !== today()) return false;
-  return f.n >= EXPORT_FAIL_MAX_PER_DAY || Date.now() - f.at < EXPORT_FAIL_WAIT_MS;
-}
 async function runExports(manual = false) {
-  if (busy("export") || !cfg.token || !cfg.dir || (!manual && (dangNghi() || exportDangNghi()))) return;
+  if (busy("export") || !cfg.token || !cfg.dir) return;
+  if (!manual && !netReady()) return;
   busyOn("export");
   try {
     // have=<phiên bản lần xuất trước>: dữ liệu không đổi → máy chủ trả 304 rỗng,
@@ -849,12 +1005,6 @@ async function runExports(manual = false) {
     }
     const backup = r.body_b64;
     await invoke("write_file_b64", { path: join(cfg.dir, "SaoLuu", `mstudo-backup-${today()}.json`), contentsB64: backup });
-    // Bản sao lưu đã nằm trên đĩa → nhớ số phiên bản NGAY, để lượt sau (nếu Excel
-    // phía dưới hỏng) máy chủ trả 304 thay vì gửi lại cả cục.
-    {
-      const m0 = /"data_version":"([^"]+)"/.exec(b64ToText(backup.slice(0, 800)));
-      if (m0) { cfg.lastExportVer = m0[1]; saveCfg(); }
-    }
     for (const [type, folder] of EXPORTS) {
       const b64 = await apiB64(`/api/desktop/export?type=${type}`);
       await invoke("write_file_b64", { path: join(cfg.dir, folder, `${folder}_${today()}.xlsx`), contentsB64: b64 });
@@ -868,13 +1018,9 @@ async function runExports(manual = false) {
     const m = /"data_version":"([^"]+)"/.exec(head);
     cfg.lastExportVer = m ? m[1] : null;
     cfg.lastExportDate = today(); saveCfg(); refreshStats();
-    delete cfg.exportFail; saveCfg();
     log("Đã xuất Excel + sao lưu JSON.");
   } catch (e) {
-    const f = cfg.exportFail && cfg.exportFail.date === today() ? cfg.exportFail : { date: today(), n: 0, at: 0 };
-    f.n++; f.at = Date.now();
-    cfg.exportFail = f; saveCfg();
-    log(`Không xuất được Excel / sao lưu: ${e.message || e}` + (manual ? "" : ` (lần ${f.n} hôm nay — thử lại sau 2 giờ)`), manual ? "err" : "warn");
+    if (manual) log("Không xuất được Excel: " + (e.message || e), "err");
   } finally {
     busyOff("export");
   }
@@ -910,7 +1056,8 @@ async function checkUpdate(manual = false) {
     const rel = JSON.parse(b64ToText(r.body_b64));
     // Bản phát hành desktop-dev có thể còn nhiều file cài cũ → CHỌN file có SỐ
     // PHIÊN BẢN CAO NHẤT (không lấy đại file đầu tiên, tránh "kẹt"/hạ cấp).
-    const setups = (rel.assets || []).filter((a) => /-setup\.exe$/i.test(a.name));
+    // Windows: *-setup.exe · macOS: *.dmg (cùng một bản phát hành).
+    const setups = (rel.assets || []).filter((a) => (IS_MAC ? /\.dmg$/i : /-setup\.exe$/i).test(a.name));
     if (!setups.length) { if (manual) say("Chưa tìm thấy file cài trong bản phát hành.", "Cập nhật"); return; }
     const asset = setups.reduce((best, a) => (cmpVer(parseVer(a.name), parseVer(best.name)) > 0 ? a : best), setups[0]);
     _updateUrl = asset.browser_download_url;
@@ -933,14 +1080,21 @@ async function checkUpdate(manual = false) {
 }
 // App có đang bận không (chặn tự cập nhật giữa chừng để không hỏng việc đang chạy).
 function appBusy() {
-  return busy("sync") || busy("export") || busy("drive");
+  // Công cụ ảnh đang chép thẻ / xuất RAW cũng tính là bận — cập nhật giữa chừng
+  // là cắt ngang một đợt chép thẻ nhớ.
+  return busy("sync") || busy("export") || busy("drive") || !!(window.toolsBusy && window.toolsBusy());
 }
 async function runSelfUpdate(auto = false) {
   if (!_updateUrl) return;
-  if (!auto && !(await ask("Tải và cài bản cập nhật mới? Ứng dụng sẽ đóng lại để cài đặt, rồi mở lại.", "Cập nhật"))) return;
+  if (!auto && !(await ask(IS_MAC
+    ? "Tải bản cập nhật mới? Sau khi tải, cửa sổ cài đặt sẽ mở — kéo MStudo Desktop vào thư mục Applications để thay bản cũ."
+    : "Tải và cài bản cập nhật mới? Ứng dụng sẽ đóng lại để cài đặt, rồi mở lại.", "Cập nhật"))) return;
+  // macOS: app chưa ký số không tự thay được — chỉ tự tải khi người dùng bấm.
+  if (auto && IS_MAC) { log("Đã có bản cập nhật — bấm “Cập nhật ngay” để tải.", "warn"); return; }
   $("btnUpdate").textContent = "Đang tải…"; $("btnUpdate").disabled = true;
   try {
     await invoke("download_and_run", { url: _updateUrl }); // tải xong app tự thoát để cài
+    if (IS_MAC) { $("btnUpdate").disabled = false; $("btnUpdate").textContent = "Đã mở bản cài"; }
   } catch (e) {
     $("btnUpdate").disabled = false; $("btnUpdate").textContent = "Cập nhật ngay";
     const msg = "Không tự cài được: " + (e.message || e);
@@ -956,7 +1110,7 @@ async function runSelfUpdate(auto = false) {
 let _lastFocusSync = 0;
 let _focusHooked = false;
 function focusSync() {
-  if (!cfg.token || !cfg.dir) return;
+  if (!cfg.token || !cfg.dir || navigator.onLine === false) return;
   const now = Date.now();
   if (now - _lastFocusSync < 8000) return; // tránh gọi dồn khi focus liên tục
   _lastFocusSync = now;
@@ -968,25 +1122,74 @@ function hookFocusSync() {
   _focusHooked = true;
   window.addEventListener("focus", focusSync);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) focusSync(); });
+  // Có mạng lại → bỏ lùi dần, đồng bộ bù ngay.
+  window.addEventListener("online", () => { netOk(); _lastFocusSync = 0; focusSync(); });
 }
 
-// ─── Nhịp do Rust phát (chạy cả khi cửa sổ ẩn) ───────────────────────────────
-// setInterval bên dưới bị Chromium bóp nghẹt khi cửa sổ bị ẩn xuống khay, nên
-// KHÔNG tin được ở chế độ chạy ngầm. Rust gọi hàm này mỗi 60 giây; nó lo phần
-// việc quan trọng nhất: tạo thư mục + tải ảnh cho hợp đồng đang thực hiện.
+// ─── Theo dõi thư mục ảnh/video bằng hệ điều hành ────────────────────────────
+// Rust (watch_dir) báo "thư mục gốc ảnh/video có file mới/đổi" — gộp tối đa 5
+// giây một lần. Không quét ổ đĩa theo nhịp dày nữa: có thay đổi mới quét, đợi
+// file nằm yên SETTLE_MS (chép từ thẻ nhớ xong) rồi mới tải.
+let fsDirty = { first: 0, last: 0 };
+let _fsTimer = null;
+let _watchOk = false;   // Rust đã nhận theo dõi thư mục → vòng quét toàn bộ thưa hơn
+let _watchedDir = null;
+async function startDirWatch() {
+  const dir = cfg.mediaDir || "";
+  if (dir === _watchedDir) return;
+  _watchedDir = dir;
+  try { await invoke("watch_dir", { path: dir }); _watchOk = !!dir; }
+  catch { _watchOk = false; } // bản Rust cũ / lỗi → vẫn chạy theo nhịp như trước
+}
+function runFsDirty() {
+  _fsTimer = null;
+  const now = Date.now();
+  if (!fsDirty.last) return;
+  // Còn file vừa đổi chưa đủ "nằm yên" → hẹn lại (trừ khi đã chờ quá 3 phút).
+  if (now - fsDirty.last < SETTLE_MS && now - fsDirty.first < 3 * 60 * 1000) {
+    _fsTimer = setTimeout(runFsDirty, SETTLE_MS - (now - fsDirty.last) + 2000);
+    return;
+  }
+  if (busy("drive")) { _fsTimer = setTimeout(runFsDirty, 15000); return; }
+  fsDirty = { first: 0, last: 0 };
+  runDriveSync(false);
+}
+window.__mstudoFsChange = () => {
+  const now = Date.now();
+  fsDirty = { first: fsDirty.first || now, last: now };
+  if (!_fsTimer) _fsTimer = setTimeout(runFsDirty, SETTLE_MS + 2000);
+};
+
+// ─── Nhịp do Rust phát (chạy cả khi cửa sổ ẩn) — NHỊP DUY NHẤT ───────────────
+// setInterval bị Chromium bóp nghẹt khi cửa sổ bị ẩn xuống khay, nên KHÔNG tin
+// được ở chế độ chạy ngầm. Rust gọi hàm này mỗi 60 giây, cả khi cửa sổ đang mở
+// — nên mọi việc định kỳ đều chạy từ đây (trước đây có thêm setInterval 10s /
+// 2 phút / 5 phút chạy TRÙNG với nhịp này mỗi khi cửa sổ mở).
 let _tickCount = 0;
+let _lastTick = 0;
 window.__mstudoTick = () => {
+  _lastTick = Date.now();
   trayStatus();
   if (!cfg.token) return;
   _tickCount++;
-  // Mỗi nhịp: hợp đồng ĐANG THỰC HIỆN (rẻ, chỉ vài hợp đồng).
+  startDirWatch();
+  // Mỗi nhịp: hợp đồng ĐANG THỰC HIỆN (chỉ quét đĩa, rẻ) + đồng bộ album đã gom.
   try { runDriveWatch(); } catch { /* nhịp sau thử lại */ }
-  // Mỗi 5 nhịp (~5 phút): quét TOÀN BỘ hợp đồng đã chốt để bắt hợp đồng mới ký
-  // và hợp đồng chưa có thư mục.
+  try { flushResyncs(); } catch { /* nhịp sau thử lại */ }
+  if (fsDirty.last && !_fsTimer) runFsDirty(); // hẹn giờ bị bóp khi cửa sổ ẩn → nhịp gánh
+  // Mỗi 5 nhịp (~5 phút): hợp đồng mới/sửa trên máy chủ.
   if (_tickCount % 5 === 1) {
     try { runSync(false); } catch { /* nhịp sau thử lại */ }
+  }
+  // Quét TOÀN BỘ thư mục hợp đồng đã chốt (bắt file bỏ vào hợp đồng không đang
+  // thực hiện): ~5 phút; đã có theo dõi thư mục của hệ điều hành thì ~15 phút.
+  if (_tickCount % (_watchOk ? 15 : 5) === 1) {
     try { runDriveSync(false); } catch { /* nhịp sau thử lại */ }
   }
+  // Mỗi 10 nhịp: xuất Excel hằng ngày (nếu hôm nay chưa xuất).
+  if (_tickCount % 10 === 0 && cfg.lastExportDate !== today()) runExports();
+  // Mỗi 120 nhịp (~2 giờ): kiểm tra bản mới.
+  if (_tickCount % 120 === 0) checkUpdate();
 };
 
 // Trạng thái đưa lên tooltip khay — cái duy nhất nhìn được khi bảng điều khiển
@@ -1010,11 +1213,10 @@ function bootSync(first = false) {
   if (cfg.lastExportDate !== today()) runExports(); // xuất bù khi mở app
   checkUpdate();
   runDriveSync(false); // tải ảnh/video hợp đồng lên Drive (nếu đã kết nối)
-  setInterval(() => runSync(false), SYNC_EVERY_MS);
-  setInterval(() => { if (cfg.lastExportDate !== today()) runExports(); }, 10 * 60 * 1000);
-  setInterval(() => runDriveSync(false), DRIVE_FULL_SYNC_MS); // vòng chậm: toàn bộ HĐ đã ký
-  setInterval(runDriveWatch, DRIVE_WATCH_MS);                 // vòng nhanh: HĐ đang thực hiện
-  setInterval(checkUpdate, 2 * 3600 * 1000); // kiểm tra + tự cập nhật (khi rảnh) mỗi 2 giờ
+  startDirWatch();
+  // Mọi việc định kỳ chạy theo nhịp Rust (__mstudoTick). Lưới an toàn: nhịp Rust
+  // im quá 3 phút (lỗi bất thường) thì tự gọi nhịp từ đây.
+  setInterval(() => { if (Date.now() - _lastTick > 3 * 60 * 1000) window.__mstudoTick(); }, 60 * 1000);
 }
 
 // ─── Dọn hàng đợi sửa offline của bản cũ (≤ 1.1.3) ───────────────────────────
@@ -1051,4 +1253,5 @@ async function flushLegacyQueue() {
   show("main"); refreshStats();
   bootSync(false);
   flushLegacyQueue();
+  refreshDriveConn();
 })();

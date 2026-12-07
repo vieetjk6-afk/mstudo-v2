@@ -9,6 +9,7 @@ import { tienDoChoKhach } from "@/lib/face-pending";
 import { effectivePlan, planAllowsFaceSearch, type Plan } from "@/lib/plans";
 import { mintAlbumAccess } from "@/lib/album-access";
 import { albumDataVersion, loadAlbumPeopleCached, loadAlbumPhotos } from "@/lib/album-data-cache";
+import { loadAlbumLocal } from "@/lib/local-album";
 
 export const dynamic = "force-dynamic";
 
@@ -92,5 +93,7 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   // phải gửi lại mật khẩu (xem @/lib/album-access). Chỉ phát khi album có khoá.
   const access = !album.gallery_pinned && album.password_hash ? mintAlbumAccess(album.id, album.password_hash) : undefined;
 
-  return NextResponse.json({ photos, sources, driveFolders, originalFolders, people, faceScan, access });
+  // Album lấy ảnh từ máy studio: chỉ gửi link ảnh (có khoá ký) sau khi mật khẩu đúng.
+  const local = await loadAlbumLocal(admin, album.id, album.owner_id);
+  return NextResponse.json({ photos, sources, driveFolders, originalFolders, people, faceScan, access, local });
 }

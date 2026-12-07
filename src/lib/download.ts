@@ -88,6 +88,22 @@ export async function downloadImage(fileId: string, name: string, watermark?: st
   a.click();
 }
 
+/**
+ * Tải ảnh: có link gốc riêng (máy studio) và KHÔNG cần watermark → tải thẳng
+ * link đó (máy studio trả Content-Disposition: attachment); còn lại như
+ * downloadImage.
+ */
+export function downloadPhoto(fileId: string, name: string, watermark: string | null | undefined, direct: string | null | undefined): Promise<void> {
+  if (direct && !watermark) {
+    const a = document.createElement("a");
+    a.href = direct;
+    a.rel = "noopener";
+    a.click();
+    return Promise.resolve();
+  }
+  return downloadImage(fileId, name, watermark);
+}
+
 export function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

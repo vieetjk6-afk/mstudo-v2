@@ -1,0 +1,121 @@
+# MStudo Desktop 1.3+ — Công cụ ảnh, album từ máy studio, tối ưu Adobe
+
+> Trạng thái: **Giai đoạn 0 + 1** đã làm (bản desktop 1.3.0); **giai đoạn 2 + 3** đã làm (bản desktop 1.4.0).
+> Chỉ gói Studio (như cả app desktop). Chạy trên **Windows và macOS**.
+
+## 1. Quyết định đã chốt (12/2026)
+
+| # | Hạng mục | Quyết định |
+| --- | --- | --- |
+| 1 | Nền tảng / gói | Windows + macOS, chỉ gói Studio |
+| 2 | Ký số app | Tạm chưa (Windows: SmartScreen; macOS: chuột phải → Open lần đầu) |
+| 3 | Thứ tự | Giai đoạn 0 → 1 → 2 → 3 (bảng dưới) |
+| 4 | Tên miền | Đang dùng DNS Cloudflare → giai đoạn 3 dùng Cloudflare Tunnel có tên, địa chỉ cố định mỗi studio |
+| 5 | Máy studio tắt | Album dùng **ảnh thu nhỏ lưu trên Google Drive của mstudo** (không lưu ở máy chủ), báo khách "máy chủ studio đang tắt nên chưa xem được ảnh nét". Studio có bật đồng bộ Drive → tự chuyển sang ảnh trên Drive của studio |
+| 6 | Link máy hay link Drive | Studio chọn mặc định lúc cài đặt; đổi riêng từng hợp đồng được |
+| 7 | Tên thư mục hợp đồng | Studio chọn định dạng lúc cài đặt, áp dụng cho **hợp đồng mới** |
+| 8 | Thư mục ↔ album | JPG Goc → album chọn ảnh · File ChinhSua → album giao khách · Video HoanThien → video hợp đồng |
+| 9 | Tải ảnh gốc | Khách tải ảnh gốc thẳng từ máy studio (qua Cloudflare, không qua máy chủ mstudo) |
+| 10 | Nhiều máy | Chọn **1 máy chính** chứa ảnh, không đổi được; đổi = làm lại |
+| 11 | Ảnh ngày cũ trên thẻ | Báo có ảnh ngày cũ, hỏi chép tất cả hay chỉ hôm nay |
+| 12 | Tên thư mục ngày | Không dấu: `2026/Thang 12/Ngay 06-12` |
+| 13 | RAW / JPG | Tách riêng `Photo/RAW` và `Photo/JPG` (JPG cho khách xem/chọn); video vào `Video` |
+| 14 | Gợi ý hợp đồng | Có — chép xong gợi ý chép vào thư mục hợp đồng chụp cùng ngày |
+| 15 | Sao lưu ổ thứ hai | Có, hỏi mỗi lần chép |
+| 16 | Lọc ảnh theo tên | Album khách chọn **và** dán tên; chỉ CHÉP, không di chuyển; có tuỳ chọn bỏ `.xmp` |
+| 17 | RAW → JPG | Lấy JPG nhúng sẵn trong RAW (nhanh); ảnh nhúng nhỏ thì báo rõ |
+| 18 | Đích xuất JPG | JPG Goc của hợp đồng hoặc thư mục tự chọn |
+| 19 | Tối ưu Adobe | Lightroom Classic, Photoshop, Camera Raw |
+| 20 | Phím tắt Lightroom | Bỏ qua |
+
+## 2. Tài nguyên máy chủ
+
+| Tính năng | Máy chủ mstudo (Vercel + Supabase) |
+| --- | --- |
+| Chép thẻ nhớ, xuất JPG từ RAW, tối ưu Adobe | **Không tốn** — chạy hoàn toàn trên máy studio |
+| Lọc ảnh theo tên | Gần như không: 1 lượt đọc danh sách album + 1 lượt đọc tên ảnh khách chọn (`/api/desktop/albums`) |
+| Album từ máy studio (giai đoạn 3) | Nhẹ **nếu ảnh đi thẳng** trình duyệt khách ← Cloudflare ← máy studio. KHÔNG BAO GIỜ cho ảnh đi qua `/api/img` hay Vercel — đó là chỗ duy nhất làm phí băng thông tăng vọt. Máy chủ chỉ lưu danh sách ảnh như với Drive |
+
+Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload của studio**, không phải máy chủ.
+
+## 3. Các giai đoạn
+
+### Giai đoạn 0 — giao diện mới ✅ (1.3.0)
+- Bảng điều khiển có **menu trái**: Đồng bộ & sao lưu · Công cụ ảnh (Chép thẻ nhớ, Lọc ảnh theo tên, Xuất JPG từ RAW) · Studio (Album từ máy studio, Tối ưu Adobe — từ 1.4.0).
+- Chạy trên macOS: đường dẫn theo dấu ngăn của máy (`platform()`), mở thư mục / trình duyệt bằng `open`, PDF hợp đồng bằng Edge/Chrome nếu có, cập nhật bằng file `.dmg` (mở ra để kéo vào Applications — app chưa ký nên không tự thay được).
+- Workflow build thêm job **macOS** (`.dmg` universal: Intel + Apple Silicon), cùng kênh cập nhật `desktop-dev`.
+
+### Giai đoạn 1 — công cụ chạy trên máy ✅ (1.3.0)
+**Chép ảnh từ thẻ nhớ** (`ui/tools.js`, `src-tauri/src/media.rs`)
+- Rust theo dõi ổ mới mỗi 3 giây (Windows: ký tự ổ; macOS: `/Volumes`); ổ có `DCIM` → hiện cửa sổ và hỏi. Không bao giờ tự chép khi chưa hỏi.
+- Đọc ngày chụp từ EXIF (JPEG, RAW dạng TIFF, CR3, RAF), không có thì ngày sửa file. Bỏ ảnh thu nhỏ video Sony (`THMBNL`), proxy (`SUB`)…
+- Nhớ file đã chép (tên + cỡ + giờ) → cắm lại thẻ chỉ hỏi file mới.
+- Chép 2 luồng, ghi `.mstmp` rồi đổi tên, **không ghi đè** (trùng tên khác nội dung → `_1`), giữ ngày sửa; **kiểm tra lại**: băm khi đọc thẻ, đọc lại bản chép rồi so. Lỗi → báo "chưa nên format thẻ".
+- Sao lưu ổ thứ hai cùng cấu trúc (hỏi mỗi lần). Gợi ý hợp đồng có `event_date` trùng ngày chụp → chép JPG vào *JPG Goc*, RAW vào *Raw*, video vào *Video Goc* (cần đã chọn thư mục gốc ảnh hợp đồng và đã kết nối Drive — sơ đồ cây lấy từ `/api/desktop/drive/prepare`).
+
+**Lọc ảnh theo tên**: danh sách từ album khách chọn (`GET /api/desktop/albums`, `?id=`) hoặc dán tên; ghép tên cùng luật với web (`matchKey`); chép JPG/RAW/video cùng tên, `.xmp` tuỳ chọn; báo tên không tìm thấy.
+
+**Xuất JPG từ RAW**: tìm JPEG baseline/progressive lớn nhất trong file (bỏ JPEG lossless của cảm biến), chèn EXIF (hướng xoay, ngày chụp, hãng, đời máy) nếu JPEG nhúng thiếu; 3 luồng; không ghi đè; báo ảnh nhúng < 2000px.
+
+**An toàn**: các lệnh chỉ đọc/chép file media (ảnh, RAW, video, .xmp) trong thư mục đã khai báo; tên đích không chứa thư mục; gốc thư mục so theo từng cấp. Test: `npm run test:desktop-tools`, `npm run test:desktop-media` (unit test Rust).
+
+> ⚠️ Cần thử với file RAW thật của các hãng studio đang dùng (Canon CR3/CR2, Nikon NEF, Sony ARW, Fujifilm RAF) trước khi phát hành rộng — test hiện dùng file dựng tay.
+
+### Giai đoạn 2 — Tối ưu Adobe ✅ (1.4.0)
+`src-tauri/src/adobe.rs` (đọc máy + thao tác), `ui/pro-core.js` (tính gợi ý), `ui/pro.js` (trang).
+- **Kiểm tra máy**: hệ điều hành, CPU, RAM, card đồ hoạ (VRAM), màn hình, ổ đĩa (SSD/HDD/NVMe, chỗ trống), chế độ điện, dịch vụ Adobe, app Adobe đã cài, catalog Lightroom gần nhất (đọc `Lightroom Classic … Preferences.agprefs`) + cỡ preview, cache Camera Raw. Windows: PowerShell CIM; macOS: `sysctl`, `system_profiler`.
+- **Gợi ý** (xếp cảnh báo trước): RAM < 16 GB → Smart Preview; catalog trên HDD; máy 2 card mà Lightroom/Photoshop chạy card tích hợp; chế độ điện; kích thước preview chuẩn theo màn hình lớn nhất; cache Camera Raw (10–50 GB theo chỗ trống, đặt trên SSD trống nhiều nhất); scratch disk Photoshop (SSD khác ổ C); preview catalog quá lớn; dịch vụ Adobe tự chạy.
+- **Thao tác app tự làm** (Windows, mỗi thao tác có **sao lưu → Khôi phục**): bật *Hiệu suất cao* (`powercfg`, máy không có thì tạo bản sao); đặt Lightroom/Photoshop chạy **card rời** (`HKCU\…\DirectX\UserGpuPreferences`, không cần admin); chuyển dịch vụ Adobe sang *chạy khi cần* (hỏi quyền admin đúng lúc bấm — UAC); tắt app nền Adobe ngay.
+- **Tự tắt app nền khi mở Lightroom**: luồng Rust xem tiến trình mỗi 5 giây; Lightroom mở → chờ N giây (mặc định 90, để nhận bản quyền xong) → tắt các app nền đã chọn (`CCXProcess`, `CoreSync`, `AdobeIPCBroker`…), tuỳ chọn đặt Lightroom ưu tiên *High*. **Không bao giờ** tắt Lightroom/Photoshop/Bridge/Camera Raw; `taskkill` không kèm `/T` (không kéo theo tiến trình con).
+- macOS: kiểm tra máy, gợi ý, tắt app nền làm được; chế độ điện / dịch vụ / card rời kiểu Windows thì không (không hiện).
+- Không sửa file cài đặt của Adobe (Adobe không có cách chỉnh từ ngoài được hỗ trợ). Từ 1.4.1 **mọi gợi ý chưa đạt đều có nút**: thao tác app tự làm; hoặc “Làm trong Lightroom/Photoshop” = hộp thoại các bước đánh số + nút **mở sẵn app** (`adobe_apply("open_app", "lightroom"|"photoshop")` — chỉ mở file app tự dò được, không nhận đường dẫn từ giao diện); hoặc “Mở thư mục” (catalog, cache Camera Raw); “Bật tự tắt” bật mục *Khi mở Lightroom*.
+- Rủi ro: app chưa ký số mà đổi dịch vụ / tắt tiến trình dễ bị phần mềm diệt virus nghi ngờ.
+
+### Giai đoạn 3 — Album từ máy studio ✅ (1.4.0)
+**Đường đi của ảnh**: trình duyệt khách → `https://sa-<mã>.<LOCAL_ALBUM_DOMAIN>` (Cloudflare) → `cloudflared` trên máy studio → máy chủ ảnh của app ở `127.0.0.1:47811`. Ảnh **không** qua Vercel / `/api/img`.
+
+**Máy chủ mstudo** (`src/lib/local-album.ts`, `src/app/api/desktop/local/*`, migration `supabase/migrations/album_may_studio.sql`)
+- `studio_local` (cài đặt studio — KHÔNG có trong bản sao lưu vì chứa token tunnel + khoá ký; khôi phục xong studio bấm “Làm lại”: đồng bộ Drive, kiểu link mặc định, định dạng tên thư mục, máy chính, tunnel, khoá ký), `contract_local` (kiểu link riêng hợp đồng, tên thư mục đã chốt, thư mục ảnh thu nhỏ), `album_local` (album đang lấy ảnh từ máy + kiểu dự phòng), `album_local_photos` (ảnh album ↔ đường dẫn tương đối trên máy). Bật RLS, chỉ service role đọc/ghi.
+- `POST /local/register` (chỉ từ app): tạo **Cloudflare Tunnel có tên** + bản ghi CNAME `sa-<hex>` + lấy token qua API Cloudflare; trả khoá ký album. Một máy chính; máy khác → `409 other_main_device`. `POST /local/reset` (`{confirm:"LAM LAI"}`, cả từ web) xoá tunnel + DNS + toàn bộ album_local.
+- `POST /local/settings`: đồng bộ Drive, kiểu link mặc định, định dạng tên thư mục (áp dụng cho hợp đồng tạo **sau** lúc lưu — tên đã dùng thì chốt trong `contract_local.folder_name`), kiểu link riêng hợp đồng.
+- `POST /local/publish` (chỉ máy chính): nhận danh sách file của thư mục album → tạo album nếu chưa có ("Chọn ảnh · …" / "Giao khách · …") → ghi bảng ảnh.
+  - Bật đồng bộ Drive (hoặc hợp đồng đã có thư mục Drive): ảnh album là ảnh Drive như cũ, chỉ ghép tên → đường dẫn trên máy (dự phòng = ảnh Drive nét).
+  - Tắt đồng bộ: app tạo ảnh thu nhỏ 1280px, tải thẳng lên **Drive của mstudo** qua link tải lên do máy chủ cấp (`POST /local/upload-sessions`, tối đa 50/lượt) → ảnh album là các ảnh thu nhỏ đó (dự phòng = ảnh thu nhỏ + báo "máy studio đang tắt").
+- `/api/desktop/drive/prepare` trả thêm `driveSync`, `linkMode`; tắt đồng bộ + chưa có thư mục Drive → không tạo thư mục Drive, app không tải ảnh lên.
+- Thư mục: *JPG Goc* → album chọn ảnh; *File ChinhSua* (+ *Video HoanThien* khi bật Drive) → album giao khách.
+
+**App** (`src-tauri/src/localsrv.rs`, `ui/pro.js`)
+- Máy chủ ảnh `tiny_http` chỉ nghe `127.0.0.1`, chỉ đọc file media trong thư mục album đã đăng (so đường dẫn thật sau `canonicalize` → chặn symlink / `..`).
+- Link: `/a/<album>/<khoá>/{t|m|f|d}/<đường dẫn tương đối>` — `khoá = HMAC-SHA256(khoá studio, "album:<id>")` 32 ký tự hex; `t` ảnh lưới ≤480px, `m` ảnh xem ≤2048px (cache trên máy, xoay theo EXIF), `f` file gốc (hỗ trợ Range — video tua được), `d` tải về. `/ping` để trang khách biết máy đang bật.
+- `cloudflared` tải về lần đầu từ GitHub Cloudflare (~40 MB, vào thư mục dữ liệu app), chạy với `TUNNEL_TOKEN` qua biến môi trường, tự chạy lại nếu thoát. Tắt app từ khay → dừng tunnel.
+- Tự đăng lại hợp đồng kiểu *link máy studio* mỗi 4 phút nếu thư mục đổi (so chữ ký tên + cỡ + giờ sửa; file sửa < 1 phút trước thì chờ — đang chép dở); ảnh thu nhỏ chỉ làm lại cho file mới / đã sửa.
+
+**Bổ sung 1.4.1**
+- **Kết nối Google Drive của studio ngay trong app** (trang Đồng bộ): `GET /api/desktop/drive/connect` → link OAuth kiểu `studio-desktop:<owner>:<thiết bị>` (ký HMAC như bản web); callback kiểm thiết bị còn hiệu lực + đúng chủ rồi trả trang “Đã kết nối … quay lại MStudo Desktop” (không cần đăng nhập web). App hỏi lại mỗi 3 giây (tối đa 5 phút), thấy kết nối thì chạy đồng bộ ngay. Dùng lại redirect URI cũ — không phải sửa Google Cloud Console.
+- **Thư mục riêng cho từng hợp đồng** (nút “Thư mục…”): chọn thư mục ảnh *chọn* / *giao* bất kỳ, đè thư mục theo cây hợp đồng cho vai đó (lưu trong `cfg.local.custom`, không gửi lên máy chủ). Link ảnh dùng thư mục ảo `_chon/<file>`, `_giao/<file>` (máy chủ ảnh: `AlbumRoot.mount`, chỉ file nằm ngay trong thư mục, không đi vào thư mục con).
+- **Album từ thư mục không có hợp đồng** (thẻ “Album từ thư mục”): chọn thư mục + tên + loại (chọn ảnh / giao khách) → `POST /api/desktop/local/folder-album` tạo album + `album_local` (contract_id null, dự phòng luôn là ảnh thu nhỏ trên Drive mstudo, thư mục “thu-nho album <id>”) → đăng ảnh như hợp đồng (`/local/upload-sessions` và `/local/publish` nhận `albumId`). Có Sao chép link / Mở album / Đăng lại / Bỏ; tự đăng lại khi thư mục đổi. Album vẫn quản lý được trên web như album thường.
+- “Mở album” mở đúng link khách (`/a/<slug>` album chọn, `/album/<slug>` album giao), hợp đồng có 2 album thì hỏi chọn; nhật ký không còn lặp “Đã đăng 0 ảnh” (thư mục trống / không đổi thì im lặng).
+
+**Bổ sung 1.4.2**
+- Hiện **tài khoản Google** đang kết nối Drive (app: dòng “Google Drive của studio”; web: trang Đồng bộ Drive) — `about.get` (chạy được với scope `drive.file`), nhớ tạm 10 phút. Kết nối lại bằng tài khoản KHÁC → bỏ thư mục gốc cũ (nằm ở tài khoản kia), lần đồng bộ sau tạo gốc mới.
+- “Đăng ảnh” (bấm tay) với hợp đồng kiểu Drive chưa có album → tạo album chọn ảnh (và album giao khách nếu chưa có album nào) từ thư mục Drive ngay (`create: true` → `wireContractAlbums`), không chờ hợp đồng sang “Đang thực hiện”. Không tự chuyển album chọn ảnh sang giao khách — việc đó vẫn theo trạng thái hợp đồng.
+- Báo đúng lý do thay vì “Thư mục chưa có ảnh”: thư mục đã xem (thật sự trống); ảnh trên máy nhưng hợp đồng chưa có album (`waiting`); ảnh chưa lên Drive hết (`matched < local` — app tự ghép lại mỗi lượt, tối đa 6 giờ). Chữ ký đăng ảnh gồm cả id album → hợp đồng vừa có album là đăng lại.
+
+**Bổ sung 1.4.3**
+- **Thư mục riêng = ảnh lấy thẳng từ máy**, kể cả khi bật đồng bộ Drive (thư mục riêng không được tải lên Drive studio, trước đây ghép với album Drive nên ra 0 ảnh). App gửi `thumbRoles` cho các vai có thư mục riêng, kèm ảnh thu nhỏ trên Drive mstudo; máy chủ đăng vai đó vào **album kiểu ảnh thu nhỏ** (`album_local.fallback = "thumb"`). Ô album của hợp đồng còn trống thì album mới thành album của hợp đồng; đã có album Drive thì **để nguyên** album Drive (không xoá ảnh, không đổi link khách cũ) và tạo album riêng — `localThumbAlbum` chỉ nhận album đã là thumb.
+- Giao diện: chọn **Tự động / Sáng / Tối** ở cuối menu trái (`theme.js` nạp trong `<head>`, lưu `localStorage.theme`); mọi màu qua biến CSS. Mở toàn màn hình: nội dung căn giữa, màn ≥1500px xếp thẻ 2 cột; danh sách hợp đồng có ô tìm (bỏ dấu), lọc Tất cả / Có album / Chưa có ảnh, nhãn trạng thái, xếp hợp đồng có album lên đầu, “Xem thêm” theo trang 60.
+
+**Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
+- **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
+
+**Dọn ảnh thu nhỏ** (`/api/cron/cleanup-local-thumbs`, thứ Hai hằng tuần): sổ `local_thumb_folders` (thư mục ↔ hợp đồng) + `local_thumb_albums` (thư mục ↔ album đang hiện ảnh trong đó). Hợp đồng bị xoá (contract_id → null) — album đi kèm vẫn còn và vẫn hiện ảnh thu nhỏ, nên cron chỉ xoá ảnh không album nào còn dùng; hết album (album bị xoá) thì xoá cả thư mục. Ảnh thu nhỏ bị thay khi đăng lại đã xoá ngay lúc đăng. "Làm lại" máy chính KHÔNG xoá ảnh thu nhỏ (album vẫn đang dùng).
+
+**Cấu hình máy chủ** (biến môi trường Vercel): `CLOUDFLARE_API_TOKEN` (quyền *Account › Cloudflare Tunnel: Edit* + *Zone › DNS: Edit*), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `LOCAL_ALBUM_DOMAIN` = **tên miền gốc** của zone, vd `mstudo.vn` → máy studio là `sa-<hex>.mstudo.vn` (một cấp, chứng chỉ Universal SSL miễn phí của Cloudflare phủ được; dùng tên miền con như `anh.mstudo.vn` thì phải mua Advanced Certificate cho `*.anh.mstudo.vn`). Dự phòng ảnh thu nhỏ cần Drive quản trị mstudo đã kết nối (như "Drive mstudo" hiện có).
+
+**Giới hạn đã biết**
+- Tắt đồng bộ Drive: chỉ ảnh JPG/PNG có ảnh thu nhỏ dự phòng; video, HEIC cần bật đồng bộ Drive.
+- Tắt đồng bộ Drive + máy studio tắt: các tính năng web đọc ảnh từ Drive (gom mặt, tìm BIB, in, ghép ảnh, tải ảnh) chạy trên ảnh thu nhỏ 1280px.
+- Khách xem nhiều = dùng **băng thông upload của studio**; máy tắt / mất mạng → khách xem bản dự phòng.
+- Chưa thử với tài khoản Cloudflare / Drive thật trong môi trường phát triển — cần thử một studio trước khi bật rộng.
+
+Test: `npm run test:desktop-pro` (tính toán + chốt an toàn), `cargo test` trong `desktop/src-tauri` (adobe, localsrv: khoá ký, Range, chặn đường dẫn).

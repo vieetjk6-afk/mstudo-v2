@@ -25,13 +25,14 @@ import StudioBrand from "@/components/StudioBrand";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import InstallPwaButton from "@/components/InstallPwaButton";
 import ShareDialog from "@/components/ShareDialog";
-import { thumbnailUrl, fullImageUrl, originalImageUrl, retryViaProxy, stripExtension, rawImageUrl } from "@/lib/drive";
+import { useAlbumImg } from "./album-img";
+import { retryViaProxy, stripExtension, rawImageUrl } from "@/lib/drive";
 import PhotoZoom, { type PhotoZoomHandle } from "@/components/PhotoZoom";
 import FaceFinder from "./FaceFinder";
 import TextSearchBar from "@/components/album/TextSearchBar";
 import PhotoEditButton from "@/components/album/PhotoEditRequest";
 import { syncBadge, type AlbumLedger, type SaveActivity } from "@/lib/album-offline";
-import { downloadImage } from "@/lib/download";
+import { downloadPhoto } from "@/lib/download";
 import { useMasonry } from "@/lib/masonry";
 import { useGridThumbWidth } from "@/lib/use-img-width";
 import ZoomHiRes from "@/components/ZoomHiRes";
@@ -48,6 +49,7 @@ import { useCustomerAlbum, type CustomerAlbumProps } from "./useCustomerAlbum";
    giao diện mới ./CustomerAlbumV2. File này chỉ còn phần vẽ. */
 
 export default function CustomerAlbum(props: CustomerAlbumProps) {
+  const img = useAlbumImg();
   const { album, shareIds, studioName = "Studio", logoUrl = null } = props;
   const {
     textSearch,
@@ -136,7 +138,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
   const gridW = useGridThumbWidth(2, 4);
   const masonry = useMasonry(2, 4, (id) => {
     const f = driveIdOf.get(id);
-    return f ? thumbnailUrl(f, gridW) : null;
+    return f ? img.thumb(f, gridW) : null;
   });
 
   // Đổi ảnh / mở khung xem → về mức phóng 1. Bản thân khung ảnh tự dựng lại
@@ -559,7 +561,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
                       }
                     />
                     <img
-                      src={thumbnailUrl(p.drive_file_id, gridW)}
+                      src={img.thumb(p.drive_file_id, gridW)}
                       alt={p.name}
                       loading="lazy"
                       decoding="async"
@@ -707,7 +709,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
             {album.allowDownload && (
               <button
                 type="button"
-                onClick={() => downloadImage(lbPhoto.drive_file_id, lbPhoto.name, wm)}
+                onClick={() => downloadPhoto(lbPhoto.drive_file_id, lbPhoto.name, wm, img.download?.(lbPhoto.drive_file_id))}
                 title={t("downloadPhoto")}
                 aria-label={t("downloadPhoto")}
                 className="flex h-10 w-10 items-center justify-center rounded-lg"
@@ -762,7 +764,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
                 >
                   <img
                     key={lbPhoto.id}
-                    src={fullImageUrl(lbPhoto.drive_file_id, fullW)}
+                    src={img.full(lbPhoto.drive_file_id, fullW)}
                     alt={lbPhoto.name}
                     draggable={false}
                     decoding="async"
@@ -773,13 +775,13 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
                       boxShadow: "0 30px 80px rgba(0,0,0,.6)",
                       // Show the cached grid thumbnail behind while the full image
                       // decodes, so the picture changes immediately on prev/next.
-                      backgroundImage: `url(${thumbnailUrl(lbPhoto.drive_file_id, gridW)})`,
+                      backgroundImage: `url(${img.thumb(lbPhoto.drive_file_id, gridW)})`,
                       backgroundSize: "contain",
                       backgroundRepeat: "no-repeat",
                       backgroundPosition: "center",
                     }}
                   />
-                  <ZoomHiRes srcs={[originalImageUrl(lbPhoto.drive_file_id), fullImageUrl(lbPhoto.drive_file_id, 4096), rawImageUrl(lbPhoto.drive_file_id, 2560)]} active={zoom > 1} onLoadingChange={setHiResLoading} className="rounded" />
+                  <ZoomHiRes srcs={[img.original(lbPhoto.drive_file_id), img.full(lbPhoto.drive_file_id, 4096), (img.raw ?? rawImageUrl)(lbPhoto.drive_file_id, 2560)]} active={zoom > 1} onLoadingChange={setHiResLoading} className="rounded" />
                   {wm && (
                     <div className="pointer-events-none absolute inset-0 flex flex-wrap content-center items-center justify-center gap-x-12 gap-y-10 overflow-hidden opacity-30">
                       {Array.from({ length: 16 }).map((_, i) => (
