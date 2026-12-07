@@ -20,6 +20,20 @@ const FAIL_TTL_MS = 5 * 60 * 1000;
 const recentFail = new Map<string, { at: number; error: string }>();
 
 /**
+ * Kết quả "BỎ QUA" (409: chưa ký, thiếu thư mục gốc…) cũng nhớ 5 phút. App
+ * desktop (≤ 1.4.3) không nhớ kết quả này nên hỏi lại mỗi nhịp 60 giây cho từng
+ * hợp đồng bị bỏ qua — mỗi lượt đọc studio_contracts kèm drive_tree. Hợp đồng
+ * vừa ký thì chậm tối đa 5 phút; bấm tay (manual) thì hỏi lại ngay.
+ */
+const SKIP_TTL_MS = 5 * 60 * 1000;
+const recentSkip = new Map<string, { at: number; error: string }>();
+function boQua(key: string, error: string): NextResponse {
+  recentSkip.set(key, { at: Date.now(), error });
+  if (recentSkip.size > 500) recentSkip.delete(recentSkip.keys().next().value as string);
+  return NextResponse.json({ error }, { status: 409 });
+}
+
+/**
  * Chuẩn bị đồng bộ Drive cho 1 hợp đồng ĐÃ KÝ:
  *  - Tạo cây thư mục trên Drive studio (idempotent) + đặt JPG Goc/File ChinhSua công khai.
  *  - Tạo album chọn ảnh + gallery giao khách và gắn vào hợp đồng.
@@ -39,6 +53,11 @@ export async function POST(req: Request) {
   if (prevFail && !body?.manual && Date.now() - prevFail.at < FAIL_TTL_MS) {
     return NextResponse.json({ error: prevFail.error, cached: true }, { status: 502, headers: { "Retry-After": "300" } });
   }
+  const prevSkip = recentSkip.get(failKey);
+  if (prevSkip && !body?.manual && Date.now() - prevSkip.at < SKIP_TTL_MS) {
+    return NextResponse.json({ error: prevSkip.error, cached: true }, { status: 409 });
+  }
+  recentSkip.delete(failKey);
 
   const db = createAdminClient();
   const { data: contract } = await db
@@ -55,7 +74,7 @@ export async function POST(req: Request) {
   // thực hiện / hoàn thành (khớp bộ lọc ?drive=1 của /api/desktop/contracts).
   const driveReady = !!contract.client_signed_at || ["approved", "in_progress", "post_production", "completed"].includes(contract.status || "");
   if (!driveReady) {
-    return NextResponse.json({ error: "not_signed" }, { status: 409 });
+    return boQua(failKey, "not_signed");
   }
 
   // Album từ máy studio: studio TẮT đồng bộ Drive → chỉ trả cây thư mục để app
@@ -66,7 +85,7 @@ export async function POST(req: Request) {
   const linkMode = local ? await contractLinkMode(db, auth.ownerId, contract.id, local) : "drive";
   if (local && local.drive_sync === false && !contract.drive_folder_id) {
     const lt = await localContractTree(auth.ownerId, contract as ContractForDrive);
-    if ("error" in lt) return NextResponse.json({ error: lt.error }, { status: 409 });
+    if ("error" in lt) return boQua(failKey, lt.error);
     return NextResponse.json({
       driveSync: false,
       linkMode,
@@ -92,7 +111,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error }, { status: 502, headers: { "Retry-After": "300" } });
   }
   recentFail.delete(failKey);
-  if ("error" in tree) return NextResponse.json({ error: tree.error }, { status: 409 });
+  if ("error" in tree) return boQua(failKey, tree.error);
 
   const albums = await wireContractAlbums(auth.ownerId, contract as ContractForDrive, tree.tree);
 

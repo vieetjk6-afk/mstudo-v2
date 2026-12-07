@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner } from "@/lib/desktop/auth";
+import { durableAllowed } from "@/lib/rate-limit";
 import { buildXlsx, type Sheet } from "@/lib/desktop/xlsx";
 import { crewRoleLabel, loadCrewRoles } from "@/lib/crew-roles";
 
@@ -239,6 +240,15 @@ export async function GET(req: Request) {
     const phienBan = await docPhienBan(db, owner);
     if (phienBan !== null && params.get("have") === phienBan) {
       return new NextResponse(null, { status: 304, headers: { "Cache-Control": "no-store" } });
+    }
+    // Bản ĐẦY ĐỦ (kèm ảnh chữ ký) từ MÁY desktop: tối đa 4 lượt / máy / ngày.
+    // Desktop ≤1.2.3 mà lượt xuất hằng ngày hỏng ở bất kỳ bước nào (ghi file, một
+    // file Excel…) thì không lưu số phiên bản, nên cứ 10 phút lại tải lại NGUYÊN
+    // bản sao lưu — ~540 lượt/ngày, phần lớn egress Supabase của cả hệ thống. Đếm
+    // trước khi đọc bảng nào. Nút "Xuất ngay" trên web (phiên đăng nhập) không bị chặn.
+    if (!lite && auth.via === "device" && auth.deviceId) {
+      const ok = await durableAllowed(`desktop-backup:${auth.deviceId}`, 4, 24 * 3600_000, true);
+      if (!ok) return NextResponse.json({ error: "backup_rate_limited" }, { status: 429, headers: { "Retry-After": "7200" } });
     }
     // Bản lite không đọc cột chữ ký (ảnh data-URL, mỗi cái vài chục KB) — bỏ sau
     // khi đọc thì byte vẫn đã ra khỏi Supabase.
