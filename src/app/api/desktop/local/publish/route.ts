@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner } from "@/lib/desktop/auth";
-import { insertContractAlbum } from "@/lib/studio-drive";
-import { cleanLocalId, isFolderAlbum, loadStudioLocal, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
+import { CONTRACT_DRIVE_COLS, ensureContractDriveTree, insertContractAlbum, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
+import { cleanLocalId, isFolderAlbum, loadStudioLocal, publishFallback, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,8 @@ const MAX_FILES = 20_000;
  * App desktop (máy chính) đăng danh sách ảnh của MỘT hợp đồng:
  * Body { contractId, files: [{ local_id, role: "selection"|"delivery", name, thumb_id? }] }
  * — hoặc { albumId, files } cho album tạo từ thư mục (không hợp đồng).
+ * `create: true` (studio bấm "Đăng ảnh"): hợp đồng kiểu Drive chưa có album thì
+ * tạo album từ thư mục Drive ngay, không chờ hợp đồng sang "đang thực hiện".
  * Trả các album + khoá ký link để máy chủ ảnh trên máy phục vụ đúng album.
  */
 export async function POST(req: Request) {
@@ -47,12 +49,29 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: e instanceof Error ? e.message : "publish_failed" }, { status: 500 });
     }
   }
-  const { data: contract } = await db
-    .from("studio_contracts")
-    .select("id, owner_id, code, title, client_name, client_phone, event_date, drive_folder_id, selection_album_id, gallery_album_id")
-    .eq("id", body.contractId)
-    .maybeSingle();
+  const COLS = "id, owner_id, code, title, client_name, client_phone, event_date, drive_folder_id, selection_album_id, gallery_album_id";
+  const load = async () => (await db.from("studio_contracts").select(COLS).eq("id", body.contractId).maybeSingle()).data;
+  let contract = await load();
   if (!contract || contract.owner_id !== auth.ownerId) return NextResponse.json({ error: "not_found" }, { status: 404 });
+
+  if (body.create === true && publishFallback(st, contract) === "drive") {
+    const has = (r: "selection" | "delivery") => files.some((f) => f.role === r);
+    // Album giao khách khi ĐÃ có album chọn ảnh = chuyển chính album đó sang giao
+    // (đổi giai đoạn của khách) — để luồng trạng thái hợp đồng làm, không làm ở đây.
+    const phases = [
+      ...(has("selection") && !contract.selection_album_id ? (["selection"] as const) : []),
+      ...(has("delivery") && !contract.gallery_album_id && !contract.selection_album_id ? (["delivery"] as const) : []),
+    ];
+    if (phases.length) {
+      const { data: full } = await db.from("studio_contracts").select(CONTRACT_DRIVE_COLS).eq("id", contract.id).maybeSingle();
+      const tree = full ? await ensureContractDriveTree(auth.ownerId, full as ContractForDrive) : { error: "not_found" };
+      if ("error" in tree) {
+        return NextResponse.json({ error: tree.error === "not_connected" ? "drive_not_connected" : tree.error }, { status: 409 });
+      }
+      await wireContractAlbums(auth.ownerId, full as ContractForDrive, tree.tree, { phases: [...phases], force: true });
+      contract = (await load()) ?? contract;
+    }
+  }
 
   const label = [contract.code, contract.client_name].filter(Boolean).join(" · ") || contract.title || "Hợp đồng";
   try {

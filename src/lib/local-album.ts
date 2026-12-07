@@ -360,9 +360,12 @@ export function cleanLocalId(s: unknown): string | null {
 const nameKey = (n: string) => n.trim().toLowerCase();
 
 export type PublishResult = {
-  albums: { id: string; role: "selection" | "delivery"; count: number; matched: number; token: string; slug: string | null }[];
+  /** count = ảnh trong album; matched = ảnh album ghép được với file trên máy; local = file trên máy của album. */
+  albums: { id: string; role: "selection" | "delivery"; count: number; matched: number; local?: number; token: string; slug: string | null }[];
   fallback: "drive" | "thumb";
   hostname: string;
+  /** Vai có ảnh trên máy nhưng CHƯA có album (kiểu Drive: album tạo theo trạng thái hợp đồng). */
+  waiting?: ("selection" | "delivery")[];
 };
 
 /**
@@ -380,7 +383,11 @@ type Contract = { id: string; owner_id: string; drive_folder_id?: string | null;
  * Album dùng ĐỒNG BỘ DRIVE (ảnh đã lên Drive studio qua luồng cũ): chỉ ghép tên
  * file trên máy ↔ ảnh trong album (theo giai đoạn của nguồn) → bản đồ local_id.
  */
-async function mapDriveAlbum(db: any, albumId: string, files: PublishFile[]): Promise<{ rows: { album_id: string; drive_file_id: string; local_id: string }[]; count: number }> {
+async function mapDriveAlbum(
+  db: any,
+  albumId: string,
+  files: PublishFile[]
+): Promise<{ rows: { album_id: string; drive_file_id: string; local_id: string }[]; count: number; stages: Set<string> }> {
   const [{ data: sources }, photos] = await Promise.all([
     db.from("album_sources").select("id, stage").eq("album_id", albumId),
     fetchAllPhotos(db, albumId, "drive_file_id, name, source_id"),
@@ -398,7 +405,7 @@ async function mapDriveAlbum(db: any, albumId: string, files: PublishFile[]): Pr
     const lid = (st ? byKey.get(`${st}|${nameKey(p.name || "")}`) : undefined) ?? (st ? undefined : byName.get(nameKey(p.name || "")));
     if (lid) rows.push({ album_id: albumId, drive_file_id: p.drive_file_id, local_id: lid });
   }
-  return { rows, count: photos.length };
+  return { rows, count: photos.length, stages: new Set(stage.values()) };
 }
 
 /**
@@ -456,6 +463,7 @@ export async function publishLocal(
   const fallback = publishFallback(st, contract);
   const roles: ("selection" | "delivery")[] = ["selection", "delivery"];
   const out: PublishResult["albums"] = [];
+  const waiting: ("selection" | "delivery")[] = [];
   const staleThumbs: string[] = [];
 
   const mark = async (albumId: string) =>
@@ -474,11 +482,25 @@ export async function publishLocal(
     for (const [albumId, rs] of groups) {
       const mine = files.filter((f) => rs.includes(f.role));
       if (!mine.length) continue;
-      const { rows, count } = await mapDriveAlbum(db, albumId, mine);
+      const { rows, count, stages } = await mapDriveAlbum(db, albumId, mine);
       await replaceLocalMap(db, albumId, rows);
       await mark(albumId);
-      out.push({ id: albumId, role: rs.includes("delivery") ? "delivery" : "selection", count, matched: rows.length, token: albumToken(st.secret, albumId), slug: null });
+      // Album chưa có nguồn của vai đó (album chọn ảnh chưa chuyển sang giao khách)
+      // → file vai đó chưa ghép được: không tính vào "local", báo là đang chờ album.
+      const live = stages.size ? rs.filter((r) => stages.has(r)) : rs;
+      for (const r of rs) if (!live.includes(r) && files.some((f) => f.role === r)) waiting.push(r);
+      out.push({
+        id: albumId,
+        role: rs.includes("delivery") ? "delivery" : "selection",
+        count,
+        matched: rows.length,
+        local: mine.filter((f) => live.includes(f.role)).length,
+        token: albumToken(st.secret, albumId),
+        slug: null,
+      });
     }
+    const covered = new Set([...groups.values()].flat());
+    waiting.push(...roles.filter((r) => !covered.has(r) && files.some((f) => f.role === r)));
   } else {
     for (const role of roles) {
       const mine = files.filter((f) => f.role === role);
@@ -495,7 +517,7 @@ export async function publishLocal(
       if (rows.length) await noteThumbAlbum(db, contract.id, albumId);
       await replaceLocalMap(db, albumId, rows);
       await mark(albumId);
-      out.push({ id: albumId, role, count: rows.length, matched: rows.length, token: albumToken(st.secret, albumId), slug: null });
+      out.push({ id: albumId, role, count: rows.length, matched: rows.length, local: mine.length, token: albumToken(st.secret, albumId), slug: null });
     }
   }
 
@@ -504,7 +526,7 @@ export async function publishLocal(
     for (const a of out) a.slug = ((slugs ?? []) as any[]).find((s) => s.id === a.id)?.slug ?? null;
   }
   await trashThumbs(staleThumbs).catch(() => undefined);
-  return { albums: out, fallback, hostname: st.hostname };
+  return { albums: out, fallback, hostname: st.hostname, waiting };
 }
 
 /**

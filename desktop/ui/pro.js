@@ -498,8 +498,18 @@
     renderFolders();
   }
 
-  const EMPTY = "Thư mục chưa có ảnh.";
+  const EMPTY = "Thư mục chưa có ảnh";
   const SAME = "Không có gì mới.";
+  const ROLE_VI = { selection: "chọn ảnh", delivery: "giao khách" };
+  /** Báo rõ đã xem thư mục nào — studio biết vì sao app không thấy ảnh. */
+  const emptyMsg = (scans, thumbMode) => scans.length
+    ? `${EMPTY}${thumbMode ? " JPG/PNG" : ""} (đã xem: ${scans.map((x) => shortPath(x.abs)).join(", ")}). App chỉ lấy ảnh nằm ngay trong thư mục, không lấy thư mục con.`
+    : `${EMPTY}: hợp đồng không có thư mục chọn ảnh / giao khách — bấm “Thư mục…” để chọn.`;
+  const PUB_ERR = {
+    not_main_device: "Máy này không còn là máy chính.",
+    drive_not_connected: "Chưa kết nối Google Drive của studio — kết nối ở trang Đồng bộ & sao lưu, hoặc tắt “Đồng bộ ảnh lên Google Drive của studio”.",
+    manual_album_mode: "Hợp đồng này đang ở chế độ “Nhập link ảnh riêng” trên mstudo — không lấy ảnh từ máy được.",
+  };
 
   /**
    * Ảnh thu nhỏ: tạo sẵn cache máy chủ ảnh; thumbMode → tải bản 1280px lên Drive
@@ -569,7 +579,8 @@
     const thumbMode = plan.driveSync === false;
     const { scans, roots } = P.contractSources({ tree: plan.tree, thumbMode, base, custom, join });
     const files = P.publishFiles(await scanAll(scans), { thumbMode });
-    const sig = P.signature(files) + "|" + roots.map((r) => r.base + (r.mount || "")).join(",");
+    // Album id trong chữ ký: hợp đồng vừa có album (sang "đang thực hiện") → đăng lại.
+    const sig = P.signature(files) + "|" + roots.map((r) => r.base + (r.mount || "")).join(",") + "|" + (plan.selectionAlbumId || "") + (plan.galleryAlbumId || "");
     const prev = cfg.local.published[c.id];
     if (!manual && prev && prev.sig === sig) return SAME;
     // Chưa có ảnh và chưa từng có album → không gọi máy chủ (không tạo album rỗng).
@@ -577,21 +588,39 @@
     if (!files.length && !hadAlbums) {
       cfg.local.published[c.id] = { roots, albums: [], sig, at: Date.now() };
       saveCfg();
-      return EMPTY;
+      return emptyMsg(scans, thumbMode);
     }
 
     const known = await prepareThumbs(c.id, files, thumbMode, { contractId: c.id }, S.contractLabel(c));
     const list = files
       .filter((f) => !thumbMode || known[f.local_id]?.id)
       .map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: thumbMode ? known[f.local_id].id : null }));
-    const r = await post("/api/desktop/local/publish", { contractId: c.id, files: list });
-    if (r.status >= 400) throw new Error(r.j?.error === "not_main_device" ? "Máy này không còn là máy chính." : "Máy chủ từ chối: " + (r.j?.error || r.status));
-    cfg.local.published[c.id] = { roots, albums: r.j.albums || [], sig, at: Date.now() };
+    const r = await post("/api/desktop/local/publish", { contractId: c.id, files: list, create: !!manual });
+    if (r.status >= 400) throw new Error(PUB_ERR[r.j?.error] || "Máy chủ từ chối: " + (r.j?.error || r.status));
+    const albums = r.j.albums || [];
+    const waiting = r.j.waiting || [];
+    // Kiểu Drive: ảnh chưa lên Drive hết → chưa ghép đủ; không chốt chữ ký để lượt sau ghép tiếp.
+    // Thử ghép tiếp tối đa 6 giờ (tên file khác nhau thì không bao giờ ghép đủ).
+    const pendingDrive = r.j.fallback === "drive" && albums.some((a) => a.local != null && a.matched < a.local);
+    const pendingSince = pendingDrive ? (prev?.pendingSince || Date.now()) : 0;
+    const retry = pendingDrive && Date.now() - pendingSince < 6 * 3600_000;
+    cfg.local.published[c.id] = { roots, albums, sig: retry ? "" : sig, at: Date.now(), ...(pendingSince ? { pendingSince } : {}) };
     saveCfg();
     await restartServer();
     const skipped = files.length - list.length;
-    if (!(r.j.albums || []).length) return EMPTY;
-    return `Đã đăng ${list.length} ảnh${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}: ${(r.j.albums || []).map((a) => `${a.role === "delivery" ? "giao khách" : "chọn ảnh"} ${a.matched}/${a.count}`).join(", ")}.`;
+    const parts = [];
+    if (!files.length) parts.push(emptyMsg(scans, thumbMode));
+    else if (albums.length) {
+      parts.push(`Đã đăng — ${albums.map((a) => `album ${ROLE_VI[a.role]}: ${a.matched}/${a.local ?? a.count} ảnh`).join(", ")}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.`);
+      if (pendingDrive) parts.push("Ảnh chưa lên Google Drive hết — app tự ghép thêm sau khi đồng bộ Drive xong.");
+    }
+    if (waiting.length) {
+      const n = files.filter((f) => waiting.includes(f.role)).length;
+      parts.push(manual
+        ? `${n} ảnh ${waiting.map((w) => ROLE_VI[w]).join(" / ")} chưa có album: album giao khách tạo khi hợp đồng chuyển sang giao khách trên mstudo.`
+        : `${n} ảnh ${waiting.map((w) => ROLE_VI[w]).join(" / ")} trên máy nhưng hợp đồng chưa có album (album tự tạo khi hợp đồng sang “Đang thực hiện”). Bấm “Đăng ảnh” để tạo ngay.`);
+    }
+    return parts.join(" ") || emptyMsg(scans, thumbMode);
   }
 
   // ─── Album từ thư mục (không hợp đồng) ───────────────────────────────────
@@ -624,7 +653,7 @@
     saveCfg();
     await restartServer();
     const skipped = files.length - list.length;
-    return list.length ? `Đã đăng ${list.length} ảnh${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.` : EMPTY;
+    return list.length ? `Đã đăng ${list.length} ảnh${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.` : files.length ? "Chưa tải được ảnh thu nhỏ nào lên Drive mstudo — thử “Đăng lại” sau." : emptyMsg([{ abs: f.path }], true);
   }
 
   function renderFolders() {
@@ -695,7 +724,7 @@
   // đây mỗi 4 phút ghi lại cả chục dòng "chưa có album").
   const lastMsg = new Map();
   const note = (key, label, msg, kind) => {
-    if (msg === SAME || msg === EMPTY || lastMsg.get(key) === msg) return;
+    if (msg === SAME || String(msg).startsWith(EMPTY) || lastMsg.get(key) === msg) return;
     lastMsg.set(key, msg);
     log(`Album từ máy studio · ${label}: ${msg}`, kind);
   };

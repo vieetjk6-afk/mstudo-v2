@@ -182,6 +182,7 @@ export default function StudioDriveCard() {
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5 text-sm" style={{ color: "#4caf72" }}>
               <Check size={16} /> Đã kết nối Google Drive
+              {state.account?.email ? <span style={{ color: "var(--tx2, inherit)" }}> · {state.account.email}</span> : null}
             </span>
             <button onClick={disconnect} disabled={busy} className="btn-ghost text-xs">
               Ngắt kết nối

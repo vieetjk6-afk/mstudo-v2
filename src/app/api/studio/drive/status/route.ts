@@ -14,7 +14,7 @@ async function owner() {
 export async function GET() {
   const p = await owner();
   if (!p) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  return NextResponse.json(await studioDriveStatus(p.id));
+  return NextResponse.json(await studioDriveStatus(p.id, { withAccount: true }));
 }
 
 /** Lưu tên thư mục gốc và/hoặc mẫu thư mục. Body: { rootFolderName?, template? }. */
@@ -24,7 +24,7 @@ export async function PUT(req: Request) {
   const body = await req.json().catch(() => ({}));
   if (typeof body.rootFolderName === "string") await setRootFolderName(p.id, body.rootFolderName);
   if (body.template) await setFolderTemplate(p.id, body.template);
-  return NextResponse.json(await studioDriveStatus(p.id));
+  return NextResponse.json(await studioDriveStatus(p.id, { withAccount: true }));
 }
 
 /** Ngắt kết nối Drive của studio. */

@@ -96,6 +96,11 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - **Album từ thư mục không có hợp đồng** (thẻ “Album từ thư mục”): chọn thư mục + tên + loại (chọn ảnh / giao khách) → `POST /api/desktop/local/folder-album` tạo album + `album_local` (contract_id null, dự phòng luôn là ảnh thu nhỏ trên Drive mstudo, thư mục “thu-nho album <id>”) → đăng ảnh như hợp đồng (`/local/upload-sessions` và `/local/publish` nhận `albumId`). Có Sao chép link / Mở album / Đăng lại / Bỏ; tự đăng lại khi thư mục đổi. Album vẫn quản lý được trên web như album thường.
 - “Mở album” mở đúng link khách (`/a/<slug>` album chọn, `/album/<slug>` album giao), hợp đồng có 2 album thì hỏi chọn; nhật ký không còn lặp “Đã đăng 0 ảnh” (thư mục trống / không đổi thì im lặng).
 
+**Bổ sung 1.4.2**
+- Hiện **tài khoản Google** đang kết nối Drive (app: dòng “Google Drive của studio”; web: trang Đồng bộ Drive) — `about.get` (chạy được với scope `drive.file`), nhớ tạm 10 phút. Kết nối lại bằng tài khoản KHÁC → bỏ thư mục gốc cũ (nằm ở tài khoản kia), lần đồng bộ sau tạo gốc mới.
+- “Đăng ảnh” (bấm tay) với hợp đồng kiểu Drive chưa có album → tạo album chọn ảnh (và album giao khách nếu chưa có album nào) từ thư mục Drive ngay (`create: true` → `wireContractAlbums`), không chờ hợp đồng sang “Đang thực hiện”. Không tự chuyển album chọn ảnh sang giao khách — việc đó vẫn theo trạng thái hợp đồng.
+- Báo đúng lý do thay vì “Thư mục chưa có ảnh”: thư mục đã xem (thật sự trống); ảnh trên máy nhưng hợp đồng chưa có album (`waiting`); ảnh chưa lên Drive hết (`matched < local` — app tự ghép lại mỗi lượt, tối đa 6 giờ). Chữ ký đăng ảnh gồm cả id album → hợp đồng vừa có album là đăng lại.
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 

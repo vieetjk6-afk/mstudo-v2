@@ -155,6 +155,12 @@ export default function StudioDriveV2() {
                     ? `Hợp đồng đã ký tự đồng bộ vào thư mục gốc “${state.rootFolderName || "MStudo"}”.`
                     : "Chọn tài khoản Google chứa ảnh của studio. Chỉ làm một lần."}
                 </p>
+                {state?.connected && state.account?.email ? (
+                  <p className="mt-0.5 truncate text-[13px]" style={{ color: "var(--tx2)" }}>
+                    Tài khoản: <b>{state.account.email}</b>
+                    {state.account.name ? ` · ${state.account.name}` : ""}
+                  </p>
+                ) : null}
               </div>
             </div>
             {state?.configured ? (
