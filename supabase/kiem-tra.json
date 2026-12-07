@@ -61,6 +61,7 @@
     "migrations/tim_theo_chu.sql",
     "migrations/yeu_cau_sua_anh.sql",
     "migrations/dong_bo_album_gom.sql",
+    "migrations/album_may_studio.sql",
     "migrations/phan_quyen_vai_tro_hop_dong.sql"
   ],
   "muc": [
@@ -1093,6 +1094,19 @@
       "cot": [
         "studio_contracts.drive_resync_pending_at"
       ]
+    },
+    {
+      "file": "migrations/album_may_studio.sql",
+      "mo_ta": "Album từ máy studio (MStudo Desktop 1.4): máy chính + Cloudflare Tunnel, bản đồ ảnh trên máy, cài đặt đồng bộ Drive / định dạng tên thư mục (chạy SAU schema.sql, desktop_devices)",
+      "bang": [
+        "album_local",
+        "album_local_photos",
+        "contract_local",
+        "local_thumb_albums",
+        "local_thumb_folders",
+        "studio_local"
+      ],
+      "cot": []
     }
   ]
 }

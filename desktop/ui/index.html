@@ -50,27 +50,46 @@
     </div>
   </main>
 
-  <!-- ── Màn 3: Trạng thái đồng bộ ───────────────────────────────────────
-       Quản lý studio làm trên webapp. App máy tính chỉ giữ những việc trình
-       duyệt không làm được: lưu hợp đồng & sao lưu Excel vào ổ máy, quét thư
-       mục ảnh/video trên máy để tải lên Google Drive, chạy ngầm dưới khay. -->
+  <!-- ── Màn 3: Bảng điều khiển — menu trái + các trang ─────────────────
+       Quản lý studio làm trên webapp. App máy tính giữ những việc trình duyệt
+       không làm được: lưu hợp đồng & sao lưu vào ổ máy, đồng bộ ảnh/video hợp
+       đồng lên Drive, và các công cụ ảnh chạy NGAY TRÊN MÁY (không tốn máy chủ). -->
   <main id="screen-main" class="screen hidden">
-    <div class="content-top">
-      <div class="content-title">Đồng bộ &amp; sao lưu</div>
-      <div class="content-actions">
-        <span class="top-right" id="topStatus"></span>
-        <button id="btnOpenWeb" class="btn small primary">Mở mstudo trên trình duyệt</button>
-      </div>
-    </div>
-    <div class="content-body">
-      <div id="planBanner" class="banner hidden">
-        Gói Studio đã hết hạn — đồng bộ tạm dừng, hợp đồng bị khóa. File đã lưu trên máy vẫn giữ nguyên.
-      </div>
-      <div id="updateBanner" class="banner update hidden">
-        <span id="updateText">Đã có phiên bản mới.</span>
-        <button id="btnUpdate" class="btn small primary" style="margin-left:12px">Tải bản cập nhật</button>
-      </div>
+    <aside class="side">
+      <div class="side-brand"><span class="logo">M</span> MStudo Desktop</div>
+      <nav class="side-nav" id="sideNav">
+        <div class="side-group">Đồng bộ</div>
+        <button class="side-item active" data-page="sync"><span class="ico">⟳</span> Đồng bộ &amp; sao lưu</button>
+        <div class="side-group">Công cụ ảnh</div>
+        <button class="side-item" data-page="card"><span class="ico">▣</span> Chép ảnh từ thẻ nhớ</button>
+        <button class="side-item" data-page="filter"><span class="ico">☰</span> Lọc ảnh theo tên</button>
+        <button class="side-item" data-page="raw"><span class="ico">◩</span> Xuất JPG từ RAW</button>
+        <div class="side-group">Studio</div>
+        <button class="side-item" data-page="local"><span class="ico">⇪</span> Album từ máy studio</button>
+        <button class="side-item" data-page="adobe"><span class="ico">⚙</span> Tối ưu phần mềm Adobe</button>
+      </nav>
+      <div class="side-foot" id="sideFoot"></div>
+    </aside>
 
+    <section class="main-col">
+      <div class="content-top">
+        <div class="content-title" id="contentTitle">Đồng bộ &amp; sao lưu</div>
+        <div class="content-actions">
+          <span class="top-right" id="topStatus"></span>
+          <button id="btnOpenWeb" class="btn small primary">Mở mstudo trên trình duyệt</button>
+        </div>
+      </div>
+      <div class="content-body">
+        <div id="planBanner" class="banner hidden">
+          Gói Studio đã hết hạn — đồng bộ tạm dừng, hợp đồng bị khóa. File đã lưu trên máy vẫn giữ nguyên.
+        </div>
+        <div id="updateBanner" class="banner update hidden">
+          <span id="updateText">Đã có phiên bản mới.</span>
+          <button id="btnUpdate" class="btn small primary" style="margin-left:12px">Tải bản cập nhật</button>
+        </div>
+
+        <!-- ═══ Trang: Đồng bộ & sao lưu ═══ -->
+        <div class="page" id="page-sync">
       <div class="grid">
         <div class="card stat"><div class="stat-label">Lần đồng bộ cuối</div><div class="stat-value" id="stSync">—</div></div>
         <div class="card stat"><div class="stat-label">Hợp đồng đã lưu về máy</div><div class="stat-value" id="stContracts">0</div></div>
@@ -128,9 +147,185 @@
         <p class="muted" id="deviceInfo"></p>
         <button id="btnDisconnect" class="btn danger small">Ngắt kết nối thiết bị này</button>
       </div>
-    </div>
+        </div>
+
+        <!-- ═══ Trang: Chép ảnh từ thẻ nhớ ═══ -->
+        <div class="page hidden" id="page-card">
+          <p class="lead">Cắm thẻ nhớ là app hỏi có chép không. Ảnh xếp theo ngày chụp: <code>2026/Thang 12/Ngay 06-12/Photo/JPG</code>, <code>Photo/RAW</code> và <code>Video</code>. Thẻ nhớ chỉ được đọc, không bao giờ bị xoá hay sửa.</p>
+          <div class="card">
+            <div class="row-between"><h2>Thẻ nhớ đang cắm</h2>
+              <div class="row-gap"><button id="cardRefresh" class="btn small">↻ Tìm lại</button><button id="cardPickManual" class="btn small">Chọn thư mục thẻ…</button></div>
+            </div>
+            <div id="cardList" class="item-list"><p class="muted">Chưa thấy thẻ nhớ nào (ổ có thư mục DCIM).</p></div>
+            <div id="cardProgress" class="task-progress hidden">
+              <div class="sync-head"><span id="cardProgTitle">Đang chép…</span><span id="cardProgPct" class="sync-pct">0%</span></div>
+              <div class="sync-bar"><div id="cardProgFill" class="sync-bar-fill"></div></div>
+              <div class="row-between" style="margin:6px 0 0"><span id="cardProgMeta" class="muted"></span><button id="cardCancel" class="btn small danger">Dừng</button></div>
+            </div>
+            <div id="cardResult" class="result hidden"></div>
+          </div>
+          <div class="card">
+            <h2>Thư mục lưu</h2>
+            <label>Thư mục gốc lưu ảnh (mặc định)</label>
+            <div class="folder-row"><code id="cardRoot" class="folder-path">Chưa chọn thư mục</code><button id="cardPickRoot" class="btn small">Chọn thư mục…</button></div>
+            <p class="hint">Phải nằm ngoài thẻ nhớ. Ví dụ: <code>D:\Anh</code> → <code>D:\Anh\2026\Thang 12\Ngay 06-12\Photo\JPG</code></p>
+            <label>Thư mục sao lưu (không bắt buộc)</label>
+            <div class="folder-row"><code id="cardBackup" class="folder-path">Không sao lưu</code><button id="cardPickBackup" class="btn small">Chọn thư mục…</button><button id="cardClearBackup" class="btn small">Bỏ</button></div>
+            <p class="hint">Bản thứ hai, nên chọn trên ổ khác. Mỗi lần chép app sẽ hỏi có chép thêm bản sao lưu không.</p>
+          </div>
+          <div class="card">
+            <h2>An toàn &amp; tự động</h2>
+            <label class="check"><input type="checkbox" id="cardVerify" /> Kiểm tra lại sau khi chép <span class="hint">— đọc lại từng bản chép và so với thẻ, để biết khi nào format thẻ được.</span></label>
+            <label class="check"><input type="checkbox" id="cardAsk" /> Hỏi khi cắm thẻ nhớ <span class="hint">— app đang mở hoặc ở khay, cắm thẻ có DCIM thì hỏi có chép không. Không bao giờ tự chép khi chưa hỏi.</span></label>
+            <label class="check"><input type="checkbox" id="cardSuggest" /> Gợi ý chép vào thư mục hợp đồng chụp cùng ngày</label>
+          </div>
+        </div>
+
+        <!-- ═══ Trang: Lọc ảnh theo tên ═══ -->
+        <div class="page hidden" id="page-filter">
+          <p class="lead">Lấy danh sách ảnh khách chọn (từ album mstudo hoặc dán tên) rồi <b>chép</b> đúng những ảnh đó từ thư mục trên máy sang thư mục mới. Ảnh gốc không bị di chuyển.</p>
+          <div class="card">
+            <h2>1. Danh sách ảnh khách chọn</h2>
+            <div class="seg" id="filterMode">
+              <button data-mode="album" class="active">Album khách chọn</button>
+              <button data-mode="paste">Dán danh sách tên</button>
+            </div>
+            <div id="filterAlbumBox">
+              <div class="folder-row"><select id="filterAlbum" class="select"><option value="">— Chọn album —</option></select><button id="filterAlbumReload" class="btn small">↻</button></div>
+            </div>
+            <div id="filterPasteBox" class="hidden">
+              <textarea id="filterPaste" class="textarea" rows="5" placeholder="IMG_0012, IMG_0045&#10;IMG_0101.jpg&#10;…"></textarea>
+            </div>
+            <p id="filterNamesInfo" class="hint"></p>
+          </div>
+          <div class="card">
+            <h2>2. Thư mục ảnh trên máy</h2>
+            <div class="folder-row"><code id="filterSrc" class="folder-path">Chưa chọn thư mục</code><button id="filterPickSrc" class="btn small">Chọn thư mục…</button></div>
+            <label class="check"><input type="checkbox" id="filterRecursive" checked /> Tìm cả trong thư mục con</label>
+            <div class="checks-inline">
+              <label class="check"><input type="checkbox" id="filterKindPhoto" checked /> JPG / ảnh</label>
+              <label class="check"><input type="checkbox" id="filterKindRaw" checked /> RAW</label>
+              <label class="check"><input type="checkbox" id="filterKindVideo" checked /> Video</label>
+              <label class="check"><input type="checkbox" id="filterXmp" checked /> Kèm file .xmp</label>
+            </div>
+          </div>
+          <div class="card">
+            <h2>3. Chép vào</h2>
+            <div class="folder-row"><code id="filterDest" class="folder-path">Chưa chọn thư mục</code><button id="filterPickDest" class="btn small">Chọn thư mục…</button></div>
+            <div class="row-gap" style="margin-top:14px"><button id="filterScan" class="btn small">Tìm ảnh</button><button id="filterRun" class="btn small primary" disabled>Chép ảnh</button></div>
+            <div id="filterSummary" class="result hidden"></div>
+            <div id="filterProgress" class="task-progress hidden">
+              <div class="sync-head"><span id="filterProgTitle">Đang chép…</span><span id="filterProgPct" class="sync-pct">0%</span></div>
+              <div class="sync-bar"><div id="filterProgFill" class="sync-bar-fill"></div></div>
+              <div class="row-between" style="margin:6px 0 0"><span id="filterProgMeta" class="muted"></span><button id="filterCancel" class="btn small danger">Dừng</button></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ Trang: Xuất JPG từ RAW ═══ -->
+        <div class="page hidden" id="page-raw">
+          <p class="lead">Lấy ảnh JPG có sẵn bên trong file RAW — rất nhanh, không nén lại nên chất lượng giữ nguyên. Dùng khi khách cần file gốc mà chỉ có RAW.</p>
+          <div class="card">
+            <h2>Thư mục RAW</h2>
+            <div class="folder-row"><code id="rawSrc" class="folder-path">Chưa chọn thư mục</code><button id="rawPickSrc" class="btn small">Chọn thư mục…</button></div>
+            <label class="check"><input type="checkbox" id="rawRecursive" checked /> Tìm cả trong thư mục con</label>
+            <label class="check"><input type="checkbox" id="rawSkipJpeg" checked /> Bỏ qua ảnh đã có JPG cùng tên</label>
+            <div id="rawExts" class="checks-inline"></div>
+          </div>
+          <div class="card">
+            <h2>Xuất vào</h2>
+            <div class="seg" id="rawDestMode">
+              <button data-mode="custom" class="active">Thư mục tự chọn</button>
+              <button data-mode="contract">JPG Goc của hợp đồng</button>
+            </div>
+            <div id="rawDestCustom" class="folder-row"><code id="rawDest" class="folder-path">Chưa chọn thư mục</code><button id="rawPickDest" class="btn small">Chọn thư mục…</button></div>
+            <div id="rawDestContract" class="folder-row hidden"><select id="rawContract" class="select"><option value="">— Chọn hợp đồng —</option></select></div>
+            <div class="row-gap" style="margin-top:14px"><button id="rawRun" class="btn small primary">Xuất JPG</button></div>
+            <div id="rawProgress" class="task-progress hidden">
+              <div class="sync-head"><span id="rawProgTitle">Đang xuất…</span><span id="rawProgPct" class="sync-pct">0%</span></div>
+              <div class="sync-bar"><div id="rawProgFill" class="sync-bar-fill"></div></div>
+              <div class="row-between" style="margin:6px 0 0"><span id="rawProgMeta" class="muted"></span><button id="rawCancel" class="btn small danger">Dừng</button></div>
+            </div>
+            <div id="rawResult" class="result hidden"></div>
+          </div>
+          <div class="note">ⓘ <b>Ảnh gốc luôn nguyên vẹn.</b> RAW chỉ được đọc. JPG tạo ra nằm trong thư mục bạn chọn, không ghi đè file có sẵn. Một số máy (vài đời Sony, Fujifilm) chỉ nhúng ảnh khoảng 1600–1920px — app sẽ báo rõ những ảnh đó.</div>
+        </div>
+
+        <!-- ═══ Trang: Album từ máy studio ═══ -->
+        <div class="page hidden" id="page-local">
+          <p class="lead">Khách xem và tải ảnh <b>thẳng từ máy này</b> qua đường truyền riêng của mstudo (Cloudflare) — không phải chờ tải lên Drive. Máy tắt thì album tự chuyển sang ảnh trên Drive.</p>
+          <div class="card">
+            <div class="row-between"><h2>Máy chính chứa ảnh</h2><span id="localBadge" class="badge">—</span></div>
+            <div id="localMainBox" class="muted">Đang kiểm tra…</div>
+            <div class="row-gap" style="margin-top:12px">
+              <button id="localRegister" class="btn small primary hidden">Đặt máy này làm máy chính</button>
+              <button id="localRestart" class="btn small hidden">↻ Khởi động lại kết nối</button>
+              <button id="localReset" class="btn small danger hidden">Làm lại (đổi máy chính)</button>
+            </div>
+            <ul id="localLog" class="log hidden" style="max-height:120px"></ul>
+          </div>
+          <div class="card">
+            <h2>Cài đặt</h2>
+            <label class="check"><input type="checkbox" id="localDriveSync" /> Đồng bộ ảnh lên Google Drive của studio
+              <span class="hint" id="localDriveSyncHint"></span></label>
+            <label>Link album mặc định cho hợp đồng</label>
+            <div class="seg" id="localModeSeg">
+              <button data-mode="drive">Link Google Drive</button>
+              <button data-mode="local">Link máy studio</button>
+            </div>
+            <label style="margin-top:12px">Tên thư mục hợp đồng <span class="hint">— áp dụng cho hợp đồng mới, tự bỏ dấu</span></label>
+            <div class="folder-row">
+              <input id="localFormat" type="text" maxlength="120" placeholder="Hop dong {ma} - {khach} - {sdt}" spellcheck="false" />
+              <button id="localFormatSave" class="btn small">Lưu</button>
+            </div>
+            <p class="hint">Ô ghép: {ma} mã HĐ · {khach} tên khách · {sdt} · {ngay} 06-12-2026 · {nam} · {thang} · {tieude}. Để trống = tên mặc định.</p>
+          </div>
+          <div class="card">
+            <div class="row-between"><h2>Hợp đồng</h2><button id="localReload" class="btn small">↻ Tải lại</button></div>
+            <p class="hint">Hợp đồng dùng <b>link máy studio</b> tự đăng ảnh mỗi khi thư mục JPG Goc / File ChinhSua thay đổi (app đang chạy). Đổi kiểu link riêng từng hợp đồng ở đây.</p>
+            <div id="localContracts" class="item-list"><p class="muted">Chưa có hợp đồng.</p></div>
+            <div id="localProgress" class="task-progress hidden">
+              <div class="sync-head"><span id="localProgTitle">Đang chuẩn bị ảnh…</span><span id="localProgPct" class="sync-pct">0%</span></div>
+              <div class="sync-bar"><div id="localProgFill" class="sync-bar-fill"></div></div>
+              <div class="row-between" style="margin:6px 0 0"><span id="localProgMeta" class="muted"></span><button id="localCancel" class="btn small danger">Dừng</button></div>
+            </div>
+          </div>
+          <div class="note">ⓘ Máy chủ ảnh chỉ <b>đọc</b>, chỉ trả ảnh trong thư mục album đã đăng (link có chữ ký theo album), chỉ nghe trong máy (127.0.0.1). Ảnh đi thẳng máy studio → Cloudflare → khách, không qua máy chủ mstudo. Tốn mạng <b>tải lên</b> của studio khi khách xem.</div>
+        </div>
+
+        <!-- ═══ Trang: Tối ưu Adobe ═══ -->
+        <div class="page hidden" id="page-adobe">
+          <p class="lead">Kiểm tra máy và cài đặt cho <b>Lightroom Classic, Photoshop, Camera Raw</b>. App không sửa file cài đặt của Adobe; những thay đổi trên Windows đều lưu lại để khôi phục.</p>
+          <div class="card">
+            <div class="row-between"><h2>Máy này</h2><button id="adobeScan" class="btn small primary">Kiểm tra máy</button></div>
+            <div id="adobeInfo" class="muted">Bấm “Kiểm tra máy” (mất vài giây).</div>
+          </div>
+          <div class="card">
+            <h2>Gợi ý</h2>
+            <div id="adobeRecs" class="item-list"><p class="muted">Chưa kiểm tra.</p></div>
+          </div>
+          <div class="card">
+            <h2>Khi mở Lightroom</h2>
+            <label class="check"><input type="checkbox" id="adobeWatch" /> Tự tắt app nền của Adobe khi Lightroom đang mở</label>
+            <div class="folder-row"><span class="muted">Chờ</span><input id="adobeDelay" type="number" min="15" max="900" step="5" style="width:90px" /><span class="muted">giây sau khi Lightroom mở (để nhận bản quyền xong)</span></div>
+            <div id="adobeProcs" class="checks-inline"></div>
+            <label class="check hidden" id="adobePrioRow"><input type="checkbox" id="adobePrio" /> Đặt ưu tiên CPU “Cao” cho Lightroom</label>
+            <p class="hint">Không bao giờ tắt Lightroom, Photoshop, Bridge. Nhóm “thêm” (Creative Cloud, Adobe Desktop Service…) có thể làm Creative Cloud hỏi đăng nhập lại khi mở lần sau.</p>
+            <div class="row-gap"><button id="adobeKillNow" class="btn small">Tắt app nền ngay</button></div>
+          </div>
+          <div class="card">
+            <div class="row-between"><h2>Đã thay đổi</h2><button id="adobeRestore" class="btn small">Khôi phục tất cả</button></div>
+            <div id="adobeChanges" class="muted">Chưa thay đổi gì.</div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
+  <script src="tools-core.js"></script>
   <script src="app.js"></script>
+  <script src="tools.js"></script>
+  <script src="pro-core.js"></script>
+  <script src="pro.js"></script>
 </body>
 </html>

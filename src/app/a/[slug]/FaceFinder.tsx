@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ScanFace, Upload, X } from "lucide-react";
-import { thumbnailUrl } from "@/lib/drive";
+import { useAlbumImg } from "./album-img";
 import { faceCrop, type PersonChip } from "@/lib/face-people";
 import { conDangQuet, type TienDoQuet } from "@/lib/face-pending";
 import { useLang } from "@/lib/i18n";
@@ -48,6 +48,7 @@ export default function FaceFinder({
    */
   scan?: TienDoQuet | null;
 }) {
+  const img = useAlbumImg();
   const { t } = useLang();
   const [expanded, setExpanded] = useState(false);
   // Đường "gửi một ảnh của mình" — logic chung với ngăn kéo của giao diện mới.
@@ -117,7 +118,7 @@ export default function FaceFinder({
               >
                 {drive ? (
                   <img
-                    src={thumbnailUrl(drive, 400)}
+                    src={img.thumb(drive, 400)}
                     alt={p.name || t("faceOnePerson")}
                     loading="lazy"
                     className="block w-full"

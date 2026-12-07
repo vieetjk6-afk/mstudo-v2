@@ -1,9 +1,14 @@
-// MStudo Desktop — client Windows: tự lưu hợp đồng + sao lưu dữ liệu studio.
+// MStudo Desktop — client Windows + macOS: tự lưu hợp đồng, sao lưu dữ liệu
+// studio, công cụ ảnh (chép thẻ nhớ, xuất JPG từ RAW, lọc ảnh theo tên).
 // Frontend (ui/) gọi các lệnh dưới đây qua window.__TAURI__.core.invoke.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adobe;
+mod localsrv;
+mod media;
+
 use base64::Engine as _;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -31,7 +36,18 @@ struct UploadProgress {
 static ROOTS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 fn norm_path(p: &str) -> String {
-    p.replace('/', "\\").to_lowercase()
+    let mut s = p.replace('/', "\\").to_lowercase();
+    // "D:\" và "D:" là cùng một gốc; bỏ dấu "\" cuối để so tiền tố nhất quán.
+    while s.len() > 1 && s.ends_with('\\') {
+        s.pop();
+    }
+    s
+}
+
+/// `np` có nằm trong gốc `root` không — so theo TỪNG THƯ MỤC chứ không theo tiền
+/// tố chuỗi thô ("D:\Anh" không được tính là gốc của "D:\Anh-khac").
+fn under_root(np: &str, root: &str) -> bool {
+    np == root || (np.starts_with(root) && np[root.len()..].starts_with('\\'))
 }
 
 /// Đường dẫn có được phép không: không chứa "..", và nằm trong một thư mục gốc.
@@ -48,7 +64,7 @@ fn path_allowed(path: &str) -> bool {
         return true;
     }
     let np = norm_path(path);
-    roots.iter().any(|r| np.starts_with(&norm_path(r)))
+    roots.iter().any(|r| under_root(&np, &norm_path(r)))
 }
 
 /// Client khai báo các thư mục gốc được phép (thư mục lưu + thư mục ảnh/video).
@@ -107,13 +123,29 @@ async fn http_post(url: String, token: Option<String>, body_json: String) -> Res
     })
 }
 
-/// Hộp thoại chọn thư mục lưu dữ liệu.
+/// Hộp thoại chọn thư mục (tiêu đề tuỳ chỗ gọi).
 #[tauri::command]
-fn pick_folder() -> Option<String> {
+fn pick_folder(title: Option<String>) -> Option<String> {
+    let title = title.filter(|t| !t.is_empty() && !has_control_chars(t)).unwrap_or_else(|| "Chọn thư mục lưu dữ liệu MStudo".to_string());
     rfd::FileDialog::new()
-        .set_title("Chọn thư mục lưu dữ liệu MStudo")
+        .set_title(title)
         .pick_folder()
         .map(|p| p.to_string_lossy().to_string())
+}
+
+/// Hệ điều hành + dấu ngăn thư mục — giao diện dựng đường dẫn cho đúng máy.
+#[derive(Serialize)]
+struct PlatformInfo {
+    os: &'static str,
+    sep: &'static str,
+}
+
+#[tauri::command]
+fn platform() -> PlatformInfo {
+    PlatformInfo {
+        os: std::env::consts::OS,
+        sep: if cfg!(windows) { "\\" } else { "/" },
+    }
 }
 
 /// Lấy đuôi file (chữ thường), rỗng nếu không có.
@@ -252,9 +284,13 @@ fn edge_pdf(html_path: String, pdf_path: String) -> Result<(), String> {
     if ext_lower(&pdf_path) != "pdf" {
         return Err("bad_target".to_string());
     }
+    // Windows: Edge có sẵn. macOS: Edge hoặc Chrome nếu máy đã cài (không có thì
+    // giữ bản HTML dự phòng như trước).
     let candidates = [
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     ];
     let edge = candidates
         .iter()
@@ -263,7 +299,7 @@ fn edge_pdf(html_path: String, pdf_path: String) -> Result<(), String> {
     if let Some(parent) = Path::new(&pdf_path).parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let url = format!("file:///{}", html_path.replace('\\', "/"));
+    let url = format!("file:///{}", html_path.replace('\\', "/").trim_start_matches('/'));
     let status = std::process::Command::new(edge)
         .args([
             "--headless=new",
@@ -319,9 +355,21 @@ fn move_dir(from: String, to: String) -> Result<(), String> {
 /// Tên máy (đặt tên thiết bị khi đăng ký).
 #[tauri::command]
 fn hostname() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "May tinh Windows".to_string())
+    if let Ok(n) = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")) {
+        return n;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(o) = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output() {
+            let n = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if !n.is_empty() {
+                return n;
+            }
+        }
+        return "May Mac".to_string();
+    }
+    #[allow(unreachable_code)]
+    "May tinh Windows".to_string()
 }
 
 /// Tự cập nhật: tải trình cài đặt (.exe) về thư mục tạm rồi chạy, và thoát app
@@ -363,6 +411,23 @@ async fn download_and_run(app: tauri::AppHandle, url: String) -> Result<(), Stri
         return Err(format!("tải lỗi (file quá nhỏ: {} bytes)", bytes.len()));
     }
     let mut path = std::env::temp_dir();
+    // macOS: bản cài là .dmg — mở ra để studio kéo app vào Applications (app
+    // chưa ký số nên không tự thay được), KHÔNG thoát app.
+    #[cfg(target_os = "macos")]
+    {
+        if !parsed.path().to_ascii_lowercase().ends_with(".dmg") {
+            return Err("bản cài macOS phải là .dmg".to_string());
+        }
+        path.push("MStudo-Desktop.dmg");
+        std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+        std::process::Command::new("open").arg(&path).spawn().map_err(|e| e.to_string())?;
+        let _ = &app;
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    if !parsed.path().to_ascii_lowercase().ends_with(".exe") {
+        return Err("bản cài Windows phải là .exe".to_string());
+    }
     path.push("MStudo-Desktop-setup.exe");
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     std::process::Command::new(&path)
@@ -410,6 +475,15 @@ fn open_external(url: &str) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         return Ok(());
     }
+    // macOS: `open` nhận thẳng tham số (không qua shell) — cùng lý do như explorer.
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
     #[allow(unreachable_code)]
     {
         let _ = target;
@@ -434,6 +508,14 @@ fn open_folder(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("explorer")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
             .arg(&path)
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -699,6 +781,506 @@ async fn drive_trash(access_token: String, file_id: String) -> Result<(), String
     }
 }
 
+// ─── Công cụ ảnh: chép thẻ nhớ, xuất JPG từ RAW, lọc ảnh theo tên ──────────────
+// Phần xử lý file nằm ở media.rs (thuần std, có kiểm thử). Ở đây chỉ là lớp vỏ:
+// kiểm tra đường dẫn được phép, chạy ở luồng nền, báo tiến trình cho giao diện.
+//
+// Chốt an toàn giống phần đồng bộ: chỉ ĐỌC/CHÉP file media (ảnh, RAW, video,
+// .xmp) trong các thư mục gốc giao diện đã khai báo (set_roots) — không bao giờ
+// chép/ghi được file chạy (.exe, .bat…), không đi ra ngoài các thư mục đó.
+
+/// Một file media trên máy (kết quả quét).
+#[derive(Serialize)]
+struct MediaFile {
+    path: String,
+    rel: String,
+    name: String,
+    size: u64,
+    mtime_ms: u64,
+    kind: &'static str,
+    /// Ngày giờ chụp từ EXIF ("YYYY-MM-DD HH:MM:SS"), chỉ khi with_meta.
+    taken: Option<String>,
+}
+
+/// Quét file media trong thư mục. `with_meta` → đọc thêm ngày chụp EXIF của ảnh
+/// / RAW (chép thẻ nhớ cần để chia theo ngày; lọc ảnh theo tên thì không).
+#[tauri::command]
+async fn media_scan(path: String, recursive: bool, with_meta: bool) -> Result<Vec<MediaFile>, String> {
+    if !path_allowed(&path) || !Path::new(&path).is_dir() {
+        return Err("bad_path".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        media::walk_media(Path::new(&path), recursive, 50_000)
+            .into_iter()
+            .map(|f| {
+                let kind = media::kind_of(&f.name);
+                let taken = if with_meta && matches!(kind, media::Kind::Photo | media::Kind::Raw) {
+                    media::read_meta(&f.path).taken
+                } else {
+                    None
+                };
+                MediaFile {
+                    path: f.path.to_string_lossy().to_string(),
+                    rel: f.rel,
+                    name: f.name,
+                    size: f.size,
+                    mtime_ms: f.mtime_ms,
+                    kind: kind.as_str(),
+                    taken,
+                }
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Một việc chép / xuất: file nguồn → thư mục đích, tên file đích.
+#[derive(Deserialize, Clone)]
+struct MediaJob {
+    src: String,
+    dst_dir: String,
+    name: String,
+}
+
+#[derive(Serialize, Clone)]
+struct MediaJobResult {
+    src: String,
+    /// "copied" | "existed" | "error"
+    status: &'static str,
+    dest: String,
+    error: String,
+    width: u16,
+    height: u16,
+}
+
+/// Tiến trình một đợt chép/xuất (sự kiện `media-progress`).
+#[derive(Serialize, Clone)]
+struct MediaProgress {
+    task: String,
+    done: usize,
+    total: usize,
+    bytes: u64,
+    total_bytes: u64,
+    current: String,
+}
+
+static MEDIA_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Dừng đợt chép / xuất đang chạy (file đang chép dở được bỏ, không để lại file cụt).
+#[tauri::command]
+fn media_cancel() {
+    MEDIA_CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Tên file đích hợp lệ: chỉ là TÊN (không có thư mục, không ".."), là file media.
+fn plain_media_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !has_control_chars(name)
+        && !name.contains(['/', '\\', ':'])
+        && name != "."
+        && name != ".."
+        && media::is_media(name)
+}
+
+fn job_allowed(j: &MediaJob, need_ext: Option<&str>) -> Result<(), String> {
+    if !media::is_media(&j.src) || !path_allowed(&j.src) {
+        return Err("bad_source".to_string());
+    }
+    if !path_allowed(&j.dst_dir) || has_control_chars(&j.dst_dir) {
+        return Err("bad_target".to_string());
+    }
+    if !plain_media_name(&j.name) {
+        return Err("bad_name".to_string());
+    }
+    if let Some(e) = need_ext {
+        if media::ext_lower(&j.name) != e {
+            return Err("bad_name".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Chạy một đợt việc trên `workers` luồng, phát tiến trình, trả kết quả từng việc.
+fn run_media_jobs(
+    app: tauri::AppHandle,
+    task: String,
+    jobs: Vec<MediaJob>,
+    workers: usize,
+    work: impl Fn(&MediaJob, &mut dyn FnMut(u64)) -> MediaJobResult + Sync,
+) -> Vec<MediaJobResult> {
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    MEDIA_CANCEL.store(false, Ordering::Relaxed);
+    let total = jobs.len();
+    let total_bytes: u64 = jobs.iter().map(|j| fs::metadata(&j.src).map(|m| m.len()).unwrap_or(0)).sum();
+    let next = AtomicUsize::new(0);
+    let done = AtomicUsize::new(0);
+    let bytes_done = AtomicU64::new(0);
+    let last_emit = Mutex::new(std::time::Instant::now() - Duration::from_secs(1));
+    let results: Mutex<Vec<Option<MediaJobResult>>> = Mutex::new(vec![None; total]);
+    let emit = |current: &str, inflight: u64, force: bool| {
+        let mut le = last_emit.lock().unwrap();
+        if !force && le.elapsed() < Duration::from_millis(250) {
+            return;
+        }
+        *le = std::time::Instant::now();
+        let _ = app.emit(
+            "media-progress",
+            MediaProgress {
+                task: task.clone(),
+                done: done.load(Ordering::Relaxed),
+                total,
+                bytes: bytes_done.load(Ordering::Relaxed) + inflight,
+                total_bytes,
+                current: current.to_string(),
+            },
+        );
+    };
+    std::thread::scope(|s| {
+        for _ in 0..workers.clamp(1, 8).min(total.max(1)) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= total {
+                    break;
+                }
+                let j = &jobs[i];
+                let r = if MEDIA_CANCEL.load(Ordering::Relaxed) {
+                    MediaJobResult { src: j.src.clone(), status: "error", dest: String::new(), error: "cancelled".into(), width: 0, height: 0 }
+                } else {
+                    work(j, &mut |b| emit(&j.name, b, false))
+                };
+                bytes_done.fetch_add(fs::metadata(&j.src).map(|m| m.len()).unwrap_or(0), Ordering::Relaxed);
+                done.fetch_add(1, Ordering::Relaxed);
+                results.lock().unwrap()[i] = Some(r);
+                emit(&j.name, 0, false);
+            });
+        }
+    });
+    emit("", 0, true);
+    results.into_inner().unwrap().into_iter().flatten().collect()
+}
+
+/// Chép file media (thẻ nhớ → máy, lọc ảnh → thư mục mới). Không bao giờ ghi đè,
+/// không xoá gì ở nguồn; `verify` → đọc lại từng bản chép và so với bản gốc.
+#[tauri::command]
+async fn media_copy(app: tauri::AppHandle, task: String, jobs: Vec<MediaJob>, verify: bool, workers: Option<usize>) -> Result<Vec<MediaJobResult>, String> {
+    for j in &jobs {
+        job_allowed(j, None)?;
+    }
+    let workers = workers.unwrap_or(2);
+    tauri::async_runtime::spawn_blocking(move || {
+        run_media_jobs(app, task, jobs, workers, |j, progress| {
+            match media::copy_verified(Path::new(&j.src), Path::new(&j.dst_dir), &j.name, verify, progress) {
+                Ok(media::CopyOutcome::Copied(d)) => MediaJobResult { src: j.src.clone(), status: "copied", dest: d.to_string_lossy().to_string(), error: String::new(), width: 0, height: 0 },
+                Ok(media::CopyOutcome::Existed(d)) => MediaJobResult { src: j.src.clone(), status: "existed", dest: d.to_string_lossy().to_string(), error: String::new(), width: 0, height: 0 },
+                Err(e) => MediaJobResult { src: j.src.clone(), status: "error", dest: String::new(), error: e, width: 0, height: 0 },
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+// ─── Tối ưu Adobe ─────────────────────────────────────────────────────────
+
+/// Thông tin máy + Adobe (CPU, RAM, card đồ hoạ, ổ đĩa, catalog, cache…).
+#[tauri::command]
+async fn adobe_info() -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(adobe::machine_info).await.unwrap_or(serde_json::Value::Null)
+}
+
+/// Một thao tác tối ưu (xem adobe::apply). Trả giá trị cũ để khôi phục.
+#[tauri::command]
+async fn adobe_apply(action: String, arg: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || adobe::apply(&action, &arg.unwrap_or(serde_json::Value::Null)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Theo dõi Lightroom mở → sau `delay` giây tắt app nền đã chọn (+ ưu tiên CPU).
+#[tauri::command]
+fn adobe_watch(app: tauri::AppHandle, enabled: bool, delay: u64, names: Vec<String>, priority: bool) {
+    adobe::set_watch(&app, enabled, delay, names, priority);
+}
+
+// ─── Album từ máy studio ──────────────────────────────────────────────────
+
+fn app_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let d = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// Bật máy chủ ảnh (127.0.0.1) với khoá ký của studio + các album đã đăng.
+#[tauri::command]
+fn local_start(app: tauri::AppHandle, secret: String, albums: Vec<localsrv::AlbumRoot>) -> Result<(), String> {
+    for a in &albums {
+        if !path_allowed(&a.base) || has_control_chars(&a.base) || a.dirs.iter().any(|d| localsrv::safe_rel(d).is_none()) {
+            return Err("bad_album_root".into());
+        }
+    }
+    localsrv::configure(&secret, app_dir(&app)?.join("album-cache"), albums)?;
+    localsrv::start()
+}
+
+/// Tải cloudflared (bản chính thức của Cloudflare trên GitHub) vào thư mục app.
+#[tauri::command]
+async fn local_tunnel_install(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = app_dir(&app)?;
+    let bin = localsrv::cloudflared_path(&dir);
+    let url = localsrv::cloudflared_url();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .timeout(Duration::from_secs(900))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client.get(url).header("User-Agent", "MStudoDesktop/cloudflared").send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("tải cloudflared lỗi HTTP {}", resp.status().as_u16()));
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() < 5_000_000 {
+        return Err("tải cloudflared hụt".into());
+    }
+    if url.ends_with(".tgz") {
+        let tgz = dir.join("cloudflared.tgz");
+        fs::write(&tgz, &bytes).map_err(|e| e.to_string())?;
+        let ok = std::process::Command::new("tar").arg("-xzf").arg(&tgz).arg("-C").arg(&dir).status().map(|s| s.success()).unwrap_or(false);
+        let _ = fs::remove_file(&tgz);
+        if !ok || !bin.exists() {
+            return Err("giải nén cloudflared lỗi".into());
+        }
+    } else {
+        let tmp = dir.join("cloudflared.download");
+        fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+        localsrv::tunnel_stop();
+        fs::rename(&tmp, &bin).map_err(|e| e.to_string())?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&bin, fs::Permissions::from_mode(0o755));
+        let _ = std::process::Command::new("xattr").arg("-d").arg("com.apple.quarantine").arg(&bin).status();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn local_tunnel_start(app: tauri::AppHandle, token: String) -> Result<(), String> {
+    if token.len() < 40 || token.len() > 4000 || has_control_chars(&token) {
+        return Err("bad_token".into());
+    }
+    localsrv::tunnel_start(localsrv::cloudflared_path(&app_dir(&app)?), token)
+}
+
+#[tauri::command]
+fn local_tunnel_stop() {
+    localsrv::tunnel_stop();
+}
+
+#[derive(Serialize)]
+struct LocalStatus {
+    installed: bool,
+    #[serde(flatten)]
+    st: localsrv::TunnelStatus,
+}
+
+#[tauri::command]
+fn local_status(app: tauri::AppHandle) -> LocalStatus {
+    let installed = app_dir(&app).map(|d| localsrv::cloudflared_path(&d).exists()).unwrap_or(false);
+    LocalStatus { installed, st: localsrv::status() }
+}
+
+/// Chuẩn bị ảnh để đăng album: tạo sẵn ảnh lưới + ảnh xem (cache máy chủ ảnh);
+/// có `dst_dir` = địa chỉ phiên tải Drive → tạo ảnh thu nhỏ 1280px và tải thẳng
+/// lên Drive mstudo (kết quả: `dest` = id file Drive).
+#[tauri::command]
+async fn local_prepare(app: tauri::AppHandle, task: String, jobs: Vec<MediaJob>) -> Result<Vec<MediaJobResult>, String> {
+    for j in &jobs {
+        if !path_allowed(&j.src) || media::kind_of(&j.src) != media::Kind::Photo {
+            return Err("bad_source".into());
+        }
+        if !j.dst_dir.is_empty() {
+            let u = reqwest::Url::parse(&j.dst_dir).map_err(|_| "bad_session".to_string())?;
+            if u.scheme() != "https" || u.host_str() != Some("www.googleapis.com") || !u.path().starts_with("/upload/drive/v3/files") {
+                return Err("bad_session".into());
+            }
+        }
+    }
+    let cache = app_dir(&app)?.join("album-cache");
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(120)).build().ok();
+        run_media_jobs(app, task, jobs, 3, |j, _| {
+            let fail = |e: String| MediaJobResult { src: j.src.clone(), status: "error", dest: String::new(), error: e, width: 0, height: 0 };
+            let up = !j.dst_dir.is_empty();
+            let bytes = match localsrv::prepare_variants(&cache, Path::new(&j.src), up) {
+                Ok(b) => b,
+                Err(e) => return fail(e),
+            };
+            let (Some(bytes), Some(client)) = (bytes, client.as_ref()) else {
+                return MediaJobResult { src: j.src.clone(), status: "copied", dest: String::new(), error: String::new(), width: 0, height: 0 };
+            };
+            match client.put(&j.dst_dir).header("Content-Type", "image/jpeg").body(bytes).send() {
+                Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
+                    Ok(v) => match v["id"].as_str() {
+                        Some(id) => MediaJobResult { src: j.src.clone(), status: "copied", dest: id.to_string(), error: String::new(), width: 0, height: 0 },
+                        None => fail("drive_no_id".into()),
+                    },
+                    Err(e) => fail(e.to_string()),
+                },
+                Ok(r) => fail(format!("drive HTTP {}", r.status().as_u16())),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Xuất JPEG nhúng sẵn trong file RAW (không giải mã lại, chất lượng giữ nguyên).
+/// Đích đã có file cùng tên → giữ file cũ, báo "existed" (không ghi đè).
+#[tauri::command]
+async fn raw_to_jpeg(app: tauri::AppHandle, task: String, jobs: Vec<MediaJob>, workers: Option<usize>) -> Result<Vec<MediaJobResult>, String> {
+    for j in &jobs {
+        job_allowed(j, Some("jpg"))?;
+        if media::kind_of(&j.src) != media::Kind::Raw {
+            return Err("not_raw".to_string());
+        }
+    }
+    let workers = workers.unwrap_or(3);
+    tauri::async_runtime::spawn_blocking(move || {
+        run_media_jobs(app, task, jobs, workers, |j, progress| {
+            let fail = |e: String| MediaJobResult { src: j.src.clone(), status: "error", dest: String::new(), error: e, width: 0, height: 0 };
+            let target = Path::new(&j.dst_dir).join(&j.name);
+            if target.exists() {
+                return MediaJobResult { src: j.src.clone(), status: "existed", dest: target.to_string_lossy().to_string(), error: String::new(), width: 0, height: 0 };
+            }
+            let ex = match media::extract_raw_jpeg(Path::new(&j.src)) {
+                Ok(x) => x,
+                Err(e) => return fail(e),
+            };
+            if let Err(e) = fs::create_dir_all(&j.dst_dir) {
+                return fail(e.to_string());
+            }
+            let tmp = Path::new(&j.dst_dir).join(format!(".{}.mstmp", j.name));
+            if let Err(e) = fs::write(&tmp, &ex.bytes).and_then(|_| fs::rename(&tmp, &target)) {
+                let _ = fs::remove_file(&tmp);
+                return fail(e.to_string());
+            }
+            // Giữ ngày sửa của file RAW → phần mềm xếp theo ngày vẫn đúng thứ tự.
+            if let (Ok(m), Ok(f)) = (fs::metadata(&j.src).and_then(|m| m.modified()), fs::File::options().write(true).open(&target)) {
+                let _ = f.set_modified(m);
+            }
+            progress(fs::metadata(&j.src).map(|m| m.len()).unwrap_or(0));
+            MediaJobResult { src: j.src.clone(), status: "copied", dest: target.to_string_lossy().to_string(), error: String::new(), width: ex.width, height: ex.height }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+// ─── Phát hiện thẻ nhớ ───────────────────────────────────────────────────────
+// Mỗi 3 giây xem có ổ mới gắn vào không (Windows: các ký tự ổ; macOS: /Volumes).
+// Ổ mới có thư mục DCIM → báo giao diện (`card-inserted`), giao diện hỏi studio
+// có chép không. Không tự chép bất cứ thứ gì.
+
+#[derive(Serialize, Clone)]
+struct CardInfo {
+    path: String,
+    label: String,
+}
+
+#[cfg(windows)]
+mod win_drives {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLogicalDrives() -> u32;
+        fn SetErrorMode(mode: u32) -> u32;
+    }
+    /// Không hiện hộp thoại "There is no disk in the drive" khi đọc khe thẻ trống.
+    pub fn quiet_errors() {
+        unsafe {
+            SetErrorMode(0x0001 | 0x8000);
+        }
+    }
+    pub fn roots() -> Vec<String> {
+        let mask = unsafe { GetLogicalDrives() };
+        (0..26u8)
+            .filter(|i| mask & (1 << i) != 0)
+            .map(|i| format!("{}:\\", (b'A' + i) as char))
+            .filter(|r| !r.eq_ignore_ascii_case("C:\\"))
+            .collect()
+    }
+}
+
+fn mounted_volumes() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        return win_drives::roots();
+    }
+    #[allow(unreachable_code)]
+    {
+        let base = if cfg!(target_os = "macos") { "/Volumes" } else { "/media" };
+        fs::read_dir(base)
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+                    .map(|e| e.path().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// Thẻ nhớ = ổ có thư mục DCIM ở gốc.
+fn card_at(root: &str) -> Option<CardInfo> {
+    let dcim = Path::new(root).join("DCIM");
+    if !dcim.is_dir() {
+        return None;
+    }
+    let label = Path::new(root)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| root.trim_end_matches(['\\', '/']).to_string());
+    Some(CardInfo { path: root.to_string(), label })
+}
+
+/// Các thẻ nhớ đang cắm (mở công cụ là thấy ngay, không chờ sự kiện).
+#[tauri::command]
+fn list_cards() -> Vec<CardInfo> {
+    mounted_volumes().iter().filter_map(|r| card_at(r)).collect()
+}
+
+fn start_card_watch(app: &tauri::AppHandle) {
+    #[cfg(windows)]
+    win_drives::quiet_errors();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let mut known: std::collections::HashSet<String> = mounted_volumes().into_iter().collect();
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            let now: std::collections::HashSet<String> = mounted_volumes().into_iter().collect();
+            for v in now.difference(&known) {
+                // Ổ vừa gắn có thể chưa đọc được ngay — thử vài lần.
+                let mut found = None;
+                for _ in 0..5 {
+                    found = card_at(v);
+                    if found.is_some() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(800));
+                }
+                if let Some(c) = found {
+                    let _ = handle.emit("card-inserted", c);
+                }
+            }
+            known = now;
+        }
+    });
+}
+
 /// Đưa cửa sổ chính hiện lên (từ khay hệ thống) và focus.
 fn show_main(app: &tauri::AppHandle) {
     use tauri::Manager;
@@ -749,7 +1331,11 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                     let _ = w.eval("window.syncAllNow && window.syncAllNow()");
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                // Tắt cloudflared trước — không để tiến trình con mồ côi.
+                localsrv::tunnel_stop();
+                app.exit(0)
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -768,6 +1354,12 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     }
     builder.build(app)?;
     Ok(())
+}
+
+/// Hiện cửa sổ chính (cắm thẻ nhớ lúc app đang ở khay → hiện lên để hỏi).
+#[tauri::command]
+fn show_window(app: tauri::AppHandle) {
+    show_main(&app);
 }
 
 /// Đổi chú thích (tooltip) của biểu tượng khay.
@@ -864,6 +1456,7 @@ fn main() {
         .setup(|app| {
             setup_tray(app.handle())?;
             start_background_tick(app.handle());
+            start_card_watch(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -898,7 +1491,23 @@ fn main() {
             drive_trash,
             set_roots,
             set_tray_tooltip,
-            watch_dir
+            watch_dir,
+            platform,
+            media_scan,
+            media_copy,
+            media_cancel,
+            raw_to_jpeg,
+            list_cards,
+            show_window,
+            adobe_info,
+            adobe_apply,
+            adobe_watch,
+            local_start,
+            local_tunnel_install,
+            local_tunnel_start,
+            local_tunnel_stop,
+            local_status,
+            local_prepare
         ])
         .run(tauri::generate_context!())
         .expect("Không khởi động được MStudo Desktop");

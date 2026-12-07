@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MStudo Desktop",
-  "version": "1.2.4",
+  "version": "1.4.0",
   "identifier": "com.mstudo.desktop",
   "build": {
     "frontendDist": "../ui"
@@ -35,6 +35,10 @@
         "languages": ["Vietnamese", "English"],
         "installMode": "currentUser"
       }
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0"
     }
   }
 }

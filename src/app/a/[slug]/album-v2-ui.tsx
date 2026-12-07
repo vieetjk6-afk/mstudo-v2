@@ -1,9 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Lock, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useLangOptional } from "@/lib/i18n";
-import { fullImageUrl, originalImageUrl, retryViaProxy, stripExtension, thumbnailUrl, rawImageUrl } from "@/lib/drive";
+import { retryViaProxy, stripExtension, rawImageUrl } from "@/lib/drive";
 import { ALBUM_TITLE_FONT, ALBUM_TITLE_ON_COVER } from "@/lib/album-title";
 import { watermarkLayer } from "@/lib/album-watermark";
 import PhotoZoom, { type PhotoZoomHandle } from "@/components/PhotoZoom";
@@ -20,28 +20,9 @@ import { lockBodyScroll } from "@/lib/scroll-lock";
    GalleryViewV2). Chỉ có phần VẼ; logic ở các hook use*.ts cạnh file.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ── Địa chỉ ảnh ─────────────────────────────────────────────────────────── */
-/**
- * Mọi địa chỉ ảnh của bản V2 đi qua đây thay vì gọi thẳng @/lib/drive. Trên
- * trang thật nó CHÍNH LÀ ba hàm của @/lib/drive; màn xem trước (không có mạng,
- * không có Drive) bọc <AlbumImgProvider> để trả ảnh SVG dựng sẵn.
- */
-export type AlbumImg = {
-  thumb: (driveId: string, w: number) => string;
-  full: (driveId: string, w: number) => string;
-  original: (driveId: string) => string;
-  /**
-   * Byte ảnh CÙNG MIỀN để vẽ canvas (xuất ảnh ghép). Không khai = đi
-   * /api/img?…&raw=1 như ảnh tải lẻ có watermark; màn xem trước khai ảnh giả.
-   */
-  raw?: (driveId: string, w: number) => string;
-};
-const DRIVE_IMG: AlbumImg = { thumb: thumbnailUrl, full: fullImageUrl, original: originalImageUrl, raw: rawImageUrl };
-const ImgCtx = createContext<AlbumImg>(DRIVE_IMG);
-export function AlbumImgProvider({ value, children }: { value: AlbumImg; children: React.ReactNode }) {
-  return <ImgCtx.Provider value={value}>{children}</ImgCtx.Provider>;
-}
-export const useAlbumImg = () => useContext(ImgCtx);
+/* Địa chỉ ảnh: xem ./album-img (dùng chung cả bản V1). */
+export { AlbumImgProvider, useAlbumImg, type AlbumImg } from "./album-img";
+import { useAlbumImg } from "./album-img";
 
 /* ── Chọn ngôn ngữ (VI / EN) ─────────────────────────────────────────────── */
 export function LangToggleV2() {

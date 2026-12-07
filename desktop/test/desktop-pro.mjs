@@ -1,0 +1,127 @@
+/* Kiểm thử phần TÍNH TOÁN của MStudo Desktop 1.4:
+ *   - Tối ưu Adobe (ui/pro-core.js): ổ SSD/HDD, preview Lightroom, cache Camera
+ *     Raw, danh sách gợi ý.
+ *   - Album từ máy studio (ui/pro-core.js + src/lib/local-album-core.ts): ảnh
+ *     đăng album, chữ ký thay đổi, thư mục cho máy chủ ảnh, tên thư mục hợp
+ *     đồng theo định dạng studio chọn.
+ *   - Vài chốt an toàn đọc từ NGUỒN (Rust + máy chủ + trang khách).
+ * Chạy: node --experimental-strip-types desktop/test/desktop-pro.mjs
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const dir = import.meta.dirname;
+await import(pathToFileURL(resolve(dir, "../ui/pro-core.js")).href);
+const P = globalThis.ProCore;
+const C = await import(pathToFileURL(resolve(dir, "../../src/lib/local-album-core.ts")).href);
+
+let fail = 0;
+const check = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) fail++;
+  console.log(`${ok ? "✓" : "✗"} ${name}${ok ? "" : `\n    nhận: ${JSON.stringify(got)}\n    cần : ${JSON.stringify(want)}`}`);
+};
+
+/* ── Tối ưu Adobe ───────────────────────────────────────────────────────── */
+const disks = [
+  { mount: "C:", media: "SSD", bus: "NVMe", free_gb: 80, total_gb: 476 },
+  { mount: "D:", media: "HDD", bus: "SATA", free_gb: 900, total_gb: 1863 },
+  { mount: "E:", media: "Unspecified", bus: "NVMe", free_gb: 400, total_gb: 953 },
+];
+check("ổ theo ký tự (không phân biệt hoa thường)", P.diskOf("d:\\LR\\Catalog.lrcat", disks)?.mount, "D:");
+check("NVMe không rõ loại vẫn là SSD", P.isSsd(disks[2]), true);
+check("HDD", P.isSsd(disks[1]), false);
+check("macOS: điểm gắn dài nhất", P.diskOf("/Volumes/Data/LR/a.lrcat", [{ mount: "/" }, { mount: "/Volumes/Data" }])?.mount, "/Volumes/Data");
+check("preview theo màn 4K", P.previewSize([{ w: 1920, h: 1080 }, { w: 3840, h: 2160 }]), 2880);
+check("preview màn 2K", P.previewSize([{ w: 2560, h: 1440 }]), 2560);
+check("preview màn Full HD", P.previewSize([{ w: 1920, h: 1080 }]), 1680);
+check("cache Camera Raw theo chỗ trống", [P.acrCacheGb(500), P.acrCacheGb(150), P.acrCacheGb(70), P.acrCacheGb(10)], [50, 30, 20, 10]);
+
+const info = {
+  platform: "windows",
+  ram_gb: 15.9,
+  gpus: [{ name: "Intel(R) UHD Graphics 770", vram_mb: 128 }, { name: "NVIDIA GeForce RTX 3060", vram_mb: 12288 }],
+  screens: [{ w: 2560, h: 1440 }],
+  disks,
+  power: { guid: "381b4222-f694-41f0-9685-ff5bb260df2e", name: "Balanced", high: false },
+  catalog: { path: "D:\\LR\\Studio.lrcat", size_mb: 3500, previews_mb: 80000 },
+  acr_cache: { path: "C:\\x", size_mb: 1024 },
+  apps: [{ app: "lightroom" }, { app: "photoshop" }],
+  services: [{ name: "AdobeUpdateService", start: "Automatic" }, { name: "AGSService", start: "Manual" }],
+  running: ["CCXProcess", "CoreSync"],
+  gpu_pref: { "C:\\Program Files\\Adobe\\Adobe Lightroom Classic\\Lightroom.exe": null },
+};
+const recs = P.recommend(info, { watch: false });
+const ids = (lv) => recs.filter((r) => r.level === lv).map((r) => r.id).sort();
+check("cảnh báo: RAM < 16, catalog trên HDD, chạy card tích hợp, chế độ điện", ids("warn"), ["catalog_disk", "gpu_pref", "power", "ram"]);
+check("gợi ý cảnh báo xếp trước", recs[0].level, "warn");
+check("thao tác app tự làm được", recs.filter((r) => r.action).map((r) => r.action).sort(), ["gpu_pref_set", "kill_bg", "power_high", "services_manual"]);
+check("cache Camera Raw đặt trên SSD trống nhiều nhất", recs.find((r) => r.id === "acr_cache").title, "Cache Camera Raw: 50 GB trên ổ E:");
+check("scratch disk Photoshop: SSD không phải ổ C", recs.find((r) => r.id === "ps_memory").detail.includes("ổ E:"), true);
+check("macOS không có gợi ý điện / dịch vụ", P.recommend({ ...info, platform: "mac", power: null, services: [] }).some((r) => r.id === "power" || r.id === "services"), false);
+
+/* ── Album từ máy studio ────────────────────────────────────────────────── */
+const tree = [
+  { path: "Photo/JPG Goc", role: "selection", excluded: false },
+  { path: "Photo/Raw", role: null, excluded: true },
+  { path: "Photo/File ChinhSua", role: "delivery", excluded: false },
+  { path: "Video/Video Goc", role: null, excluded: true },
+  { path: "Video/Video HoanThien", role: "delivery", excluded: false },
+];
+check("thư mục album khi bật Drive (có video)", P.albumDirs(tree, false), { selection: ["Photo/JPG Goc"], delivery: ["Photo/File ChinhSua", "Video/Video HoanThien"] });
+check("tắt Drive: chỉ thư mục ảnh", P.albumDirs(tree, true), { selection: ["Photo/JPG Goc"], delivery: ["Photo/File ChinhSua"] });
+
+const now = 10_000_000;
+const scans = [
+  { dir: "Photo/JPG Goc", role: "selection", files: [
+    { name: "IMG_10.JPG", kind: "photo", size: 5, mtime_ms: 1, path: "/b/Photo/JPG Goc/IMG_10.JPG" },
+    { name: "IMG_2.JPG", kind: "photo", size: 5, mtime_ms: 1, path: "/b/Photo/JPG Goc/IMG_2.JPG" },
+    { name: "IMG_3.HEIC", kind: "photo", size: 5, mtime_ms: 1, path: "p3" },
+    { name: "IMG_4.JPG", kind: "photo", size: 5, mtime_ms: now - 5_000, path: "p4" },
+    { name: ".DS_Store.jpg", kind: "photo", size: 1, mtime_ms: 1, path: "p5" },
+  ] },
+  { dir: "Video/Video HoanThien", role: "delivery", files: [{ name: "Phim.mp4", kind: "video", size: 9, mtime_ms: 1, path: "p6" }] },
+];
+const all = P.publishFiles(scans, { now });
+check("thứ tự tự nhiên, bỏ file đang chép dở + file ẩn", all.map((f) => f.local_id), ["Photo/JPG Goc/IMG_2.JPG", "Photo/JPG Goc/IMG_3.HEIC", "Photo/JPG Goc/IMG_10.JPG", "Video/Video HoanThien/Phim.mp4"]);
+check("tắt Drive: chỉ JPG/PNG (tạo được ảnh thu nhỏ)", P.publishFiles(scans, { now, thumbMode: true }).map((f) => f.name), ["IMG_2.JPG", "IMG_10.JPG"]);
+const sig1 = P.signature(all);
+check("chữ ký không đổi khi file không đổi", P.signature(P.publishFiles(scans, { now })), sig1);
+check("chữ ký đổi khi file đổi", P.signature(all.map((f, i) => (i ? f : { ...f, size: 6 }))) !== sig1, true);
+check("chỉ tạo lại ảnh thu nhỏ cho file mới / đã sửa", P.thumbsNeeded(all.filter((f) => f.name.endsWith(".JPG")), { "Photo/JPG Goc/IMG_2.JPG": { id: "x", size: 5, mtime: 1 } }).map((f) => f.name), ["IMG_10.JPG"]);
+check("thư mục cho máy chủ ảnh", P.albumRoots({ c1: { base: "/b", dirs: { selection: ["Photo/JPG Goc"], delivery: [] }, albums: [{ id: "a1" }] } }),
+  [{ album_id: "a1", base: "/b", dirs: ["Photo/JPG Goc"] }]);
+check("kiểu link: riêng hợp đồng đè mặc định", [P.effectiveMode("c1", [{ contract_id: "c1", link_mode: "drive" }], "local"), P.effectiveMode("c2", [], "local"), P.effectiveMode("c3", [], undefined)], ["drive", "local", "drive"]);
+
+/* ── Tên thư mục hợp đồng theo định dạng ────────────────────────────────── */
+const c = { code: "HD-07", client_name: "Nguyễn Thị Đào", client_phone: "0901234567", event_date: "2026-12-06", title: "Cưới" };
+check("định dạng mặc định, bỏ dấu", C.localFolderName("Hop dong {ma} - {khach} - {sdt}", c), "Hop dong HD-07 - Nguyen Thi Dao - 0901234567");
+check("ngày + khách", C.localFolderName("{ngay} {khach}", c), "06-12-2026 Nguyen Thi Dao");
+check("ô trống không để lại gạch thừa", C.localFolderName("{ma} - {sdt} - {khach}", { ...c, client_phone: "" }), "HD-07 - Nguyen Thi Dao");
+check("ký tự cấm trong tên thư mục bị thay", C.localFolderName("{khach}", { client_name: 'A/B:C*?"<>|D' }), "A B C D");
+check("định dạng phải có ít nhất một ô", [C.validFolderFormat("abc"), C.validFolderFormat("{khach}"), C.validFolderFormat("")], [false, true, false]);
+
+/* ── Chốt an toàn đọc từ nguồn ──────────────────────────────────────────── */
+const rd = (p) => readFileSync(resolve(dir, p), "utf8");
+const ls = rd("../src-tauri/src/localsrv.rs");
+const ad = rd("../src-tauri/src/adobe.rs");
+const srv = rd("../../src/lib/local-album.ts");
+const page = rd("../../src/app/a/[slug]/page.tsx");
+check("máy chủ ảnh chỉ nghe 127.0.0.1", ls.includes('tiny_http::Server::http(("127.0.0.1", PORT))'), true);
+check("link ảnh phải đúng khoá ký của album", ls.includes("ct_eq(&album_token(&st.secret, album), token)"), true);
+check("chặn symlink / đường dẫn ra ngoài thư mục hợp đồng", ls.includes("real.starts_with(&real_base)"), true);
+check("Rust và máy chủ ký cùng một chuỗi", ls.includes('format!("album:{album_id}")') && srv.includes("update(`album:${albumId}`)"), true);
+check("token cloudflared qua biến môi trường (không lộ ở danh sách tiến trình)", ls.includes('.env("TUNNEL_TOKEN", token)'), true);
+check("không bao giờ tắt Lightroom/Photoshop/Bridge", ad.includes('["lightroom", "photoshop", "bridge"'), true);
+check("tắt tiến trình không kéo theo cây con (/T)", /taskkill", &\["\/F", "\/PID"/.test(ad) && !ad.includes('"/T"'), true);
+check("album có mật khẩu không lộ khoá ký link ảnh", page.includes("!hasPassword ? await loadAlbumLocal("), true);
+const acc = rd("../../src/app/api/a/[slug]/access/route.ts");
+check("album có mật khẩu: link ảnh máy studio chỉ gửi SAU khi kiểm mật khẩu", acc.indexOf("loadAlbumLocal(admin") > acc.indexOf("bcrypt.compare(password"), true);
+const acc2 = rd("../../src/app/api/album/[slug]/access/route.ts");
+check("album giao khách có mật khẩu: như trên", acc2.indexOf("loadAlbumLocal(admin") > acc2.indexOf("wrong_password"), true);
+check("album V1 cũng dùng địa chỉ ảnh chung", ["../../src/app/a/[slug]/CustomerAlbum.tsx", "../../src/app/album/[slug]/GalleryView.tsx"].every((f) => { const t = rd(f); return t.includes("useAlbumImg()") && !/(?<![\w.])(thumbnailUrl|fullImageUrl|originalImageUrl)\(/.test(t); }), true);
+check("ảnh không đi qua máy chủ mstudo", !/\/api\/img/.test(rd("../../src/app/a/[slug]/LocalAlbumImg.tsx").split("raw: rawImageUrl")[0].replace(/\/\*[\s\S]*?\*\//g, "")), true);
+
+console.log(fail === 0 ? "\nTất cả đạt." : `\n${fail} mục KHÔNG đạt.`);
+process.exit(fail === 0 ? 0 : 1);

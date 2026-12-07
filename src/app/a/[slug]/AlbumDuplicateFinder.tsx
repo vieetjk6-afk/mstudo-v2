@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Sparkles, Play, X, EyeOff, Loader2, Heart, Maximize2 } from "lucide-react";
 import { useLang } from "@/lib/i18n";
-import { thumbnailUrl } from "@/lib/drive";
+import { useAlbumImg } from "./album-img";
 import type { DuplicateGroup } from "@/lib/photo-ai";
 import { SCAN_CAP, useDuplicateScan, type FinderPhoto } from "./useDuplicateScan";
 
@@ -72,6 +72,7 @@ export default function AlbumDuplicateFinder({
   /** Mở khung xem ảnh trên CẢ chuỗi, dừng ở tấm được bấm. */
   onOpen: (ids: string[], id: string) => void;
 }) {
+  const img = useAlbumImg();
   const { t } = useLang();
   // Mở SẴN. Khách vào đây để chọn ảnh, không để đi tìm công cụ — một khối gập
   // lại thì gần như không ai bấm vào. Mở sẵn KHÔNG tốn gì: nó chỉ là mấy dòng
@@ -241,7 +242,7 @@ export default function AlbumDuplicateFinder({
                               className="block h-full w-full"
                             >
                               <img
-                                src={thumbnailUrl(p.drive_file_id, 320)}
+                                src={img.thumb(p.drive_file_id, 320)}
                                 alt={p.name}
                                 loading="lazy"
                                 className="h-full w-full object-cover"

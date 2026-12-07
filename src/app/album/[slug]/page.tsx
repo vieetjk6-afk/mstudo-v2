@@ -9,6 +9,8 @@ import { getAlbumOwner, getAlbumOwnerHost } from "@/lib/album-owner";
 import StudioBrandMark from "@/components/StudioBrandMark";
 import GalleryView from "./GalleryView";
 import GalleryViewV2 from "./GalleryViewV2";
+import LocalAlbumImg from "@/app/a/[slug]/LocalAlbumImg";
+import { loadAlbumLocal } from "@/lib/local-album";
 import AlbumUnavailableV2 from "@/app/a/[slug]/AlbumUnavailableV2";
 import { customerUiV2 } from "@/lib/ui-server";
 import { buildAlbumMetadata } from "@/lib/album-meta";
@@ -230,8 +232,12 @@ export default async function GalleryPage(
 
   // Hai bản nhận ĐÚNG cùng một bộ prop (logic chung ở ./useGalleryView).
   const Gallery = v2 ? GalleryViewV2 : GalleryView;
+  // Album "link máy studio": ảnh giao khách + tải ảnh gốc thẳng từ máy studio
+  // (xem @/app/a/[slug]/LocalAlbumImg). Có mật khẩu: /access gửi link ảnh sau
+  // khi khách mở khoá. Cả V1 lẫn V2.
+  const local = !hasPassword ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
   return (
-    <>
+    <LocalAlbumImg local={local}>
       <Gallery
         gallery={{
           id: album.id,
@@ -264,6 +270,6 @@ export default async function GalleryPage(
         print={print}
         collage={collage}
       />
-    </>
+    </LocalAlbumImg>
   );
 }

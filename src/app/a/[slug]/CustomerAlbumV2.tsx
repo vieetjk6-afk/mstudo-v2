@@ -23,7 +23,7 @@ import {
 import { useTheme } from "@/lib/theme";
 import { useLang } from "@/lib/i18n";
 import { stripExtension } from "@/lib/drive";
-import { downloadImage } from "@/lib/download";
+import { downloadPhoto } from "@/lib/download";
 import { useMasonry } from "@/lib/masonry";
 import { useGridThumbWidth } from "@/lib/use-img-width";
 import { watermarkLayer } from "@/lib/album-watermark";
@@ -583,7 +583,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
             {album.allowDownload ? (
               <button
                 type="button"
-                onClick={() => downloadImage(lbPhoto.drive_file_id, lbPhoto.name, a.wm)}
+                onClick={() => downloadPhoto(lbPhoto.drive_file_id, lbPhoto.name, a.wm, img.download?.(lbPhoto.drive_file_id))}
                 aria-label={t("downloadPhoto")}
                 title={t("downloadPhoto")}
                 className={iconBtn()}

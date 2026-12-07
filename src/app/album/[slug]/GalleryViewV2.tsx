@@ -20,7 +20,7 @@ import { fmtDate } from "@/lib/date";
 import { useTheme } from "@/lib/theme";
 import { stripExtension } from "@/lib/drive";
 import { ICON_HALO } from "@/lib/album-icon";
-import { downloadImage } from "@/lib/download";
+import { downloadPhoto } from "@/lib/download";
 import { useMasonry } from "@/lib/masonry";
 import { useGridThumbWidth } from "@/lib/use-img-width";
 import { watermarkLayer } from "@/lib/album-watermark";
@@ -530,6 +530,7 @@ function PrintBarV2({ pp }: { pp: PrintPicks }) {
 
 /** Thao tác lớn ở đáy khung xem: Chọn (chia sẻ) / Chọn in · Tải ảnh này. */
 function GalleryViewerActions({ g, photo }: { g: GalleryState; photo: NonNullable<GalleryState["visible"][number]> }) {
+  const img = useAlbumImg();
   const video = isVideo(photo);
   const act = "flex h-[58px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-[14px] text-[12.5px] font-semibold transition-colors active:scale-[.98] disabled:opacity-50";
   const ghost = { background: "rgba(255,255,255,.09)", color: "#fff" };
@@ -556,7 +557,7 @@ function GalleryViewerActions({ g, photo }: { g: GalleryState; photo: NonNullabl
             <Download size={19} /> {g.tr.dlPhoto}
           </a>
         ) : (
-          <button type="button" onClick={() => downloadImage(photo.drive_file_id, photo.name, g.wm)} className={act} style={strong}>
+          <button type="button" onClick={() => downloadPhoto(photo.drive_file_id, photo.name, g.wm, img.download?.(photo.drive_file_id))} className={act} style={strong}>
             <Download size={19} /> {g.tr.dlPhoto}
           </button>
         ))}

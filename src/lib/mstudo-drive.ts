@@ -110,7 +110,20 @@ async function driveCtx() {
     if (!alive) folderId = null;
   }
   if (!folderId) folderId = await createFolder(drive);
-  return folderId ? { drive, folderId } : null;
+  return folderId ? { drive, folderId, auth: o } : null;
+}
+
+/**
+ * Drive admin cho ẢNH THU NHỎ dự phòng của album "link máy studio" (studio tắt
+ * đồng bộ Drive): trả client Drive + access token + thư mục lưu. Máy chủ chỉ
+ * TẠO phiên tải lên (resumable session) — byte ảnh do app desktop tải thẳng lên
+ * Google, không đi qua Vercel. null = chưa kết nối Drive admin.
+ */
+export async function adminDriveUploadCtx(): Promise<{ drive: Drive; folderId: string; accessToken: string } | null> {
+  const ctx = await driveCtx();
+  if (!ctx) return null;
+  const tok = await ctx.auth.getAccessToken();
+  return tok?.token ? { drive: ctx.drive, folderId: ctx.folderId, accessToken: tok.token } : null;
 }
 
 /** Lý do lần upload gần nhất không vào được Drive (đọc ở trang trạng thái admin). */

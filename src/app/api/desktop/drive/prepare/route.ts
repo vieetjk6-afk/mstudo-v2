@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner } from "@/lib/desktop/auth";
-import { ensureContractDriveTree, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
+import { ensureContractDriveTree, localContractTree, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
+import { contractFolderName, contractLinkMode, loadStudioLocal } from "@/lib/local-album";
 import { requestContractResync } from "@/lib/desktop/album-resync";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
 import { contractBaseName } from "@/lib/desktop/contract-doc";
@@ -57,6 +58,28 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "not_signed" }, { status: 409 });
   }
 
+  // Album từ máy studio: studio TẮT đồng bộ Drive → chỉ trả cây thư mục để app
+  // tạo trên máy (không tạo gì trên Drive, không tải lên). Album do app đăng ảnh
+  // tạo ra (POST /api/desktop/local/publish). linkMode cho app biết hợp đồng nào
+  // cần đăng ảnh từ máy.
+  const local = await loadStudioLocal(db, auth.ownerId);
+  const linkMode = local ? await contractLinkMode(db, auth.ownerId, contract.id, local) : "drive";
+  if (local && local.drive_sync === false && !contract.drive_folder_id) {
+    const lt = await localContractTree(auth.ownerId, contract as ContractForDrive);
+    if ("error" in lt) return NextResponse.json({ error: lt.error }, { status: 409 });
+    return NextResponse.json({
+      driveSync: false,
+      linkMode,
+      folderId: null,
+      folderName: await contractFolderName(db, auth.ownerId, contract),
+      pathSegments: lt.pathSegments,
+      tree: lt.tree,
+      hasVideo: contract.drive_make_video === true,
+      selectionAlbumId: contract.selection_album_id ?? null,
+      galleryAlbumId: contract.gallery_album_id ?? null,
+    });
+  }
+
   // Lỗi Drive (thư mục mất, token hết hạn…) trả JSON rõ ràng cho desktop thay vì
   // ném 500 trần.
   let tree: Awaited<ReturnType<typeof ensureContractDriveTree>>;
@@ -106,7 +129,9 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     folderId: tree.folderId,
-    folderName: contractBaseName(contract as Parameters<typeof contractBaseName>[0]),
+    folderName: tree.pathSegments[tree.pathSegments.length - 1] || contractBaseName(contract as Parameters<typeof contractBaseName>[0]),
+    driveSync: true,
+    linkMode,
     // Đường dẫn tương đối [Gốc, Loại dịch vụ, Thang N, Tên hợp đồng] để desktop
     // lồng thư mục local y hệt cấu trúc trên Drive.
     pathSegments: tree.pathSegments,

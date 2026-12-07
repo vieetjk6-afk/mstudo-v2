@@ -4,6 +4,7 @@ import { requireDesktopOwner } from "@/lib/desktop/auth";
 import { getStudioBrand } from "@/lib/studio-brand";
 import { buildContractHtml, buildContractDocx, contractBaseName, asciiName, type ContractDocData } from "@/lib/desktop/contract-doc";
 import { contractFolderSegments } from "@/lib/desktop/contract-path";
+import { contractFolderName } from "@/lib/local-album";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +87,7 @@ async function handle(req: Request, params: { id: string }, ownerId: string) {
   }
   // Đường dẫn [Loại dịch vụ, Thang N?, Tên hợp đồng] để desktop lưu file HĐ cùng
   // cấu trúc với thư mục ảnh/video.
-  const pathSegments = await contractFolderSegments(db, contract, base);
+  // Tên thư mục theo định dạng studio chọn (hợp đồng mới) — file tên vẫn là `base`.
+  const pathSegments = await contractFolderSegments(db, contract, await contractFolderName(db, auth.ownerId, contract));
   return NextResponse.json({ ...data, file_base: base, path_segments: pathSegments });
 }
