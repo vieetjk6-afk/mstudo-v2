@@ -56,8 +56,14 @@
    */
   function recommend(info, state = {}) {
     const out = [];
-    const add = (id, level, area, title, detail, action) => out.push({ id, level, area, title, detail, action: action || null });
+    // action: thao tác app tự làm; guide: các bước làm trong Lightroom/Photoshop
+    // (Adobe không cho chỉnh từ ngoài) + nút mở app; folder: mở thư mục liên quan.
+    const add = (id, level, area, title, detail, action, extra) => out.push({ id, level, area, title, detail, action: action || null, guide: null, folder: null, ...(extra || {}) });
     if (!info) return out;
+    const has = (app) => !!info.apps?.some((a) => a.app === app);
+    const lrPrefs = info.platform === "macos" ? "Lightroom Classic › Settings" : "Edit › Preferences";
+    const psPrefs = info.platform === "macos" ? "Photoshop › Settings" : "Edit › Preferences";
+    const guide = (app, steps) => ({ guide: { app: has(app) ? app : null, steps } });
     const win = info.platform === "windows";
     const ram = +info.ram_gb || 0;
     const gpus = info.gpus || [];
@@ -68,12 +74,24 @@
     // RAM
     if (ram && ram < 8) add("ram", "warn", "Máy", `RAM ${ram} GB — quá ít cho Lightroom`, "Lightroom Classic cần tối thiểu 8 GB, nên 16 GB trở lên. Bật Smart Preview khi chỉnh sửa để đỡ nặng.");
     else if (ram && ram < 16) add("ram", "warn", "Máy", `RAM ${ram} GB — nên dùng Smart Preview`, "Lightroom › Preferences › Performance: bật “Use Smart Previews instead of Originals for image editing”. Nâng lên 16–32 GB sẽ mượt hơn rõ.");
+    if (ram && ram < 16) out[out.length - 1].guide = guide("lightroom", [
+      `Trong Lightroom: ${lrPrefs} › tab Performance.`,
+      "Bật “Use Smart Previews instead of Originals for image editing”.",
+      "Ở Library, chọn ảnh của show đang làm › Library › Previews › Build Smart Previews.",
+      "Đóng Preferences — không cần khởi động lại.",
+    ]).guide;
     else if (ram) add("ram", "ok", "Máy", `RAM ${ram} GB`, ram >= 32 ? "Đủ cho Lightroom + Photoshop mở cùng lúc." : "Đủ dùng. Nếu hay mở cùng Photoshop, 32 GB sẽ thoải mái hơn.");
 
     // Card đồ hoạ
     if (dedicated.length) {
       add("gpu", "ok", "Lightroom", `Card đồ hoạ rời: ${dedicated[0].name}${dedicated[0].vram_mb ? ` (${gb(dedicated[0].vram_mb)} GB)` : ""}`,
-        "Lightroom › Preferences › Performance › Use Graphics Processor: Auto (hoặc Custom bật cả 3 ô). Cập nhật driver card đồ hoạ bản mới (Studio Driver với NVIDIA).");
+        "Lightroom › Preferences › Performance › Use Graphics Processor: Auto (hoặc Custom bật cả 3 ô). Cập nhật driver card đồ hoạ bản mới (Studio Driver với NVIDIA).", null,
+        guide("lightroom", [
+          `Trong Lightroom: ${lrPrefs} › tab Performance.`,
+          "Use Graphics Processor: chọn Auto. Nếu thấy chậm/lỗi hình: chọn Custom và bật cả 3 ô (display, image processing, export).",
+          "Đóng rồi mở lại Lightroom để áp dụng.",
+          "Cập nhật driver card đồ hoạ bản mới nhất (NVIDIA: chọn “Studio Driver”).",
+        ]));
       if (win && gpus.length > 1) {
         const prefs = Object.values(info.gpu_pref || {});
         const set = prefs.length && prefs.every((v) => String(v || "").includes("GpuPreference=2"));
@@ -84,7 +102,10 @@
     } else if (gpus.length) {
       const apple = gpus.some((g) => /apple/i.test(g.name || ""));
       add("gpu", apple ? "ok" : "tip", "Lightroom", apple ? `Chip đồ hoạ Apple (${gpus[0].name})` : `Chỉ có card tích hợp: ${gpus[0].name || "?"}`,
-        apple ? "Use Graphics Processor: Auto." : `Lightroom › Preferences › Performance › Use Graphics Processor: Custom — chỉ bật “Use GPU for display”${bestVram && bestVram < 2048 ? " (card ít bộ nhớ, bật thêm dễ chậm hơn)" : ""}.`);
+        apple ? "Use Graphics Processor: Auto." : `Lightroom › Preferences › Performance › Use Graphics Processor: Custom — chỉ bật “Use GPU for display”${bestVram && bestVram < 2048 ? " (card ít bộ nhớ, bật thêm dễ chậm hơn)" : ""}.`, null,
+        guide("lightroom", apple
+          ? [`Trong Lightroom: ${lrPrefs} › tab Performance.`, "Use Graphics Processor: chọn Auto.", "Đóng rồi mở lại Lightroom."]
+          : [`Trong Lightroom: ${lrPrefs} › tab Performance.`, "Use Graphics Processor: chọn Custom.", "Chỉ bật ô “Use GPU for display”, tắt 2 ô còn lại.", "Đóng rồi mở lại Lightroom."]));
     }
 
     // Chế độ điện (Windows)
@@ -98,17 +119,45 @@
     if (cat && cat.path) {
       const d = diskOf(cat.path, info.disks);
       const ssd = isSsd(d);
-      if (ssd === false) add("catalog_disk", "warn", "Lightroom", "Catalog đang nằm trên ổ HDD", `Chuyển thư mục catalog (${cat.path}) sang ổ SSD — Lightroom đọc catalog + preview liên tục, ổ HDD là nguyên nhân giật lag hay gặp nhất. Ảnh gốc để HDD vẫn được.`);
+      const catDir = String(cat.path).replace(/[\\/][^\\/]*$/, "");
+      if (ssd === false) add("catalog_disk", "warn", "Lightroom", "Catalog đang nằm trên ổ HDD", `Chuyển thư mục catalog (${cat.path}) sang ổ SSD — Lightroom đọc catalog + preview liên tục, ổ HDD là nguyên nhân giật lag hay gặp nhất. Ảnh gốc để HDD vẫn được.`, null, {
+        folder: catDir,
+        ...guide("lightroom", [
+          "Đóng Lightroom.",
+          `Chép CẢ thư mục catalog (${catDir}) — gồm file .lrcat và thư mục “… Previews.lrdata” — sang một thư mục trên ổ SSD.`,
+          "Bấm đúp file .lrcat ở chỗ mới để mở Lightroom bằng catalog mới.",
+          "Lightroom › File › Catalog Settings: kiểm tra Location là ổ SSD, ảnh hiển thị bình thường.",
+          "Dùng vài ngày ổn rồi mới xoá thư mục catalog cũ trên HDD.",
+        ]),
+      });
       else if (ssd) add("catalog_disk", "ok", "Lightroom", "Catalog nằm trên ổ SSD", cat.path);
-      if (cat.size_mb && cat.size_mb > 2048) add("catalog_size", "tip", "Lightroom", `Catalog nặng ${gb(cat.size_mb)} GB`, "File › Optimize Catalog mỗi tháng; tách catalog theo năm nếu quá lớn. Edit › Catalog Settings: đặt Back up catalog “Once a week, when exiting”.");
-      if (cat.previews_mb && cat.previews_mb > 50 * 1024) add("previews", "tip", "Lightroom", `Bộ preview ${gb(cat.previews_mb)} GB`, "Library › Previews › Discard 1:1 Previews cho các show đã giao khách. Catalog Settings › Automatically Discard 1:1 Previews: After 30 Days.");
+      if (cat.size_mb && cat.size_mb > 2048) add("catalog_size", "tip", "Lightroom", `Catalog nặng ${gb(cat.size_mb)} GB`, "File › Optimize Catalog mỗi tháng; tách catalog theo năm nếu quá lớn. Edit › Catalog Settings: đặt Back up catalog “Once a week, when exiting”.", null,
+        guide("lightroom", [
+          "Trong Lightroom: File › Optimize Catalog… › Optimize (mất vài phút, đừng tắt máy).",
+          "Edit › Catalog Settings › tab General: Back up catalog = “Once a week, when Lightroom exits”.",
+          "Catalog quá lớn: tách theo năm — chọn các show cũ › File › Export as Catalog… rồi xoá khỏi catalog hiện tại.",
+        ]));
+      if (cat.previews_mb && cat.previews_mb > 50 * 1024) add("previews", "tip", "Lightroom", `Bộ preview ${gb(cat.previews_mb)} GB`, "Library › Previews › Discard 1:1 Previews cho các show đã giao khách. Catalog Settings › Automatically Discard 1:1 Previews: After 30 Days.", null, {
+        folder: catDir,
+        ...guide("lightroom", [
+          "Trong Lightroom (Library): chọn ảnh các show đã giao khách.",
+          "Library › Previews › Discard 1:1 Previews › Discard.",
+          "Edit › Catalog Settings › File Handling: Automatically Discard 1:1 Previews = “After 30 Days”.",
+        ]),
+      });
     } else if (info.apps?.some((a) => a.app === "lightroom")) {
-      add("catalog_disk", "tip", "Lightroom", "Chưa đọc được vị trí catalog", "Mở Lightroom một lần rồi kiểm tra lại. Catalog nên đặt trên ổ SSD.");
+      add("catalog_disk", "tip", "Lightroom", "Chưa đọc được vị trí catalog", "Mở Lightroom một lần rồi kiểm tra lại. Catalog nên đặt trên ổ SSD.", "open_lightroom");
     }
 
     // Preview chuẩn
     const ps = previewSize(info.screens);
-    if (ps) add("preview", "tip", "Lightroom", `Standard Preview Size: ${ps} px (hoặc Auto)`, `Edit › Catalog Settings › File Handling: Standard Preview Size ${ps} px, Preview Quality Medium. Lúc nhập ảnh chọn Build Previews: Standard; chỉ dựng 1:1 khi cần soi nét.`);
+    if (ps) add("preview", "tip", "Lightroom", `Standard Preview Size: ${ps} px (hoặc Auto)`, `Edit › Catalog Settings › File Handling: Standard Preview Size ${ps} px, Preview Quality Medium. Lúc nhập ảnh chọn Build Previews: Standard; chỉ dựng 1:1 khi cần soi nét.`, null,
+      guide("lightroom", [
+        `Trong Lightroom: ${info.platform === "macos" ? "Lightroom Classic" : "Edit"} › Catalog Settings › tab File Handling.`,
+        `Standard Preview Size: ${ps} pixels (hoặc Auto). Preview Quality: Medium.`,
+        "Lúc Import: khung File Handling › Build Previews: chọn Standard.",
+        "Chỉ dựng 1:1 (Library › Previews › Build 1:1) khi cần soi nét.",
+      ]));
 
     // Cache Camera Raw
     const ssdDisks = (info.disks || []).filter((d) => isSsd(d));
@@ -116,13 +165,31 @@
     const want = acrCacheGb(bestSsd ? bestSsd.free_gb || 0 : sysDisk ? sysDisk.free_gb || 0 : 0);
     const now = info.acr_cache?.size_mb ? ` Hiện dùng ${gb(info.acr_cache.size_mb)} GB.` : "";
     add("acr_cache", "tip", "Camera Raw", `Cache Camera Raw: ${want} GB${bestSsd ? ` trên ổ ${bestSsd.mount}` : ""}`,
-      `Lightroom › Preferences › Performance › Camera Raw Cache Settings (Photoshop: Preferences › Camera Raw › Performance): Maximum Size ${want} GB, đặt trên ổ SSD.${now}`);
+      `Lightroom › Preferences › Performance › Camera Raw Cache Settings (Photoshop: Preferences › Camera Raw › Performance): Maximum Size ${want} GB, đặt trên ổ SSD.${now}`, null, {
+        folder: info.acr_cache?.path || null,
+        ...guide(has("lightroom") ? "lightroom" : "photoshop", has("lightroom") ? [
+          `Trong Lightroom: ${lrPrefs} › tab Performance › mục Camera Raw Cache Settings.`,
+          `Location: bấm Choose… chọn một thư mục trên ${bestSsd ? `ổ ${bestSsd.mount}` : "ổ SSD"}.`,
+          `Maximum Size: ${want} GB.`,
+          "Bấm Purge Cache nếu muốn dọn cache cũ ngay.",
+        ] : [
+          `Trong Photoshop: ${psPrefs} › Camera Raw… › Performance.`,
+          `Camera Raw Cache: Maximum Size ${want} GB, Location trên ${bestSsd ? `ổ ${bestSsd.mount}` : "ổ SSD"}.`,
+        ]),
+      });
 
     // Photoshop
     if (info.apps?.some((a) => a.app === "photoshop")) {
       const scratch = ssdDisks.find((d) => !/^c:?$/i.test(String(d.mount || "")) && d.mount !== "/") || bestSsd;
       add("ps_memory", "tip", "Photoshop", "Photoshop: RAM 70–80%, scratch disk SSD",
-        `Preferences › Performance: Memory Usage 70–80%, History States 20–30, Cache Levels 4–6. Scratch Disks: chọn ${scratch ? `ổ ${scratch.mount}` : "ổ SSD"} (ưu tiên ổ SSD không phải ổ hệ điều hành).`);
+        `Preferences › Performance: Memory Usage 70–80%, History States 20–30, Cache Levels 4–6. Scratch Disks: chọn ${scratch ? `ổ ${scratch.mount}` : "ổ SSD"} (ưu tiên ổ SSD không phải ổ hệ điều hành).`, null,
+        guide("photoshop", [
+          `Trong Photoshop: ${psPrefs} › Performance.`,
+          "Memory Usage: kéo lên 70–80%.",
+          "History States: 20–30. Cache Levels: 4–6.",
+          `${psPrefs} › Scratch Disks: tích ${scratch ? `ổ ${scratch.mount}` : "một ổ SSD"} và đưa lên đầu danh sách.`,
+          "Đóng rồi mở lại Photoshop để áp dụng.",
+        ]));
     }
 
     // Dịch vụ Adobe (Windows)
@@ -134,7 +201,7 @@
     if (bg.length) add("bg", "tip", "Máy", `${bg.length} app nền Adobe đang chạy`, `${bg.join(", ")} — có thể tắt khi đang chỉnh ảnh (bật tự động ở mục “Khi mở Lightroom”).`, "kill_bg");
 
     if (state.watch === false && info.apps?.some((a) => a.app === "lightroom")) {
-      add("watch", "tip", "Lightroom", "Tự tắt app nền khi mở Lightroom", "Bật ở mục “Khi mở Lightroom” bên dưới: chờ Lightroom nhận bản quyền xong rồi mới tắt.");
+      add("watch", "tip", "Lightroom", "Tự tắt app nền khi mở Lightroom", "Bật ở mục “Khi mở Lightroom” bên dưới: chờ Lightroom nhận bản quyền xong rồi mới tắt.", "watch_on");
     }
     const order = { warn: 0, tip: 1, ok: 2 };
     return out.sort((a, b) => order[a.level] - order[b.level]);
@@ -198,15 +265,53 @@
   }
 
   /** Danh sách album cho máy chủ ảnh: [{ album_id, base, dirs }]. */
+  /**
+   * Gốc thư mục cho máy chủ ảnh: mỗi album × mỗi gốc của mục đã đăng.
+   * Mục mới: { roots: [{ base, dirs } | { base, mount }] }. Mục cũ (≤ 1.4.0):
+   * { base, dirs: { selection, delivery } }.
+   */
   function albumRoots(published) {
     const out = [];
     for (const p of Object.values(published || {})) {
+      const roots = p.roots || (p.base ? [{ base: p.base, dirs: [...(p.dirs?.selection || []), ...(p.dirs?.delivery || [])] }] : []);
       for (const a of p.albums || []) {
-        const dirs = [...(p.dirs?.selection || []), ...(p.dirs?.delivery || [])];
-        if (a.id && p.base && dirs.length) out.push({ album_id: a.id, base: p.base, dirs });
+        if (!a.id) continue;
+        for (const r of roots) {
+          if (!r.base) continue;
+          if (r.mount) out.push({ album_id: a.id, base: r.base, dirs: [], mount: r.mount });
+          else if (r.dirs && r.dirs.length) out.push({ album_id: a.id, base: r.base, dirs: r.dirs, mount: null });
+        }
       }
     }
     return out;
+  }
+
+  /** Tên "thư mục ảo" trong link ảnh cho thư mục studio tự chọn. */
+  const MOUNT = { selection: "_chon", delivery: "_giao", folder: "_anh" };
+
+  /**
+   * Thư mục cần quét của một hợp đồng: thư mục tự chọn (custom) đè thư mục theo
+   * cây hợp đồng cho từng vai. → { scans: [{ abs, dir, role }], roots }.
+   */
+  function contractSources({ tree, thumbMode, base, custom, join }) {
+    const dirs = albumDirs(tree, thumbMode);
+    const scans = [];
+    const roots = [];
+    const defDirs = [];
+    for (const role of ["selection", "delivery"]) {
+      const own = custom && custom[role];
+      if (own) {
+        scans.push({ abs: own, dir: MOUNT[role], role });
+        roots.push({ base: own, mount: MOUNT[role] });
+      } else if (base) {
+        for (const d of dirs[role]) {
+          scans.push({ abs: join(base, ...d.split("/")), dir: d, role });
+          defDirs.push(d);
+        }
+      }
+    }
+    if (base && defDirs.length) roots.unshift({ base, dirs: defDirs });
+    return { scans, roots };
   }
 
   /** Kiểu link hiệu lực của một hợp đồng. */
@@ -215,5 +320,5 @@
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

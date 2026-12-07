@@ -26,8 +26,16 @@
   };
 
   cfg.adobe = Object.assign({ watch: false, delay: 90, names: null, priority: false, backup: {} }, cfg.adobe || {});
-  cfg.local = Object.assign({ secret: "", hostname: "", tunnel: "", published: {} }, cfg.local || {});
+  cfg.local = Object.assign({ secret: "", hostname: "", tunnel: "", published: {}, custom: {}, folders: {} }, cfg.local || {});
+  cfg.local.custom = cfg.local.custom || {};
+  cfg.local.folders = cfg.local.folders || {};
   saveCfg();
+  // Thư mục studio tự chọn (từng hợp đồng / album từ thư mục) cũng phải nằm
+  // trong danh sách thư mục Rust được phép đọc (app.js → set_roots).
+  window.localRoots = () => [
+    ...Object.values(cfg.local.custom || {}).flatMap((x) => [x && x.selection, x && x.delivery]),
+    ...Object.values(cfg.local.folders || {}).map((f) => f && f.path),
+  ].filter(Boolean);
 
   window.onPageEnter = (page, first) => {
     if (page === "adobe" && first) renderAdobeSettings();
@@ -37,11 +45,13 @@
   // ═══ TỐI ƯU ADOBE ══════════════════════════════════════════════════════════
   let adobeInfo = null;
   const isWin = () => !IS_MAC;
-  const ACTION_LABEL = { gpu_pref_set: "Đặt card rời", power_high: "Bật Hiệu suất cao", services_manual: "Chuyển sang chạy khi cần", kill_bg: "Tắt ngay" };
+  const ACTION_LABEL = { gpu_pref_set: "Đặt card rời", power_high: "Bật Hiệu suất cao", services_manual: "Chuyển sang chạy khi cần", kill_bg: "Tắt ngay", watch_on: "Bật tự tắt", open_lightroom: "Mở Lightroom" };
+  const APP_NAME = { lightroom: "Lightroom", photoshop: "Photoshop" };
   const ACTION_ERR = {
     no_high_perf: "Máy này không có chế độ Hiệu suất cao (máy tiết kiệm điện hiện đại). Có thể chỉnh trong Settings › Power.",
     admin_cancelled: "Đã huỷ hộp thoại quyền quản trị — chưa đổi gì.",
     no_adobe_apps: "Không tìm thấy Lightroom / Photoshop trong C:\\Program Files\\Adobe.",
+    app_not_found: "Không tìm thấy app Adobe này trên máy (cài ở thư mục khác?). Mở bằng tay giúp nhé.",
     unsupported: "Máy này không hỗ trợ thao tác này.",
   };
 
@@ -125,11 +135,48 @@
     const box = $("adobeRecs");
     if (!recs.length) { box.innerHTML = `<p class="muted">Không có gợi ý.</p>`; return; }
     const icon = { warn: "⚠", tip: "•", ok: "✓" };
-    box.innerHTML = recs.map((r, i) => `<div class="item rec-${r.level}"><div><div class="item-title">${icon[r.level]} ${esc(r.title)} <span class="hint">${esc(r.area)}</span></div><div class="muted">${esc(r.detail)}</div></div>${r.action ? `<button class="btn small${r.level === "warn" ? " primary" : ""}" data-rec="${i}">${ACTION_LABEL[r.action] || "Làm"}</button>` : ""}</div>`).join("");
+    const btns = (r, i) => {
+      const main = r.level === "warn" ? " primary" : "";
+      const out = [];
+      if (r.action) out.push(`<button class="btn small${main}" data-rec="${i}">${ACTION_LABEL[r.action] || "Làm"}</button>`);
+      if (r.guide) out.push(`<button class="btn small${r.action ? "" : main}" data-guide="${i}">${r.guide.app ? `Làm trong ${APP_NAME[r.guide.app]}` : "Hướng dẫn"}</button>`);
+      if (r.folder) out.push(`<button class="btn small" data-folder="${i}">Mở thư mục</button>`);
+      return out.length ? `<div class="rec-actions">${out.join("")}</div>` : "";
+    };
+    box.innerHTML = recs.map((r, i) => `<div class="item rec-${r.level}"><div><div class="item-title">${icon[r.level]} ${esc(r.title)} <span class="hint">${esc(r.area)}</span></div><div class="muted">${esc(r.detail)}</div></div>${btns(r, i)}</div>`).join("");
     box.querySelectorAll("[data-rec]").forEach((b) => { b.onclick = () => runAction(recs[+b.dataset.rec].action); });
+    box.querySelectorAll("[data-guide]").forEach((b) => { b.onclick = () => showGuide(recs[+b.dataset.guide]); });
+    box.querySelectorAll("[data-folder]").forEach((b) => {
+      b.onclick = () => invoke("open_folder", { path: recs[+b.dataset.folder].folder }).catch((e) => say("Không mở được thư mục: " + (e?.message || e)));
+    });
+  }
+
+  /** Cài đặt nằm trong Lightroom/Photoshop (Adobe không cho chỉnh từ ngoài): các bước + mở app. */
+  async function showGuide(r) {
+    const g = r.guide;
+    const text = g.steps.map((x, i) => `${i + 1}. ${x}`).join("\n");
+    const app = g.app;
+    const go = await dialog(text, { title: r.title, ok: app ? `Mở ${APP_NAME[app]}` : "Đã hiểu", cancel: app ? "Đóng" : "" });
+    if (go && app) openAdobe(app);
+  }
+  async function openAdobe(app) {
+    try {
+      await invoke("adobe_apply", { action: "open_app", arg: app });
+      log(`Đã mở ${APP_NAME[app]}.`);
+    } catch (e) {
+      const m = String(e?.message || e);
+      say(ACTION_ERR[m] || "Không mở được: " + m);
+    }
   }
 
   async function runAction(action) {
+    if (action === "watch_on") {
+      cfg.adobe.watch = true; saveCfg();
+      $("adobeWatch").checked = true; applyWatch(); renderRecs();
+      log("Đã bật tự tắt app nền khi mở Lightroom.", "ok");
+      return;
+    }
+    if (action === "open_lightroom") return openAdobe("lightroom");
     let arg = null;
     if (action === "kill_bg") arg = cfg.adobe.names || bgDefaults(adobeInfo);
     if (action === "services_manual") {
@@ -206,7 +253,7 @@
     // Studio bấm "Làm lại" (web / máy khác) → máy này thôi phục vụ ảnh.
     if (cfg.local.secret && !localState.isMain) {
       invoke("local_tunnel_stop").catch(() => {});
-      cfg.local = { secret: "", hostname: "", tunnel: "", published: {} };
+      cfg.local = { secret: "", hostname: "", tunnel: "", published: {}, custom: cfg.local.custom || {}, folders: {} };
       saveCfg();
       log("Album từ máy studio: máy này không còn là máy chính — đã dừng phục vụ ảnh.", "warn");
     }
@@ -217,7 +264,7 @@
   async function startLocal(installIfMissing) {
     if (!cfg.local.secret) return false;
     await syncRoots();
-    await invoke("local_start", { secret: cfg.local.secret, albums: P.albumRoots(cfg.local.published) });
+    await invoke("local_start", { secret: cfg.local.secret, albums: P.albumRoots({ ...cfg.local.published, ...folderPublished() }) });
     let st = await invoke("local_status");
     if (!st.installed) {
       if (!installIfMissing) return false;
@@ -266,8 +313,8 @@
     const s = localState?.settings || {};
     $("localDriveSync").checked = s.driveSync !== false;
     $("localDriveSyncHint").textContent = s.driveSync !== false
-      ? " — bật: ảnh vẫn tải lên Drive như trước; máy tắt thì khách xem ảnh nét trên Drive."
-      : " — tắt: ảnh chỉ ở máy này; máy tắt thì khách xem ảnh thu nhỏ (Drive mstudo). Áp dụng cho hợp đồng chưa có thư mục Drive.";
+      ? "Bật: ảnh vẫn tải lên Drive như trước; máy tắt thì khách xem ảnh nét trên Drive."
+      : "Tắt: ảnh chỉ ở máy này; máy tắt thì khách xem ảnh thu nhỏ (Drive mstudo). Áp dụng cho hợp đồng chưa có thư mục Drive.";
     document.querySelectorAll("#localModeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.mode === (s.linkMode || "drive")));
     if (document.activeElement !== $("localFormat")) $("localFormat").value = s.folderFormat || "";
   }
@@ -308,7 +355,7 @@
       say("Chưa đặt được: " + (e?.message || e));
     } finally {
       $("localRegister").disabled = false;
-      renderLocalMain();
+      renderLocalMain(); renderFolders();
     }
   };
   $("localRestart").onclick = async () => {
@@ -321,14 +368,22 @@
     const r = await post("/api/desktop/local/reset", { confirm: "LAM LAI" });
     if (r.status >= 400) return say("Chưa làm lại được: " + (r.j?.error || r.status));
     invoke("local_tunnel_stop").catch(() => {});
-    cfg.local = { secret: "", hostname: "", tunnel: "", published: {} };
+    cfg.local = { secret: "", hostname: "", tunnel: "", published: {}, custom: cfg.local.custom || {}, folders: {} };
     saveCfg();
-    await loadLocalState(); renderLocalMain(); renderLocalContracts();
+    await loadLocalState(); renderLocalMain(); renderLocalContracts(); renderFolders();
   };
   $("localReload").onclick = () => localEnter(true);
 
   let contractsCache = [];
   const modeOf = (c) => P.effectiveMode(c.id, localState?.overrides, localState?.settings?.linkMode);
+  const albumLink = (a) => (a.slug ? `${cfg.server}/${a.role === "delivery" ? "album" : "a"}/${a.slug}` : `${cfg.server}/dashboard/albums/${a.id}`);
+  const shortPath = (p) => { const parts = String(p).split(/[\\/]/).filter(Boolean); return parts.length > 2 ? "…" + (IS_MAC ? "/" : "\\") + parts.slice(-2).join(IS_MAC ? "/" : "\\") : p; };
+  const pubInfo = (pub) => {
+    if (!pub) return "Chưa đăng";
+    if (!pub.albums?.length) return `Thư mục chưa có ảnh · kiểm tra lúc ${new Date(pub.at).toLocaleString("vi-VN")}`;
+    return `${pub.albums.map((a) => `${a.role === "delivery" ? "Giao khách" : "Chọn ảnh"}: ${a.matched ?? a.count} ảnh`).join(" · ")} · đăng lúc ${new Date(pub.at).toLocaleString("vi-VN")}`;
+  };
+
   function renderLocalContracts() {
     const box = $("localContracts");
     if (!contractsCache.length) { box.innerHTML = `<p class="muted">Chưa có hợp đồng đã ký.</p>`; return; }
@@ -337,14 +392,16 @@
       const mode = modeOf(c);
       const own = (localState?.overrides || []).find((o) => o.contract_id === c.id);
       const pub = cfg.local.published[c.id];
-      const info = pub ? `${pub.albums.map((a) => `${a.role === "delivery" ? "Giao khách" : "Chọn ảnh"}: ${a.matched ?? a.count} ảnh`).join(" · ")} · đăng lúc ${new Date(pub.at).toLocaleString("vi-VN")}` : "Chưa đăng";
-      return `<div class="item"><div><div class="item-title">${esc(S.contractLabel(c))}</div><div class="muted">${mode === "local" ? esc(info) : "Link Google Drive"}</div></div>
+      const cu = cfg.local.custom[c.id] || {};
+      const folders = [cu.selection && `chọn ảnh: ${shortPath(cu.selection)}`, cu.delivery && `giao khách: ${shortPath(cu.delivery)}`].filter(Boolean).join(" · ");
+      const hasAlbum = (pub?.albums || []).length > 0;
+      return `<div class="item"><div><div class="item-title">${esc(S.contractLabel(c))}</div><div class="muted">${mode === "local" ? esc(pubInfo(pub)) : "Link Google Drive"}</div>${folders && mode === "local" ? `<div class="hint">Thư mục riêng — ${esc(folders)}</div>` : ""}</div>
         <div class="row-gap"><select class="select" data-mode="${esc(c.id)}">
           <option value="" ${!own ? "selected" : ""}>Mặc định (${localState?.settings?.linkMode === "local" ? "máy studio" : "Drive"})</option>
           <option value="drive" ${own?.link_mode === "drive" ? "selected" : ""}>Link Drive</option>
           <option value="local" ${own?.link_mode === "local" ? "selected" : ""}>Link máy studio</option></select>
-        ${mode === "local" && isMain ? `<button class="btn small primary" data-pub="${esc(c.id)}">Đăng ảnh</button>` : ""}
-        ${pub ? `<button class="btn small" data-open="${esc(c.id)}">Mở album</button>` : ""}</div></div>`;
+        ${mode === "local" && isMain ? `<button class="btn small" data-dirs="${esc(c.id)}">Thư mục…</button><button class="btn small primary" data-pub="${esc(c.id)}">Đăng ảnh</button>` : ""}
+        ${hasAlbum ? `<button class="btn small" data-open="${esc(c.id)}">Mở album</button>` : ""}</div></div>`;
     }).join("");
     box.querySelectorAll("[data-mode]").forEach((sel) => {
       sel.onchange = async () => {
@@ -361,12 +418,67 @@
         finally { b.disabled = false; renderLocalContracts(); }
       };
     });
-    box.querySelectorAll("[data-open]").forEach((b) => {
-      b.onclick = () => {
-        const a = cfg.local.published[b.dataset.open]?.albums?.find((x) => x.slug);
-        if (a) invoke("open_url", { url: `${cfg.server}/${a.role === "delivery" ? "album" : "a"}/${a.slug}` }).catch(() => {});
+    box.querySelectorAll("[data-dirs]").forEach((b) => {
+      b.onclick = async () => {
+        const c = contractsCache.find((x) => x.id === b.dataset.dirs);
+        if (await contractFoldersDialog(c)) { renderLocalContracts(); publishContract(c, true).then(say).catch((e) => say("Chưa đăng được: " + (e?.message || e))).finally(renderLocalContracts); }
       };
     });
+    box.querySelectorAll("[data-open]").forEach((b) => {
+      b.onclick = () => openAlbums(cfg.local.published[b.dataset.open]?.albums || []);
+    });
+  }
+
+  /** Mở album: một album thì mở luôn, hai album (chọn + giao) thì hỏi. */
+  async function openAlbums(albums) {
+    if (!albums.length) return say("Hợp đồng này chưa có album — thư mục chưa có ảnh.");
+    let a = albums[0];
+    if (albums.length > 1) {
+      const i = await choose("Mở album nào?", albums.map((x) => (x.role === "delivery" ? "Album giao khách" : "Album chọn ảnh")));
+      if (i < 0) return;
+      a = albums[i];
+    }
+    invoke("open_url", { url: albumLink(a) }).catch((e) => say("Không mở được trình duyệt: " + (e?.message || e)));
+  }
+
+  /** Hộp thoại nhỏ có nội dung tự dựng (cùng kiểu với dialog() của app). */
+  function formModal(title, body, okText) {
+    return new Promise((resolve) => {
+      const ov = document.createElement("div");
+      ov.className = "dmodal-overlay msgbox";
+      ov.innerHTML = `<div class="dmodal"><div class="dmodal-head"><div class="dmodal-title">${esc(title)}</div></div><div class="dmodal-body form-modal"></div><div class="msgbox-actions"><button class="btn" data-x="0">Huỷ</button><button class="btn primary" data-x="1">${esc(okText)}</button></div></div>`;
+      ov.querySelector(".form-modal").appendChild(body);
+      document.body.appendChild(ov);
+      const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(false); } };
+      const close = (v) => { document.removeEventListener("keydown", onKey, true); ov.remove(); resolve(v); };
+      document.addEventListener("keydown", onKey, true);
+      ov.querySelector('[data-x="0"]').onclick = () => close(false);
+      ov.querySelector('[data-x="1"]').onclick = () => close(true);
+      ov.onclick = (e) => { if (e.target === ov) close(false); };
+    });
+  }
+
+  /** Chọn thư mục ảnh riêng cho hợp đồng (đè thư mục theo cây hợp đồng). */
+  async function contractFoldersDialog(c) {
+    const cur = { ...(cfg.local.custom[c.id] || {}) };
+    const body = document.createElement("div");
+    const row = (role, label) => `<div class="folder-pick"><div><b>${label}</b><div class="muted" data-path="${role}"></div></div><div class="row-gap"><button class="btn small" data-pick="${role}">Chọn…</button><button class="btn small" data-clear="${role}">Mặc định</button></div></div>`;
+    body.innerHTML = `<p class="muted">Ảnh nằm ngay trong thư mục được đăng (không lấy thư mục con). Để “Mặc định” = thư mục theo cây hợp đồng (JPG Goc / File ChinhSua).</p>${row("selection", "Ảnh cho khách chọn")}${row("delivery", "Ảnh giao khách")}`;
+    const paint = () => body.querySelectorAll("[data-path]").forEach((el) => { el.textContent = cur[el.dataset.path] || "Mặc định — thư mục theo hợp đồng"; });
+    paint();
+    body.querySelectorAll("[data-pick]").forEach((b) => {
+      b.onclick = async () => {
+        const p = await S.pickFolder(b.dataset.pick === "selection" ? "Thư mục ảnh cho khách chọn" : "Thư mục ảnh giao khách");
+        if (p) { cur[b.dataset.pick] = p; paint(); }
+      };
+    });
+    body.querySelectorAll("[data-clear]").forEach((b) => { b.onclick = () => { delete cur[b.dataset.clear]; paint(); }; });
+    if (!(await formModal(`Thư mục ảnh · ${S.contractLabel(c)}`, body, "Lưu và đăng ảnh"))) return false;
+    if (cur.selection || cur.delivery) cfg.local.custom[c.id] = { selection: cur.selection || null, delivery: cur.delivery || null };
+    else delete cfg.local.custom[c.id];
+    saveCfg();
+    await S.allow(cur.selection, cur.delivery);
+    return true;
   }
 
   async function localEnter(force) {
@@ -383,76 +495,210 @@
       contractsCache = await S.contractsList();
     } catch { /* mất mạng */ }
     renderLocalContracts();
+    renderFolders();
+  }
+
+  const EMPTY = "Thư mục chưa có ảnh.";
+  const SAME = "Không có gì mới.";
+
+  /**
+   * Ảnh thu nhỏ: tạo sẵn cache máy chủ ảnh; thumbMode → tải bản 1280px lên Drive
+   * mstudo qua phiên tải lên do máy chủ cấp (`target` = { contractId } | { albumId }).
+   * Trả bảng local_id → { id, size, mtime } đã có.
+   */
+  async function prepareThumbs(key, files, thumbMode, target, label) {
+    const thumbs = loadThumbs();
+    const known = thumbs[key] || {};
+    const need = P.thumbsNeeded(files, known);
+    if (!need.length) return known;
+    localBusy = true;
+    try {
+      for (let i = 0; i < need.length; i += 50) {
+        const part = need.slice(i, i + 50);
+        let sessions = part.map(() => "");
+        if (thumbMode) {
+          const r = await post("/api/desktop/local/upload-sessions", { ...target, names: part.map((f) => f.name) });
+          if (r.status >= 400) throw new Error(r.j?.error === "mstudo_drive_not_connected" ? "Drive của mstudo chưa kết nối — báo quản trị mstudo." : "Không tạo được phiên tải ảnh thu nhỏ: " + (r.j?.error || r.status));
+          sessions = r.j.sessions || [];
+        }
+        const jobs = part.map((f, n) => ({ src: f.path, dst_dir: sessions[n] || "", name: f.name }));
+        const res = await S.runTask("local-" + key, localUI, `Chuẩn bị ảnh ${Math.min(i + 50, need.length)}/${need.length} · ${label}`, "local_prepare", { jobs: thumbMode ? jobs.filter((x) => x.dst_dir) : jobs });
+        for (const r of res) {
+          const f = part.find((x) => x.path === r.src);
+          if (f && r.status !== "error" && (!thumbMode || r.dest)) known[f.local_id] = { id: thumbMode ? r.dest : "cache", size: f.size, mtime: f.mtime };
+        }
+        if (res.some((r) => r.error === "cancelled")) throw new Error("Đã dừng.");
+      }
+    } finally {
+      localBusy = false;
+      thumbs[key] = known; saveThumbs(thumbs);
+    }
+    return known;
+  }
+
+  async function scanAll(scans) {
+    const out = [];
+    for (const sc of scans) {
+      let files = [];
+      try { files = await invoke("media_scan", { path: sc.abs, recursive: false, withMeta: false }); } catch { files = []; }
+      out.push({ dir: sc.dir, role: sc.role, files });
+    }
+    return out;
+  }
+
+  async function restartServer() {
+    await syncRoots();
+    await invoke("local_start", { secret: cfg.local.secret, albums: P.albumRoots({ ...cfg.local.published, ...folderPublished() }) });
   }
 
   /**
-   * Đăng ảnh một hợp đồng: quét thư mục album → (tắt đồng bộ Drive) tạo + tải
-   * ảnh thu nhỏ lên Drive mstudo → báo máy chủ → bật phục vụ album.
-   * Trả câu báo kết quả. `manual` = studio bấm tay (luôn đăng lại).
+   * Đăng ảnh một hợp đồng: quét thư mục album (thư mục riêng studio chọn, hoặc
+   * thư mục theo cây hợp đồng) → (tắt đồng bộ Drive) tạo + tải ảnh thu nhỏ lên
+   * Drive mstudo → báo máy chủ → bật phục vụ album. Trả câu báo kết quả.
+   * `manual` = studio bấm tay (luôn đăng lại).
    */
   async function publishContract(c, manual) {
     if (!cfg.local.secret) throw new Error("Máy này chưa là máy chính.");
     const plan = await getPlan(c.id, planKey(c), manual);
     if (plan.skip) throw new Error(driveSkipReason(plan.skip));
-    if (!cfg.mediaDir) throw new Error("Chưa chọn thư mục gốc ảnh/video (trang Đồng bộ & sao lưu).");
-    const base = join(cfg.mediaDir, ...(plan.pathSegments || []));
+    const custom = cfg.local.custom[c.id];
+    const base = cfg.mediaDir ? join(cfg.mediaDir, ...(plan.pathSegments || [])) : null;
+    if (!base && !(custom && (custom.selection || custom.delivery))) {
+      throw new Error("Chưa có thư mục ảnh — chọn thư mục gốc ở trang Đồng bộ & sao lưu, hoặc bấm “Thư mục…” để chọn riêng cho hợp đồng này.");
+    }
     const thumbMode = plan.driveSync === false;
-    const dirs = P.albumDirs(plan.tree, thumbMode);
-    const scans = [];
-    for (const role of ["selection", "delivery"]) {
-      for (const dir of dirs[role]) {
-        let files = [];
-        try { files = await invoke("media_scan", { path: join(base, ...dir.split("/")), recursive: false, withMeta: false }); } catch { files = []; }
-        scans.push({ dir, role, files });
-      }
-    }
-    const files = P.publishFiles(scans, { thumbMode });
-    const sig = P.signature(files);
+    const { scans, roots } = P.contractSources({ tree: plan.tree, thumbMode, base, custom, join });
+    const files = P.publishFiles(await scanAll(scans), { thumbMode });
+    const sig = P.signature(files) + "|" + roots.map((r) => r.base + (r.mount || "")).join(",");
     const prev = cfg.local.published[c.id];
-    if (!manual && prev && prev.sig === sig) return "Không có gì mới.";
-
-    // Ảnh thu nhỏ: tạo sẵn cache máy chủ ảnh; thumbMode → tải bản 1280px lên Drive mstudo.
-    const thumbs = loadThumbs();
-    const known = thumbs[c.id] || {};
-    const need = P.thumbsNeeded(files, known);
-    if (need.length) {
-      localBusy = true;
-      try {
-        for (let i = 0; i < need.length; i += 50) {
-          const part = need.slice(i, i + 50);
-          let sessions = part.map(() => "");
-          if (thumbMode) {
-            const r = await post("/api/desktop/local/upload-sessions", { contractId: c.id, names: part.map((f) => f.name) });
-            if (r.status >= 400) throw new Error(r.j?.error === "mstudo_drive_not_connected" ? "Drive của mstudo chưa kết nối — báo quản trị mstudo." : "Không tạo được phiên tải ảnh thu nhỏ: " + (r.j?.error || r.status));
-            sessions = r.j.sessions || [];
-          }
-          const jobs = part.map((f, k) => ({ src: f.path, dst_dir: sessions[k] || "", name: f.name }));
-          const res = await S.runTask("local-" + c.id, localUI, `Chuẩn bị ảnh ${Math.min(i + 50, need.length)}/${need.length} · ${S.contractLabel(c)}`, "local_prepare", { jobs: thumbMode ? jobs.filter((j) => j.dst_dir) : jobs });
-          for (const r of res) {
-            const f = part.find((x) => x.path === r.src);
-            if (f && r.status !== "error" && (!thumbMode || r.dest)) known[f.local_id] = { id: thumbMode ? r.dest : "cache", size: f.size, mtime: f.mtime };
-          }
-          if (res.some((r) => r.error === "cancelled")) throw new Error("Đã dừng.");
-        }
-      } finally {
-        localBusy = false;
-        thumbs[c.id] = known; saveThumbs(thumbs);
-      }
+    if (!manual && prev && prev.sig === sig) return SAME;
+    // Chưa có ảnh và chưa từng có album → không gọi máy chủ (không tạo album rỗng).
+    const hadAlbums = (prev?.albums || []).length > 0 || plan.selectionAlbumId || plan.galleryAlbumId;
+    if (!files.length && !hadAlbums) {
+      cfg.local.published[c.id] = { roots, albums: [], sig, at: Date.now() };
+      saveCfg();
+      return EMPTY;
     }
+
+    const known = await prepareThumbs(c.id, files, thumbMode, { contractId: c.id }, S.contractLabel(c));
     const list = files
       .filter((f) => !thumbMode || known[f.local_id]?.id)
       .map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: thumbMode ? known[f.local_id].id : null }));
     const r = await post("/api/desktop/local/publish", { contractId: c.id, files: list });
     if (r.status >= 400) throw new Error(r.j?.error === "not_main_device" ? "Máy này không còn là máy chính." : "Máy chủ từ chối: " + (r.j?.error || r.status));
-    cfg.local.published[c.id] = { base, dirs, albums: r.j.albums || [], sig, at: Date.now() };
+    cfg.local.published[c.id] = { roots, albums: r.j.albums || [], sig, at: Date.now() };
     saveCfg();
-    await syncRoots();
-    await invoke("local_start", { secret: cfg.local.secret, albums: P.albumRoots(cfg.local.published) });
+    await restartServer();
     const skipped = files.length - list.length;
-    return `Đã đăng ${list.length} ảnh${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}: ${(r.j.albums || []).map((a) => `${a.role === "delivery" ? "giao khách" : "chọn ảnh"} ${a.matched}/${a.count}`).join(", ") || "chưa có album"}.`;
+    if (!(r.j.albums || []).length) return EMPTY;
+    return `Đã đăng ${list.length} ảnh${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}: ${(r.j.albums || []).map((a) => `${a.role === "delivery" ? "giao khách" : "chọn ảnh"} ${a.matched}/${a.count}`).join(", ")}.`;
   }
 
+  // ─── Album từ thư mục (không hợp đồng) ───────────────────────────────────
+  // cfg.local.folders[key] = { path, title, role, albumId, slug, sig, count, at }
+  function folderPublished() {
+    const out = {};
+    for (const [k, f] of Object.entries(cfg.local.folders || {})) {
+      if (f.albumId) out["f:" + k] = { roots: [{ base: f.path, mount: P.MOUNT.folder }], albums: [{ id: f.albumId, role: f.role, slug: f.slug }] };
+    }
+    return out;
+  }
+
+  async function publishFolder(key, manual) {
+    const f = cfg.local.folders[key];
+    if (!f) return SAME;
+    if (!cfg.local.secret) throw new Error("Máy này chưa là máy chính.");
+    const scanned = await scanAll([{ abs: f.path, dir: P.MOUNT.folder, role: f.role }]);
+    const files = P.publishFiles(scanned, { thumbMode: true });
+    const sig = P.signature(files);
+    if (!manual && f.sig === sig) return SAME;
+    const known = await prepareThumbs("f:" + key, files, true, { albumId: f.albumId }, f.title);
+    const list = files
+      .filter((x) => known[x.local_id]?.id)
+      .map((x) => ({ local_id: x.local_id, role: f.role, name: x.name, thumb_id: known[x.local_id].id }));
+    const r = await post("/api/desktop/local/publish", { albumId: f.albumId, files: list });
+    if (r.status === 404) throw new Error("Album này đã bị xoá trên mstudo — bấm “Bỏ” để xoá khỏi danh sách.");
+    if (r.status >= 400) throw new Error(r.j?.error === "not_main_device" ? "Máy này không còn là máy chính." : "Máy chủ từ chối: " + (r.j?.error || r.status));
+    const a = (r.j.albums || [])[0];
+    Object.assign(f, { sig, count: list.length, at: Date.now(), slug: a?.slug || f.slug });
+    saveCfg();
+    await restartServer();
+    const skipped = files.length - list.length;
+    return list.length ? `Đã đăng ${list.length} ảnh${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.` : EMPTY;
+  }
+
+  function renderFolders() {
+    const box = $("localFolders");
+    if (!box) return;
+    const isMain = localState?.isMain && cfg.local.secret;
+    $("localFolderAdd").disabled = !isMain;
+    const list = Object.entries(cfg.local.folders || {});
+    if (!list.length) { box.innerHTML = `<p class="muted">${isMain ? "Chưa có album nào." : "Đặt máy này làm máy chính trước."}</p>`; return; }
+    box.innerHTML = list.map(([k, f]) => `<div class="item"><div><div class="item-title">${esc(f.title)} <span class="hint">· ${f.role === "delivery" ? "giao khách" : "chọn ảnh"}</span></div>
+      <div class="muted">${esc(shortPath(f.path))} · ${f.at ? `${f.count || 0} ảnh · đăng lúc ${new Date(f.at).toLocaleString("vi-VN")}` : "chưa đăng"}</div></div>
+      <div class="row-gap">${isMain ? `<button class="btn small primary" data-fpub="${esc(k)}">Đăng lại</button>` : ""}<button class="btn small" data-fcopy="${esc(k)}">Sao chép link</button><button class="btn small" data-fopen="${esc(k)}">Mở album</button><button class="btn small danger" data-fdel="${esc(k)}">Bỏ</button></div></div>`).join("");
+    box.querySelectorAll("[data-fpub]").forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        try { say(await publishFolder(b.dataset.fpub, true)); } catch (e) { say("Chưa đăng được: " + (e?.message || e)); }
+        finally { renderFolders(); }
+      };
+    });
+    const linkOf = (k) => { const f = cfg.local.folders[k]; return albumLink({ id: f.albumId, slug: f.slug, role: f.role }); };
+    box.querySelectorAll("[data-fopen]").forEach((b) => { b.onclick = () => invoke("open_url", { url: linkOf(b.dataset.fopen) }).catch(() => {}); });
+    box.querySelectorAll("[data-fcopy]").forEach((b) => {
+      b.onclick = async () => {
+        const url = linkOf(b.dataset.fcopy);
+        try { await navigator.clipboard.writeText(url); b.textContent = "Đã chép ✓"; setTimeout(() => { b.textContent = "Sao chép link"; }, 1800); }
+        catch { say("Link album:\n" + url); }
+      };
+    });
+    box.querySelectorAll("[data-fdel]").forEach((b) => {
+      b.onclick = async () => {
+        const f = cfg.local.folders[b.dataset.fdel];
+        if (!(await dialog(`Bỏ “${f.title}” khỏi danh sách? Máy này thôi phục vụ ảnh thư mục đó; album trên mstudo vẫn còn (khách xem ảnh thu nhỏ). Xoá hẳn album thì xoá trên web mstudo.`, { ok: "Bỏ", cancel: "Thôi" }))) return;
+        delete cfg.local.folders[b.dataset.fdel];
+        saveCfg(); renderFolders();
+        if (cfg.local.secret) restartServer().catch(() => {});
+      };
+    });
+  }
+
+  $("localFolderAdd").onclick = async () => {
+    if (!(localState?.isMain && cfg.local.secret)) return say("Đặt máy này làm máy chính trước.");
+    const path = await S.pickFolder("Chọn thư mục ảnh để tạo album");
+    if (!path) return;
+    const name = String(path).split(/[\\/]/).filter(Boolean).pop() || "Album";
+    const body = document.createElement("div");
+    body.innerHTML = `<p class="muted">${esc(path)}</p><label>Tên album</label><input type="text" id="fTitle" maxlength="120" /><label style="margin-top:10px">Loại album</label>
+      <div class="seg" id="fRole"><button data-r="selection" class="active">Khách chọn ảnh</button><button data-r="delivery">Giao khách (tải ảnh)</button></div>
+      <p class="hint">Ảnh JPG/PNG nằm ngay trong thư mục. Bỏ thêm ảnh vào thư mục là app tự đăng lại (app đang chạy).</p>`;
+    body.querySelector("#fTitle").value = name;
+    let role = "selection";
+    body.querySelectorAll("#fRole button").forEach((b) => { b.onclick = () => { role = b.dataset.r; body.querySelectorAll("#fRole button").forEach((x) => x.classList.toggle("active", x === b)); }; });
+    if (!(await formModal("Tạo album từ thư mục", body, "Tạo album"))) return;
+    const title = body.querySelector("#fTitle").value.trim() || name;
+    const r = await post("/api/desktop/local/folder-album", { title, role });
+    if (r.status >= 400) return say("Chưa tạo được album: " + (r.j?.error === "not_main_device" ? "máy này không còn là máy chính" : r.j?.error || r.status));
+    const key = Math.random().toString(36).slice(2, 10);
+    cfg.local.folders[key] = { path, title, role, albumId: r.j.albumId, slug: r.j.slug, sig: "", count: 0, at: 0 };
+    saveCfg();
+    await S.allow(path);
+    renderFolders();
+    try { say(`${await publishFolder(key, true)}\n\nLink album: ${albumLink({ id: r.j.albumId, slug: r.j.slug, role })}`); }
+    catch (e) { say("Đã tạo album nhưng chưa đăng được ảnh: " + (e?.message || e)); }
+    renderFolders();
+  };
+
   // ─── Tự đăng lại (vòng nền 60 giây của app) ──────────────────────────────
+  // Lỗi giống lần trước của cùng một mục thì không ghi lại vào nhật ký (trước
+  // đây mỗi 4 phút ghi lại cả chục dòng "chưa có album").
+  const lastMsg = new Map();
+  const note = (key, label, msg, kind) => {
+    if (msg === SAME || msg === EMPTY || lastMsg.get(key) === msg) return;
+    lastMsg.set(key, msg);
+    log(`Album từ máy studio · ${label}: ${msg}`, kind);
+  };
   let lastAuto = 0;
   async function localAuto() {
     if (!cfg.local.secret || localBusy || (window.toolsBusy && window.toolsBusy()) || Date.now() - lastAuto < 4 * 60 * 1000) return;
@@ -463,12 +709,12 @@
       const list = await S.contractsList();
       for (const c of list.slice(0, 60)) {
         if (modeOf(c) !== "local") continue;
-        try {
-          const msg = await publishContract(c, false);
-          if (msg !== "Không có gì mới.") log(`Album từ máy studio · ${S.contractLabel(c)}: ${msg}`);
-        } catch (e) {
-          log(`Album từ máy studio · ${S.contractLabel(c)}: ${e?.message || e}`, "warn");
-        }
+        try { note(c.id, S.contractLabel(c), await publishContract(c, false)); }
+        catch (e) { note(c.id, S.contractLabel(c), String(e?.message || e), "warn"); }
+      }
+      for (const [k, f] of Object.entries(cfg.local.folders || {})) {
+        try { note("f:" + k, f.title, await publishFolder(k, false)); }
+        catch (e) { note("f:" + k, f.title, String(e?.message || e), "warn"); }
       }
     } catch { /* mất mạng — lượt sau */ }
   }

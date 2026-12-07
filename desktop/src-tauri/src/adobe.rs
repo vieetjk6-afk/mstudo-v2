@@ -365,6 +365,20 @@ fn adobe_apps() -> Vec<Value> {
     apps
 }
 
+fn open_app(app: &str) -> Result<(), String> {
+    let apps = adobe_apps();
+    let exe = apps
+        .iter()
+        .find(|a| a["app"] == app)
+        .and_then(|a| a["exe"].as_str())
+        .ok_or("app_not_found")?;
+    #[cfg(windows)]
+    let r = Command::new(exe).spawn();
+    #[cfg(not(windows))]
+    let r = Command::new("open").arg(exe).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
 fn catalog_path() -> Option<String> {
     #[cfg(windows)]
     {
@@ -588,6 +602,8 @@ pub fn apply(action: &str, arg: &Value) -> Result<Value, String> {
             Ok(json!(kill_background(&names)))
         }
         "priority_high" => lightroom_priority_high().map(|n| json!(n)),
+        // Chỉ mở app Adobe app tự tìm thấy — không nhận đường dẫn từ giao diện.
+        "open_app" => open_app(arg.as_str().unwrap_or("")).map(|_| Value::Null),
         #[cfg(windows)]
         "power_high" => {
             let out = run("powercfg", &["/getactivescheme"])?;

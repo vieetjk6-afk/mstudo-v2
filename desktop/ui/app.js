@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.4.0"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.4.1"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -21,7 +21,7 @@ const saveCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
 // bị giới hạn trong đây). Gọi lúc khởi động + mỗi khi đổi thư mục.
 // Công cụ ảnh (tools.js) góp thêm thư mục của nó qua window.toolRoots().
 const syncRoots = () => invoke("set_roots", {
-  paths: [cfg.dir, cfg.mediaDir, ...(window.toolRoots ? window.toolRoots() : [])].filter(Boolean),
+  paths: [cfg.dir, cfg.mediaDir, ...(window.toolRoots ? window.toolRoots() : []), ...(window.localRoots ? window.localRoots() : [])].filter(Boolean),
 }).catch(() => {});
 
 // Đồng bộ hợp đồng mỗi ~5 phút (5 nhịp Rust, xem __mstudoTick): mỗi lần gọi là
@@ -281,7 +281,7 @@ $("btnFolderNext").onclick = async () => {
   if (!p || p === "Chưa chọn thư mục") return;
   cfg.dir = p; cfg.saved = cfg.saved || {}; saveCfg();
   log("Đã chọn thư mục lưu: " + p);
-  show("main"); refreshStats(); renderLog();
+  show("main"); refreshStats(); renderLog(); refreshDriveConn();
   bootSync(true); // lần đầu: tải TOÀN BỘ hợp đồng đã ký + xuất đủ bộ Excel
 };
 
@@ -309,6 +309,49 @@ window.syncAllNow = syncAllNow;
 $("btnSyncNow").onclick = syncAllNow;
 $("btnExportNow").onclick = () => runExports(true);
 $("btnDriveSync").onclick = () => runDriveSync(true);
+
+// ─── Kết nối Google Drive của studio NGAY TRONG APP ──────────────────────────
+// Trước đây phải vào web mstudo để kết nối; studio chưa kết nối thì app chỉ
+// báo "chưa kết nối" mà không có lối nào. Giờ: app xin máy chủ link Google
+// (gắn với máy này), mở trình duyệt mặc định, rồi hỏi lại tới khi xong.
+let driveConnPoll = null;
+async function refreshDriveConn() {
+  const el = $("driveConn"), btn = $("btnDriveConnect");
+  let j = null;
+  try {
+    const r = await httpGet(cfg.server + "/api/desktop/drive/connect", cfg.token);
+    if (r.status < 400) j = safeJson(r.body_b64);
+  } catch { /* mất mạng */ }
+  if (!j) { el.textContent = "không kiểm tra được (mất mạng?)"; el.className = ""; btn.classList.add("hidden"); return null; }
+  if (!j.configured) { el.textContent = "máy chủ mstudo chưa bật tính năng Drive"; el.className = ""; btn.classList.add("hidden"); return j; }
+  el.textContent = j.connected ? "đã kết nối" : "chưa kết nối";
+  el.className = j.connected ? "ok-text" : "err";
+  btn.textContent = j.connected ? "Đổi tài khoản Google" : "Kết nối Google Drive";
+  btn.classList.toggle("hidden", false);
+  btn.classList.toggle("primary", !j.connected);
+  return j;
+}
+$("btnDriveConnect").onclick = async () => {
+  const j = await refreshDriveConn();
+  if (!j?.url) return;
+  await invoke("open_url", { url: j.url }).catch(() => {});
+  log("Đã mở trình duyệt để kết nối Google Drive — chọn tài khoản Google của studio và cho phép quyền Drive.");
+  const was = !!j.connected;
+  const t0 = Date.now();
+  clearInterval(driveConnPoll);
+  driveConnPoll = setInterval(async () => {
+    if (Date.now() - t0 > 5 * 60 * 1000) { clearInterval(driveConnPoll); return; }
+    const k = await refreshDriveConn();
+    // Đổi tài khoản: không phân biệt được "xong" qua cờ connected → hỏi đủ 5 phút
+    // là thôi; kết nối lần đầu thì dừng ngay khi thấy đã kết nối.
+    if (k?.connected && !was) {
+      clearInterval(driveConnPoll);
+      driveTok = { v: null, exp: 0, none: 0 }; // quên "chưa kết nối" đã nhớ
+      log("Đã kết nối Google Drive của studio.", "ok");
+      runDriveSync(true);
+    }
+  }, 3000);
+};
 $("btnPickMediaDir").onclick = async () => {
   const p = await invoke("pick_folder");
   if (!p) return;
@@ -1199,4 +1242,5 @@ async function flushLegacyQueue() {
   show("main"); refreshStats();
   bootSync(false);
   flushLegacyQueue();
+  refreshDriveConn();
 })();

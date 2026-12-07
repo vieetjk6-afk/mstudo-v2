@@ -115,6 +115,28 @@ export function studioDriveAuthUrl(ownerId: string): string {
   });
 }
 
+/**
+ * Như trên nhưng mở từ APP DESKTOP: trình duyệt mặc định của máy có thể chưa
+ * đăng nhập mstudo, nên callback không dựa vào phiên web mà dựa vào state ký
+ * kèm máy đã xác thực (`studio-desktop:<owner>:<device>`, hạn 10 phút) — chỉ
+ * app cầm token thiết bị mới xin được URL này.
+ */
+export function studioDriveAuthUrlDesktop(ownerId: string, deviceId: string): string {
+  return oauth().generateAuthUrl({
+    access_type: "offline",
+    prompt: "consent",
+    scope: [SCOPE],
+    state: signOAuthState(`studio-desktop:${ownerId}:${deviceId}`),
+  });
+}
+
+/** state của luồng desktop → chủ studio + máy đã xin. */
+export function desktopFromState(state: string | null | undefined): { ownerId: string; deviceId: string } | null {
+  const payload = verifyOAuthState(state);
+  const m = payload ? /^studio-desktop:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(payload) : null;
+  return m ? { ownerId: m[1], deviceId: m[2] } : null;
+}
+
 /** Lấy ownerId từ state đã ký ở callback (chống account-linking CSRF). */
 export function ownerFromState(state: string | null | undefined): string | null {
   const payload = verifyOAuthState(state);
