@@ -101,6 +101,10 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - “Đăng ảnh” (bấm tay) với hợp đồng kiểu Drive chưa có album → tạo album chọn ảnh (và album giao khách nếu chưa có album nào) từ thư mục Drive ngay (`create: true` → `wireContractAlbums`), không chờ hợp đồng sang “Đang thực hiện”. Không tự chuyển album chọn ảnh sang giao khách — việc đó vẫn theo trạng thái hợp đồng.
 - Báo đúng lý do thay vì “Thư mục chưa có ảnh”: thư mục đã xem (thật sự trống); ảnh trên máy nhưng hợp đồng chưa có album (`waiting`); ảnh chưa lên Drive hết (`matched < local` — app tự ghép lại mỗi lượt, tối đa 6 giờ). Chữ ký đăng ảnh gồm cả id album → hợp đồng vừa có album là đăng lại.
 
+**Bổ sung 1.4.3**
+- **Thư mục riêng = ảnh lấy thẳng từ máy**, kể cả khi bật đồng bộ Drive (thư mục riêng không được tải lên Drive studio, trước đây ghép với album Drive nên ra 0 ảnh). App gửi `thumbRoles` cho các vai có thư mục riêng, kèm ảnh thu nhỏ trên Drive mstudo; máy chủ đăng vai đó vào **album kiểu ảnh thu nhỏ** (`album_local.fallback = "thumb"`). Ô album của hợp đồng còn trống thì album mới thành album của hợp đồng; đã có album Drive thì **để nguyên** album Drive (không xoá ảnh, không đổi link khách cũ) và tạo album riêng — `localThumbAlbum` chỉ nhận album đã là thumb.
+- Giao diện: chọn **Tự động / Sáng / Tối** ở cuối menu trái (`theme.js` nạp trong `<head>`, lưu `localStorage.theme`); mọi màu qua biến CSS. Mở toàn màn hình: nội dung căn giữa, màn ≥1500px xếp thẻ 2 cột; danh sách hợp đồng có ô tìm (bỏ dấu), lọc Tất cả / Có album / Chưa có ảnh, nhãn trạng thái, xếp hợp đồng có album lên đầu, “Xem thêm” theo trang 60.
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 

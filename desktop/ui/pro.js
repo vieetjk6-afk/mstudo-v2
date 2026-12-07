@@ -378,24 +378,52 @@
   const modeOf = (c) => P.effectiveMode(c.id, localState?.overrides, localState?.settings?.linkMode);
   const albumLink = (a) => (a.slug ? `${cfg.server}/${a.role === "delivery" ? "album" : "a"}/${a.slug}` : `${cfg.server}/dashboard/albums/${a.id}`);
   const shortPath = (p) => { const parts = String(p).split(/[\\/]/).filter(Boolean); return parts.length > 2 ? "…" + (IS_MAC ? "/" : "\\") + parts.slice(-2).join(IS_MAC ? "/" : "\\") : p; };
-  const pubInfo = (pub) => {
-    if (!pub) return "Chưa đăng";
-    if (!pub.albums?.length) return `Thư mục chưa có ảnh · kiểm tra lúc ${new Date(pub.at).toLocaleString("vi-VN")}`;
-    return `${pub.albums.map((a) => `${a.role === "delivery" ? "Giao khách" : "Chọn ảnh"}: ${a.matched ?? a.count} ảnh`).join(" · ")} · đăng lúc ${new Date(pub.at).toLocaleString("vi-VN")}`;
+  const fmtAt = (t) => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+  /** Nhãn trạng thái + một dòng chi tiết ngắn cho mỗi hợp đồng. */
+  const pubInfo = (pub, mode) => {
+    if (mode !== "local") return { pill: `<span class="pill drive">Link Drive</span>`, text: "Khách xem ảnh trên Google Drive" };
+    if (!pub) return { pill: `<span class="pill">Chưa đăng</span>`, text: "Bấm “Đăng ảnh” hoặc chờ app tự đăng" };
+    if (!pub.albums?.length) return { pill: `<span class="pill">Chưa có ảnh</span>`, text: `kiểm tra ${fmtAt(pub.at)}` };
+    const parts = pub.albums.map((a) => `${a.role === "delivery" ? "Giao khách" : "Chọn ảnh"} ${a.matched ?? a.count}${a.local != null && a.local !== a.matched ? `/${a.local}` : ""} ảnh`);
+    return { pill: `<span class="pill ok">Đã có album</span>`, text: `${parts.join(" · ")} · đăng ${fmtAt(pub.at)}` };
   };
+  const plain = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+  let listFilter = "all";
+  let listLimit = 60;
+  $("localSearch").oninput = () => { listLimit = 60; renderLocalContracts(); };
+  $("localFilter").querySelectorAll("[data-f]").forEach((b) => {
+    b.onclick = () => {
+      listFilter = b.dataset.f; listLimit = 60;
+      $("localFilter").querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("active", x === b));
+      renderLocalContracts();
+    };
+  });
+  $("localMore").onclick = () => { listLimit += 60; renderLocalContracts(); };
 
   function renderLocalContracts() {
     const box = $("localContracts");
-    if (!contractsCache.length) { box.innerHTML = `<p class="muted">Chưa có hợp đồng đã ký.</p>`; return; }
+    if (!contractsCache.length) { box.innerHTML = `<p class="muted">Chưa có hợp đồng đã ký.</p>`; $("localCount").textContent = ""; $("localMoreBox").classList.add("hidden"); return; }
     const isMain = localState?.isMain && cfg.local.secret;
-    box.innerHTML = contractsCache.slice(0, 80).map((c) => {
+    const q = plain($("localSearch").value.trim());
+    const hasAlb = (c) => (cfg.local.published[c.id]?.albums || []).length > 0;
+    // Có album / có thư mục riêng lên trước, rồi theo ngày chụp gần nhất.
+    const rank = (c) => (hasAlb(c) ? 0 : cfg.local.custom[c.id] ? 1 : 2);
+    const all = contractsCache
+      .filter((c) => !q || plain(S.contractLabel(c)).includes(q) || plain(c.client_phone).includes(q))
+      .filter((c) => listFilter === "all" || (listFilter === "album" ? hasAlb(c) : !hasAlb(c)))
+      .sort((a, b) => rank(a) - rank(b) || String(b.event_date || "").localeCompare(String(a.event_date || "")));
+    $("localCount").textContent = `${all.length}/${contractsCache.length} hợp đồng`;
+    $("localMoreBox").classList.toggle("hidden", all.length <= listLimit);
+    if (!all.length) { box.innerHTML = `<p class="muted">Không có hợp đồng nào khớp.</p>`; return; }
+    box.innerHTML = all.slice(0, listLimit).map((c) => {
       const mode = modeOf(c);
       const own = (localState?.overrides || []).find((o) => o.contract_id === c.id);
       const pub = cfg.local.published[c.id];
       const cu = cfg.local.custom[c.id] || {};
       const folders = [cu.selection && `chọn ảnh: ${shortPath(cu.selection)}`, cu.delivery && `giao khách: ${shortPath(cu.delivery)}`].filter(Boolean).join(" · ");
       const hasAlbum = (pub?.albums || []).length > 0;
-      return `<div class="item"><div><div class="item-title">${esc(S.contractLabel(c))}</div><div class="muted">${mode === "local" ? esc(pubInfo(pub)) : "Link Google Drive"}</div>${folders && mode === "local" ? `<div class="hint">Thư mục riêng — ${esc(folders)}</div>` : ""}</div>
+      const info = pubInfo(pub, mode);
+      return `<div class="item${!hasAlbum && mode === "local" ? " dim" : ""}"><div><div class="item-title">${esc(S.contractLabel(c))}</div><div class="muted">${info.pill}${esc(info.text)}</div>${folders && mode === "local" ? `<div class="hint">📁 Thư mục riêng — ${esc(folders)}</div>` : ""}</div>
         <div class="row-gap"><select class="select" data-mode="${esc(c.id)}">
           <option value="" ${!own ? "selected" : ""}>Mặc định (${localState?.settings?.linkMode === "local" ? "máy studio" : "Drive"})</option>
           <option value="drive" ${own?.link_mode === "drive" ? "selected" : ""}>Link Drive</option>
@@ -463,7 +491,7 @@
     const cur = { ...(cfg.local.custom[c.id] || {}) };
     const body = document.createElement("div");
     const row = (role, label) => `<div class="folder-pick"><div><b>${label}</b><div class="muted" data-path="${role}"></div></div><div class="row-gap"><button class="btn small" data-pick="${role}">Chọn…</button><button class="btn small" data-clear="${role}">Mặc định</button></div></div>`;
-    body.innerHTML = `<p class="muted">Ảnh nằm ngay trong thư mục được đăng (không lấy thư mục con). Để “Mặc định” = thư mục theo cây hợp đồng (JPG Goc / File ChinhSua).</p>${row("selection", "Ảnh cho khách chọn")}${row("delivery", "Ảnh giao khách")}`;
+    body.innerHTML = `<p class="muted">Khách xem ảnh <b>thẳng từ thư mục này trên máy</b> — không cần tải lên Drive (máy tắt thì xem ảnh thu nhỏ). Lấy ảnh JPG/PNG nằm ngay trong thư mục (không lấy thư mục con). Để “Mặc định” = thư mục theo cây hợp đồng (JPG Goc / File ChinhSua).</p>${row("selection", "Ảnh cho khách chọn")}${row("delivery", "Ảnh giao khách")}`;
     const paint = () => body.querySelectorAll("[data-path]").forEach((el) => { el.textContent = cur[el.dataset.path] || "Mặc định — thư mục theo hợp đồng"; });
     paint();
     body.querySelectorAll("[data-pick]").forEach((b) => {
@@ -519,7 +547,8 @@
   async function prepareThumbs(key, files, thumbMode, target, label) {
     const thumbs = loadThumbs();
     const known = thumbs[key] || {};
-    const need = P.thumbsNeeded(files, known);
+    // Bản "cache" (ảnh lúc chưa cần ảnh thu nhỏ trên Drive) không tính là đã có ảnh thu nhỏ.
+    const need = P.thumbsNeeded(files, thumbMode ? Object.fromEntries(Object.entries(known).filter(([, v]) => v.id !== "cache")) : known);
     if (!need.length) return known;
     localBusy = true;
     try {
@@ -578,7 +607,15 @@
     }
     const thumbMode = plan.driveSync === false;
     const { scans, roots } = P.contractSources({ tree: plan.tree, thumbMode, base, custom, join });
-    const files = P.publishFiles(await scanAll(scans), { thumbMode });
+    // Thư mục riêng không được tải lên Drive studio → vai đó lấy ảnh thẳng từ máy
+    // (ảnh thu nhỏ lên Drive mstudo làm dự phòng), dù đang bật đồng bộ Drive.
+    const thumbRoles = ["selection", "delivery"].filter((r) => thumbMode || (custom && custom[r]));
+    const scanned = await scanAll(scans);
+    const isThumb = (x) => thumbRoles.includes(x.role);
+    const files = [
+      ...P.publishFiles(scanned.filter((x) => !isThumb(x)), { thumbMode: false }),
+      ...P.publishFiles(scanned.filter(isThumb), { thumbMode: true }),
+    ];
     // Album id trong chữ ký: hợp đồng vừa có album (sang "đang thực hiện") → đăng lại.
     const sig = P.signature(files) + "|" + roots.map((r) => r.base + (r.mount || "")).join(",") + "|" + (plan.selectionAlbumId || "") + (plan.galleryAlbumId || "");
     const prev = cfg.local.published[c.id];
@@ -591,11 +628,16 @@
       return emptyMsg(scans, thumbMode);
     }
 
-    const known = await prepareThumbs(c.id, files, thumbMode, { contractId: c.id }, S.contractLabel(c));
-    const list = files
-      .filter((f) => !thumbMode || known[f.local_id]?.id)
-      .map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: thumbMode ? known[f.local_id].id : null }));
-    const r = await post("/api/desktop/local/publish", { contractId: c.id, files: list, create: !!manual });
+    const tFiles = files.filter(isThumb);
+    const dFiles = files.filter((f) => !isThumb(f));
+    if (dFiles.length) await prepareThumbs(c.id, dFiles, false, { contractId: c.id }, S.contractLabel(c));
+    const known = tFiles.length ? await prepareThumbs(c.id, tFiles, true, { contractId: c.id }, S.contractLabel(c)) : {};
+    const hasThumb = (f) => known[f.local_id]?.id && known[f.local_id].id !== "cache";
+    const list = [
+      ...dFiles.map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: null })),
+      ...tFiles.filter(hasThumb).map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: known[f.local_id].id })),
+    ];
+    const r = await post("/api/desktop/local/publish", { contractId: c.id, files: list, create: !!manual, thumbRoles });
     if (r.status >= 400) throw new Error(PUB_ERR[r.j?.error] || "Máy chủ từ chối: " + (r.j?.error || r.status));
     const albums = r.j.albums || [];
     const waiting = r.j.waiting || [];
@@ -607,7 +649,7 @@
     cfg.local.published[c.id] = { roots, albums, sig: retry ? "" : sig, at: Date.now(), ...(pendingSince ? { pendingSince } : {}) };
     saveCfg();
     await restartServer();
-    const skipped = files.length - list.length;
+    const skipped = tFiles.filter((f) => !hasThumb(f)).length;
     const parts = [];
     if (!files.length) parts.push(emptyMsg(scans, thumbMode));
     else if (albums.length) {

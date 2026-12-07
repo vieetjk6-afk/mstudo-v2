@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.4.2"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.4.3"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -298,6 +298,16 @@ $("btnOpenWeb").onclick = openWebApp;
 // Kiểm tra cập nhật thủ công (phòng khi app chưa tự báo).
 $("btnCheckUpdate").onclick = () => checkUpdate(true);
 $("appVer").textContent = "Phiên bản " + APP_VERSION;
+
+// Giao diện Tự động / Sáng / Tối (theme.js áp dụng; lưu riêng, không cần đăng nhập).
+function paintThemePick() {
+  const cur = window.mstudoTheme ? window.mstudoTheme.get() : "auto";
+  document.querySelectorAll("[data-theme-mode]").forEach((b) => b.classList.toggle("active", b.dataset.themeMode === cur));
+}
+document.querySelectorAll("[data-theme-mode]").forEach((b) => {
+  b.onclick = () => { window.mstudoTheme?.set(b.dataset.themeMode); paintThemePick(); };
+});
+paintThemePick();
 
 // ─── Màn 3: hành động ────────────────────────────────────────────────────────
 // "Đồng bộ ngay" (nút + menu khay): hợp đồng mới về máy rồi quét ảnh/video lên Drive.
@@ -918,7 +928,7 @@ async function runDriveSync(manual = false, fresh = false) {
     let token;
     try { token = await getDriveToken(manual); } catch { token = null; }
     if (!token) {
-      if (manual || !driveWarned) { log("Chưa kết nối Google Drive — vào mstudo (web) › Khách hàng › Đồng bộ Drive để kết nối.", "warn"); driveWarned = true; }
+      if (manual || !driveWarned) { log("Chưa kết nối Google Drive của studio — bấm “Kết nối Google Drive” ngay bên dưới (mục Ảnh / Video lên Google Drive).", "warn"); driveWarned = true; }
       return;
     }
     driveWarned = false;

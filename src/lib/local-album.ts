@@ -456,26 +456,32 @@ export async function publishLocal(
   contract: Contract,
   files: PublishFile[],
   st: StudioLocalRow,
-  createAlbum: (role: "selection" | "delivery") => Promise<{ id: string | null; error?: string }>
+  createAlbum: (role: "selection" | "delivery") => Promise<{ id: string | null; error?: string }>,
+  opts?: { thumbRoles?: ("selection" | "delivery")[] }
 ): Promise<PublishResult | { error: string }> {
   if (!st.secret || !st.hostname) return { error: "no_main_device" };
   const db = createAdminClient();
   const fallback = publishFallback(st, contract);
   const roles: ("selection" | "delivery")[] = ["selection", "delivery"];
+  // Vai lấy ảnh THẲNG từ máy (ảnh thu nhỏ trên Drive mstudo làm dự phòng): tắt
+  // đồng bộ Drive → mọi vai; bật Drive mà studio chọn thư mục riêng cho vai đó
+  // (thư mục riêng không được tải lên Drive) → vai đó.
+  const thumbRoles = fallback === "thumb" ? roles : roles.filter((r) => opts?.thumbRoles?.includes(r));
+  const driveRoles = roles.filter((r) => !thumbRoles.includes(r));
   const out: PublishResult["albums"] = [];
   const waiting: ("selection" | "delivery")[] = [];
   const staleThumbs: string[] = [];
 
-  const mark = async (albumId: string) =>
+  const mark = async (albumId: string, fb: "drive" | "thumb") =>
     db
       .from("album_local")
-      .upsert({ album_id: albumId, owner_id: ownerId, contract_id: contract.id, fallback, published_at: new Date().toISOString() }, { onConflict: "album_id" });
+      .upsert({ album_id: albumId, owner_id: ownerId, contract_id: contract.id, fallback: fb, published_at: new Date().toISOString() }, { onConflict: "album_id" });
 
-  if (fallback === "drive") {
+  if (driveRoles.length) {
     // Album do luồng Drive tạo. Album giao khách có thể là CHÍNH album chọn ảnh
     // đã chuyển giai đoạn → gom theo album, mỗi album ghép với file các vai của nó.
-    const sel = contract.selection_album_id ?? null;
-    const del = contract.gallery_album_id ?? sel;
+    const sel = driveRoles.includes("selection") ? contract.selection_album_id ?? null : null;
+    const del = driveRoles.includes("delivery") ? contract.gallery_album_id ?? contract.selection_album_id ?? null : null;
     const groups = new Map<string, ("selection" | "delivery")[]>();
     if (sel) groups.set(sel, ["selection"]);
     if (del) groups.set(del, [...(groups.get(del) ?? []), "delivery"]);
@@ -484,7 +490,7 @@ export async function publishLocal(
       if (!mine.length) continue;
       const { rows, count, stages } = await mapDriveAlbum(db, albumId, mine);
       await replaceLocalMap(db, albumId, rows);
-      await mark(albumId);
+      await mark(albumId, "drive");
       // Album chưa có nguồn của vai đó (album chọn ảnh chưa chuyển sang giao khách)
       // → file vai đó chưa ghép được: không tính vào "local", báo là đang chờ album.
       const live = stages.size ? rs.filter((r) => stages.has(r)) : rs;
@@ -500,25 +506,28 @@ export async function publishLocal(
       });
     }
     const covered = new Set([...groups.values()].flat());
-    waiting.push(...roles.filter((r) => !covered.has(r) && files.some((f) => f.role === r)));
-  } else {
-    for (const role of roles) {
-      const mine = files.filter((f) => f.role === role);
-      let albumId = (role === "selection" ? contract.selection_album_id : contract.gallery_album_id) ?? null;
-      if (!mine.length && !albumId) continue;
-      if (!albumId) {
-        const created = await createAlbum(role);
-        if (!created.id) return { error: created.error || "album_create_failed" };
-        albumId = created.id;
-        await db.from("studio_contracts").update(role === "selection" ? { selection_album_id: albumId } : { gallery_album_id: albumId }).eq("id", contract.id);
-      }
-      const { rows, stale } = await syncThumbAlbum(db, albumId, mine);
-      staleThumbs.push(...stale);
-      if (rows.length) await noteThumbAlbum(db, contract.id, albumId);
-      await replaceLocalMap(db, albumId, rows);
-      await mark(albumId);
-      out.push({ id: albumId, role, count: rows.length, matched: rows.length, local: mine.length, token: albumToken(st.secret, albumId), slug: null });
+    waiting.push(...driveRoles.filter((r) => !covered.has(r) && files.some((f) => f.role === r)));
+  }
+
+  for (const role of thumbRoles) {
+    const mine = files.filter((f) => f.role === role);
+    const slot = (role === "selection" ? contract.selection_album_id : contract.gallery_album_id) ?? null;
+    let albumId: string | null = fallback === "thumb" ? slot : await localThumbAlbum(db, contract.id, role, slot);
+    if (!mine.length && !albumId) continue;
+    if (!albumId) {
+      const created = await createAlbum(role);
+      if (!created.id) return { error: created.error || "album_create_failed" };
+      albumId = created.id;
+      // Ô album của hợp đồng còn trống → album này là album của hợp đồng. Đã có
+      // album Drive thì để nguyên (không thay link khách đang dùng).
+      if (!slot) await db.from("studio_contracts").update(role === "selection" ? { selection_album_id: albumId } : { gallery_album_id: albumId }).eq("id", contract.id);
     }
+    const { rows, stale } = await syncThumbAlbum(db, albumId, mine);
+    staleThumbs.push(...stale);
+    if (rows.length) await noteThumbAlbum(db, contract.id, albumId);
+    await replaceLocalMap(db, albumId, rows);
+    await mark(albumId, "thumb");
+    out.push({ id: albumId, role, count: rows.length, matched: rows.length, local: mine.length, token: albumToken(st.secret, albumId), slug: null });
   }
 
   if (out.length) {
@@ -527,6 +536,23 @@ export async function publishLocal(
   }
   await trashThumbs(staleThumbs).catch(() => undefined);
   return { albums: out, fallback, hostname: st.hostname, waiting };
+}
+
+/**
+ * Album lấy ảnh từ máy (kiểu ảnh thu nhỏ) của một vai trong hợp đồng kiểu
+ * Drive. Chỉ nhận album CHẮC CHẮN là của luồng này (album_local.fallback =
+ * "thumb") — tuyệt đối không ghi đè ảnh album Drive (xoá ảnh + bỏ file Drive).
+ * Album của ô hợp đồng được dùng khi nó đã là album thumb; không thì tìm album
+ * thumb khác của hợp đồng đúng vai; không có → null (tạo mới).
+ */
+async function localThumbAlbum(db: any, contractId: string, role: "selection" | "delivery", slot: string | null): Promise<string | null> {
+  const { data } = await db.from("album_local").select("album_id").eq("contract_id", contractId).eq("fallback", "thumb");
+  const ids = ((data ?? []) as { album_id: string }[]).map((r) => r.album_id);
+  if (!ids.length) return null;
+  if (slot && ids.includes(slot)) return slot;
+  const { data: al } = await db.from("albums").select("id, is_gallery").in("id", ids);
+  const hit = ((al ?? []) as { id: string; is_gallery: boolean | null }[]).find((a) => !!a.is_gallery === (role === "delivery"));
+  return hit?.id ?? null;
 }
 
 /**
