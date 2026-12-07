@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner } from "@/lib/desktop/auth";
 import { insertContractAlbum } from "@/lib/studio-drive";
-import { cleanLocalId, loadStudioLocal, publishLocal, type PublishFile } from "@/lib/local-album";
+import { cleanLocalId, isFolderAlbum, loadStudioLocal, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
 
 export const dynamic = "force-dynamic";
 
@@ -11,14 +11,15 @@ const MAX_FILES = 20_000;
 
 /**
  * App desktop (máy chính) đăng danh sách ảnh của MỘT hợp đồng:
- * Body { contractId, files: [{ local_id, role: "selection"|"delivery", name, thumb_id? }] }.
+ * Body { contractId, files: [{ local_id, role: "selection"|"delivery", name, thumb_id? }] }
+ * — hoặc { albumId, files } cho album tạo từ thư mục (không hợp đồng).
  * Trả các album + khoá ký link để máy chủ ảnh trên máy phục vụ đúng album.
  */
 export async function POST(req: Request) {
   const auth = await requireDesktopOwner(req);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   const body = await req.json().catch(() => ({}));
-  if (!body?.contractId || !Array.isArray(body?.files)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  if ((!body?.contractId && !body?.albumId) || !Array.isArray(body?.files)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   if (body.files.length > MAX_FILES) return NextResponse.json({ error: "too_many_files" }, { status: 413 });
 
   const files: PublishFile[] = [];
@@ -36,6 +37,16 @@ export async function POST(req: Request) {
   const db = createAdminClient();
   const st = await loadStudioLocal(db, auth.ownerId);
   if (!st?.device_id || st.device_id !== auth.deviceId) return NextResponse.json({ error: "not_main_device" }, { status: 409 });
+  if (body.albumId) {
+    if (!(await isFolderAlbum(db, auth.ownerId, body.albumId))) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    try {
+      const r = await publishFolderAlbum(auth.ownerId, body.albumId, files, st);
+      if ("error" in r) return NextResponse.json(r, { status: r.error === "album_gone" ? 404 : 409 });
+      return NextResponse.json(r, { headers: { "Cache-Control": "no-store" } });
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "publish_failed" }, { status: 500 });
+    }
+  }
   const { data: contract } = await db
     .from("studio_contracts")
     .select("id, owner_id, code, title, client_name, client_phone, event_date, drive_folder_id, selection_album_id, gallery_album_id")

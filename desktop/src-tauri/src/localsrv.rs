@@ -40,15 +40,34 @@ pub const THUMB_FALLBACK: u32 = 1280;
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct AlbumRoot {
     pub album_id: String,
-    /// Thư mục hợp đồng trên máy.
+    /// Thư mục hợp đồng trên máy (hoặc thư mục ảnh studio tự chọn khi có `mount`).
     pub base: String,
     /// Thư mục con được phục vụ, vd ["Photo/JPG Goc"].
+    #[serde(default)]
     pub dirs: Vec<String>,
+    /// Thư mục studio TỰ CHỌN (không theo cây hợp đồng): ảnh nằm thẳng trong
+    /// `base`, link ảnh là "<mount>/<tên file>" (vd "_chon/IMG_1.JPG").
+    #[serde(default)]
+    pub mount: Option<String>,
+}
+
+/// Tên mount hợp lệ: một cấp, chữ/số/_/-.
+pub fn valid_mount(m: &str) -> bool {
+    !m.is_empty() && m.len() <= 40 && m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Đường dẫn tương đối (tính từ `base`) mà một gốc chịu phục vụ cho link này.
+pub fn root_rel(root: &AlbumRoot, parts: &[String]) -> Option<Vec<String>> {
+    match &root.mount {
+        Some(m) => (parts.len() == 2 && parts[0].eq_ignore_ascii_case(m)).then(|| vec![parts[1].clone()]),
+        None => in_dirs(parts, &root.dirs).then(|| parts.to_vec()),
+    }
 }
 
 struct State {
     secret: Vec<u8>,
-    albums: HashMap<String, AlbumRoot>,
+    /// Một album có thể lấy ảnh từ nhiều gốc (thư mục chọn ảnh + giao khách).
+    albums: HashMap<String, Vec<AlbumRoot>>,
     cache: PathBuf,
 }
 
@@ -281,7 +300,10 @@ pub fn configure(secret_hex: &str, cache: PathBuf, albums: Vec<AlbumRoot>) -> Re
     if secret.len() < 16 {
         return Err("bad_secret".into());
     }
-    let map = albums.into_iter().map(|a| (a.album_id.clone(), a)).collect();
+    let mut map: HashMap<String, Vec<AlbumRoot>> = HashMap::new();
+    for a in albums {
+        map.entry(a.album_id.clone()).or_default().push(a);
+    }
     *STATE.write().unwrap() = Some(State { secret, albums: map, cache });
     Ok(())
 }
@@ -338,26 +360,28 @@ fn common(mut r: Resp) -> Resp {
 fn resolve(album: &str, token: &str, rel: &str) -> Result<(PathBuf, PathBuf), u16> {
     let g = STATE.read().unwrap();
     let st = g.as_ref().ok_or(503u16)?;
-    let a = st.albums.get(album).ok_or(404u16)?;
+    let roots = st.albums.get(album).ok_or(404u16)?;
     if !ct_eq(&album_token(&st.secret, album), token) {
         return Err(403);
     }
     let rel = percent_decode(rel).ok_or(400u16)?;
     let parts = safe_rel(&rel).ok_or(400u16)?;
-    if !in_dirs(&parts, &a.dirs) || !media::is_media(parts.last().map(String::as_str).unwrap_or("")) {
+    if !media::is_media(parts.last().map(String::as_str).unwrap_or("")) {
         return Err(404);
     }
-    let base = PathBuf::from(&a.base);
-    let mut p = base.clone();
-    for s in &parts {
-        p.push(s);
+    for a in roots {
+        let Some(sub) = root_rel(a, &parts) else { continue };
+        let base = PathBuf::from(&a.base);
+        let mut p = base.clone();
+        for s in &sub {
+            p.push(s);
+        }
+        let (Ok(real), Ok(real_base)) = (p.canonicalize(), base.canonicalize()) else { continue };
+        if real.starts_with(&real_base) && real.is_file() {
+            return Ok((real, st.cache.clone()));
+        }
     }
-    let real = p.canonicalize().map_err(|_| 404u16)?;
-    let real_base = base.canonicalize().map_err(|_| 404u16)?;
-    if !real.starts_with(&real_base) || !real.is_file() {
-        return Err(404);
-    }
-    Ok((real, st.cache.clone()))
+    Err(404)
 }
 
 fn ascii_name(name: &str) -> String {
@@ -662,13 +686,30 @@ mod tests {
         std::fs::write(base.join("Photo/JPG Goc/A.JPG"), b"jpeg").unwrap();
         std::fs::write(base.join("Photo/Raw/A.CR3"), b"raw").unwrap();
         let secret = "11".repeat(32);
-        configure(&secret, dir.join("cache"), vec![AlbumRoot { album_id: "al1".into(), base: base.to_string_lossy().into(), dirs: vec!["Photo/JPG Goc".into()] }]).unwrap();
+        let chon = dir.join("Khach chon");
+        std::fs::create_dir_all(chon.join("con")).unwrap();
+        std::fs::write(chon.join("B.JPG"), b"jpeg").unwrap();
+        std::fs::write(chon.join("con/C.JPG"), b"jpeg").unwrap();
+        configure(
+            &secret,
+            dir.join("cache"),
+            vec![
+                AlbumRoot { album_id: "al1".into(), base: base.to_string_lossy().into(), dirs: vec!["Photo/JPG Goc".into()], mount: None },
+                AlbumRoot { album_id: "al1".into(), base: chon.to_string_lossy().into(), dirs: vec![], mount: Some("_chon".into()) },
+            ],
+        )
+        .unwrap();
         let tok = album_token(&hex::decode(&secret).unwrap(), "al1");
         assert!(resolve("al1", &tok, "Photo/JPG%20Goc/A.JPG").is_ok());
         assert_eq!(resolve("al1", "0".repeat(32).as_str(), "Photo/JPG%20Goc/A.JPG").err(), Some(403));
         assert_eq!(resolve("al1", &tok, "Photo/Raw/A.CR3").err(), Some(404));
         assert_eq!(resolve("al1", &tok, "Photo/JPG%20Goc/../Raw/A.CR3").err(), Some(400));
         assert_eq!(resolve("al2", &tok, "Photo/JPG%20Goc/A.JPG").err(), Some(404));
+        // Thư mục tự chọn: chỉ file nằm thẳng trong thư mục, qua tên mount.
+        assert!(resolve("al1", &tok, "_chon/B.JPG").is_ok());
+        assert_eq!(resolve("al1", &tok, "_chon/con/C.JPG").err(), Some(404));
+        assert_eq!(resolve("al1", &tok, "_giao/B.JPG").err(), Some(404));
+        assert!(valid_mount("_chon") && !valid_mount("a/b") && !valid_mount(""));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

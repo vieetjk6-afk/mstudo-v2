@@ -56,7 +56,12 @@ const recs = P.recommend(info, { watch: false });
 const ids = (lv) => recs.filter((r) => r.level === lv).map((r) => r.id).sort();
 check("cảnh báo: RAM < 16, catalog trên HDD, chạy card tích hợp, chế độ điện", ids("warn"), ["catalog_disk", "gpu_pref", "power", "ram"]);
 check("gợi ý cảnh báo xếp trước", recs[0].level, "warn");
-check("thao tác app tự làm được", recs.filter((r) => r.action).map((r) => r.action).sort(), ["gpu_pref_set", "kill_bg", "power_high", "services_manual"]);
+check("thao tác app tự làm được", recs.filter((r) => r.action).map((r) => r.action).sort(), ["gpu_pref_set", "kill_bg", "power_high", "services_manual", "watch_on"]);
+check("gợi ý chưa đạt nào cũng có nút (làm / hướng dẫn / mở thư mục)", recs.filter((r) => r.level !== "ok").every((r) => r.action || r.guide || r.folder), true);
+check("hướng dẫn trong app Adobe kèm nút mở đúng app", ["ram", "catalog_size", "previews", "preview", "acr_cache", "ps_memory"].map((id) => recs.find((r) => r.id === id)?.guide?.app), ["lightroom", "lightroom", "lightroom", "lightroom", "lightroom", "photoshop"]);
+check("catalog HDD: mở thư mục catalog", recs.find((r) => r.id === "catalog_disk").folder, "D:\\LR");
+check("không cài Photoshop thì không có nút mở Photoshop", P.recommend({ ...info, apps: [{ app: "lightroom" }] }).every((r) => r.guide?.app !== "photoshop"), true);
+check("đã bật tự tắt thì không gợi ý nữa", P.recommend(info, { watch: true }).some((r) => r.id === "watch"), false);
 check("cache Camera Raw đặt trên SSD trống nhiều nhất", recs.find((r) => r.id === "acr_cache").title, "Cache Camera Raw: 50 GB trên ổ E:");
 check("scratch disk Photoshop: SSD không phải ổ C", recs.find((r) => r.id === "ps_memory").detail.includes("ổ E:"), true);
 check("macOS không có gợi ý điện / dịch vụ", P.recommend({ ...info, platform: "mac", power: null, services: [] }).some((r) => r.id === "power" || r.id === "services"), false);
@@ -91,7 +96,14 @@ check("chữ ký không đổi khi file không đổi", P.signature(P.publishFil
 check("chữ ký đổi khi file đổi", P.signature(all.map((f, i) => (i ? f : { ...f, size: 6 }))) !== sig1, true);
 check("chỉ tạo lại ảnh thu nhỏ cho file mới / đã sửa", P.thumbsNeeded(all.filter((f) => f.name.endsWith(".JPG")), { "Photo/JPG Goc/IMG_2.JPG": { id: "x", size: 5, mtime: 1 } }).map((f) => f.name), ["IMG_10.JPG"]);
 check("thư mục cho máy chủ ảnh", P.albumRoots({ c1: { base: "/b", dirs: { selection: ["Photo/JPG Goc"], delivery: [] }, albums: [{ id: "a1" }] } }),
-  [{ album_id: "a1", base: "/b", dirs: ["Photo/JPG Goc"] }]);
+  [{ album_id: "a1", base: "/b", dirs: ["Photo/JPG Goc"], mount: null }]);
+check("thư mục tự chọn → link ảo _chon/_giao", P.albumRoots({ c1: { roots: [{ base: "/b", dirs: ["Photo/JPG Goc"] }, { base: "/x/Giao", mount: "_giao" }], albums: [{ id: "a1" }, { id: "a2" }] } }).map((r) => `${r.album_id}:${r.base}:${r.mount || r.dirs.join(",")}`),
+  ["a1:/b:Photo/JPG Goc", "a1:/x/Giao:_giao", "a2:/b:Photo/JPG Goc", "a2:/x/Giao:_giao"]);
+const pj = (...a) => a.join("/");
+const src1 = P.contractSources({ tree, thumbMode: false, base: "/b", custom: { delivery: "/x/Giao" }, join: pj });
+check("thư mục riêng của hợp đồng đè thư mục mặc định đúng vai", src1.scans.map((x) => `${x.role}:${x.abs}:${x.dir}`), ["selection:/b/Photo/JPG Goc:Photo/JPG Goc", "delivery:/x/Giao:_giao"]);
+check("roots: mặc định + thư mục riêng", src1.roots, [{ base: "/b", dirs: ["Photo/JPG Goc"] }, { base: "/x/Giao", mount: "_giao" }]);
+check("không có thư mục hợp đồng vẫn dùng được thư mục riêng", P.contractSources({ tree, thumbMode: true, base: "", custom: { selection: "/s" }, join: pj }).roots, [{ base: "/s", mount: "_chon" }]);
 check("kiểu link: riêng hợp đồng đè mặc định", [P.effectiveMode("c1", [{ contract_id: "c1", link_mode: "drive" }], "local"), P.effectiveMode("c2", [], "local"), P.effectiveMode("c3", [], undefined)], ["drive", "local", "drive"]);
 
 /* ── Tên thư mục hợp đồng theo định dạng ────────────────────────────────── */

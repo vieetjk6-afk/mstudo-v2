@@ -236,7 +236,12 @@ export async function resetMainDevice(ownerId: string): Promise<void> {
 
 // ─── Ảnh thu nhỏ dự phòng trên Drive mstudo (studio TẮT đồng bộ Drive) ─────
 
-async function thumbFolder(db: any, ownerId: string, contractId: string, ctx: NonNullable<Awaited<ReturnType<typeof adminDriveUploadCtx>>>): Promise<string> {
+/** Ảnh thu nhỏ thuộc về: một hợp đồng, hoặc một album tạo từ thư mục (không hợp đồng). */
+export type ThumbTarget = { contractId: string } | { albumId: string };
+
+async function thumbFolder(db: any, ownerId: string, target: ThumbTarget, ctx: NonNullable<Awaited<ReturnType<typeof adminDriveUploadCtx>>>): Promise<string> {
+  if ("albumId" in target) return folderAlbumThumbFolder(db, ownerId, target.albumId, ctx);
+  const contractId = target.contractId;
   const { data } = await db.from("contract_local").select("thumb_folder_id").eq("contract_id", contractId).maybeSingle();
   const old = data?.thumb_folder_id as string | undefined;
   if (old) {
@@ -261,6 +266,38 @@ async function thumbFolder(db: any, ownerId: string, contractId: string, ctx: No
   return id;
 }
 
+type DriveCtx = NonNullable<Awaited<ReturnType<typeof adminDriveUploadCtx>>>;
+
+const driveAlive = (ctx: DriveCtx, id: string) =>
+  ctx.drive.files
+    .get({ fileId: id, fields: "id, trashed" })
+    .then((r) => !!r.data.id && !r.data.trashed)
+    .catch(() => false);
+
+/** Thư mục ảnh thu nhỏ của album tạo từ thư mục: tra sổ local_thumb_albums. */
+async function folderAlbumThumbFolder(db: any, ownerId: string, albumId: string, ctx: DriveCtx): Promise<string> {
+  const { data } = await db.from("local_thumb_albums").select("folder_id").eq("album_id", albumId).limit(1).maybeSingle();
+  const old = data?.folder_id as string | undefined;
+  if (old && (await driveAlive(ctx, old))) return old;
+  const res = await ctx.drive.files.create({
+    requestBody: { name: `thu-nho album ${albumId}`, mimeType: "application/vnd.google-apps.folder", parents: [ctx.folderId] },
+    fields: "id",
+  });
+  const id = res.data.id as string;
+  await ctx.drive.permissions.create({ fileId: id, requestBody: { role: "reader", type: "anyone" } });
+  // contract_id null: cron dọn khi album bị xoá (không còn album nào dùng).
+  await db.from("local_thumb_folders").upsert({ folder_id: id, owner_id: ownerId, contract_id: null }, { onConflict: "folder_id" });
+  await db.from("local_thumb_albums").upsert({ folder_id: id, album_id: albumId }, { onConflict: "folder_id,album_id" });
+  return id;
+}
+
+/** Album tạo từ thư mục (không hợp đồng) của studio này? */
+export async function isFolderAlbum(db: any, ownerId: string, albumId: unknown): Promise<boolean> {
+  if (typeof albumId !== "string" || !/^[0-9a-f-]{36}$/i.test(albumId)) return false;
+  const { data } = await db.from("album_local").select("owner_id, contract_id").eq("album_id", albumId).maybeSingle();
+  return !!data && data.owner_id === ownerId && !data.contract_id;
+}
+
 /** Tối đa mỗi lượt xin phiên tải lên (app gọi nhiều lượt). */
 export const MAX_SESSIONS = 50;
 
@@ -269,11 +306,11 @@ export const MAX_SESSIONS = 50;
  * desktop PUT thẳng byte vào địa chỉ phiên — địa chỉ đó chỉ ghi được ĐÚNG 1 file
  * vào đúng thư mục, không lộ quyền Drive nào khác.
  */
-export async function thumbUploadSessions(ownerId: string, contractId: string, names: string[]): Promise<{ sessions: (string | null)[] } | { error: string }> {
+export async function thumbUploadSessions(ownerId: string, target: ThumbTarget, names: string[]): Promise<{ sessions: (string | null)[] } | { error: string }> {
   const ctx = await adminDriveUploadCtx();
   if (!ctx) return { error: "mstudo_drive_not_connected" };
   const db = createAdminClient();
-  const folder = await thumbFolder(db, ownerId, contractId, ctx);
+  const folder = await thumbFolder(db, ownerId, target, ctx);
   const one = async (name: string): Promise<string | null> => {
     const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
       method: "POST",
@@ -468,6 +505,44 @@ export async function publishLocal(
   }
   await trashThumbs(staleThumbs).catch(() => undefined);
   return { albums: out, fallback, hostname: st.hostname };
+}
+
+/**
+ * Album tạo từ THƯ MỤC trên máy (không có hợp đồng): studio chọn thư mục, app
+ * tạo album trên mstudo rồi đăng ảnh. Luôn kiểu ảnh thu nhỏ dự phòng (không có
+ * thư mục Drive của studio để lùi về).
+ */
+export async function createFolderAlbum(
+  ownerId: string,
+  st: StudioLocalRow,
+  createAlbum: () => Promise<{ id: string | null; error?: string }>
+): Promise<{ albumId: string; slug: string | null; token: string } | { error: string }> {
+  if (!st.secret || !st.hostname) return { error: "no_main_device" };
+  const db = createAdminClient();
+  const created = await createAlbum();
+  if (!created.id) return { error: created.error || "album_create_failed" };
+  const { error } = await db
+    .from("album_local")
+    .upsert({ album_id: created.id, owner_id: ownerId, contract_id: null, fallback: "thumb", published_at: new Date().toISOString() }, { onConflict: "album_id" });
+  if (error) return { error: error.message };
+  const { data: al } = await db.from("albums").select("slug").eq("id", created.id).maybeSingle();
+  return { albumId: created.id, slug: (al?.slug as string | undefined) ?? null, token: albumToken(st.secret, created.id) };
+}
+
+export async function publishFolderAlbum(ownerId: string, albumId: string, files: PublishFile[], st: StudioLocalRow): Promise<PublishResult | { error: string }> {
+  if (!st.secret || !st.hostname) return { error: "no_main_device" };
+  const db = createAdminClient();
+  const { data: al } = await db.from("albums").select("slug, is_gallery").eq("id", albumId).maybeSingle();
+  if (!al) return { error: "album_gone" };
+  const { rows, stale } = await syncThumbAlbum(db, albumId, files);
+  await replaceLocalMap(db, albumId, rows);
+  await db.from("album_local").update({ published_at: new Date().toISOString() }).eq("album_id", albumId);
+  await trashThumbs(stale).catch(() => undefined);
+  return {
+    albums: [{ id: albumId, role: al.is_gallery ? "delivery" : "selection", count: rows.length, matched: rows.length, token: albumToken(st.secret, albumId), slug: (al.slug as string) ?? null }],
+    fallback: "thumb",
+    hostname: st.hostname,
+  };
 }
 
 /** Ghi album nào đang hiện ảnh trong thư mục ảnh thu nhỏ của hợp đồng. */

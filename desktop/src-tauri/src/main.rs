@@ -1017,7 +1017,8 @@ fn app_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 #[tauri::command]
 fn local_start(app: tauri::AppHandle, secret: String, albums: Vec<localsrv::AlbumRoot>) -> Result<(), String> {
     for a in &albums {
-        if !path_allowed(&a.base) || has_control_chars(&a.base) || a.dirs.iter().any(|d| localsrv::safe_rel(d).is_none()) {
+        let mount_bad = a.mount.as_deref().is_some_and(|m| !localsrv::valid_mount(m));
+        if !path_allowed(&a.base) || has_control_chars(&a.base) || mount_bad || a.dirs.iter().any(|d| localsrv::safe_rel(d).is_none()) {
             return Err("bad_album_root".into());
         }
     }

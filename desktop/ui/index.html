@@ -115,7 +115,11 @@
             <button id="btnDriveSync" class="btn small primary">Đồng bộ Drive ngay</button>
           </div>
         </div>
-        <p class="muted">Kết nối Google Drive tại mstudo (web) › <b>Khách hàng › Đồng bộ Drive</b>. Chọn thư mục gốc trên máy để chứa ảnh/video các hợp đồng (mỗi hợp đồng 1 thư mục con, tự tải lên Drive).</p>
+        <div class="drive-conn row-between">
+          <span>Google Drive của studio: <b id="driveConn">đang kiểm tra…</b></span>
+          <button id="btnDriveConnect" class="btn small hidden">Kết nối Google Drive</button>
+        </div>
+        <p class="muted">Chọn thư mục gốc trên máy để chứa ảnh/video các hợp đồng (mỗi hợp đồng 1 thư mục con, tự tải lên Drive). Không dùng Drive? Tắt “Đồng bộ ảnh lên Google Drive” ở trang <b>Album từ máy studio</b>.</p>
         <p class="muted">Thư mục gốc ảnh/video: <code id="driveDir" class="folder-path">chưa chọn</code></p>
         <p class="muted">Đồng bộ Drive gần nhất: <span id="stDrive">—</span></p>
         <p class="muted">Hợp đồng <b>đang thực hiện</b> được quét mỗi ~10 giây — bỏ ảnh vào thư mục là tự tải lên Drive ngay, khỏi chờ.</p>
@@ -266,8 +270,8 @@
           </div>
           <div class="card">
             <h2>Cài đặt</h2>
-            <label class="check"><input type="checkbox" id="localDriveSync" /> Đồng bộ ảnh lên Google Drive của studio
-              <span class="hint" id="localDriveSyncHint"></span></label>
+            <label class="check"><input type="checkbox" id="localDriveSync" /> Đồng bộ ảnh lên Google Drive của studio</label>
+            <p class="hint" id="localDriveSyncHint" style="margin:2px 0 12px 26px"></p>
             <label>Link album mặc định cho hợp đồng</label>
             <div class="seg" id="localModeSeg">
               <button data-mode="drive">Link Google Drive</button>
@@ -290,12 +294,17 @@
               <div class="row-between" style="margin:6px 0 0"><span id="localProgMeta" class="muted"></span><button id="localCancel" class="btn small danger">Dừng</button></div>
             </div>
           </div>
+          <div class="card">
+            <div class="row-between"><h2>Album từ thư mục <span class="hint">— không có hợp đồng</span></h2><button id="localFolderAdd" class="btn small primary">+ Tạo album từ thư mục…</button></div>
+            <p class="hint">Buổi chụp lẻ, chụp thử, khách chưa làm hợp đồng: chọn một thư mục ảnh → mstudo tạo album và cho link gửi khách. Khách xem ảnh thẳng từ máy này; máy tắt thì xem ảnh thu nhỏ.</p>
+            <div id="localFolders" class="item-list"><p class="muted">Chưa có album nào.</p></div>
+          </div>
           <div class="note">ⓘ Máy chủ ảnh chỉ <b>đọc</b>, chỉ trả ảnh trong thư mục album đã đăng (link có chữ ký theo album), chỉ nghe trong máy (127.0.0.1). Ảnh đi thẳng máy studio → Cloudflare → khách, không qua máy chủ mstudo. Tốn mạng <b>tải lên</b> của studio khi khách xem.</div>
         </div>
 
         <!-- ═══ Trang: Tối ưu Adobe ═══ -->
         <div class="page hidden" id="page-adobe">
-          <p class="lead">Kiểm tra máy và cài đặt cho <b>Lightroom Classic, Photoshop, Camera Raw</b>. App không sửa file cài đặt của Adobe; những thay đổi trên Windows đều lưu lại để khôi phục.</p>
+          <p class="lead">Kiểm tra máy và cài đặt cho <b>Lightroom Classic, Photoshop, Camera Raw</b>. Gợi ý nào app làm được thì có nút làm ngay (các thay đổi trên Windows đều lưu lại để khôi phục); cài đặt nằm bên trong Lightroom/Photoshop thì có nút hướng dẫn từng bước và mở sẵn app.</p>
           <div class="card">
             <div class="row-between"><h2>Máy này</h2><button id="adobeScan" class="btn small primary">Kiểm tra máy</button></div>
             <div id="adobeInfo" class="muted">Bấm “Kiểm tra máy” (mất vài giây).</div>
