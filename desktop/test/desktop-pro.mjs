@@ -133,6 +133,8 @@ check("album có mật khẩu: link ảnh máy studio chỉ gửi SAU khi kiểm
 const acc2 = rd("../../src/app/api/album/[slug]/access/route.ts");
 check("album giao khách có mật khẩu: như trên", acc2.indexOf("loadAlbumLocal(admin") > acc2.indexOf("wrong_password"), true);
 check("album V1 cũng dùng địa chỉ ảnh chung", ["../../src/app/a/[slug]/CustomerAlbum.tsx", "../../src/app/album/[slug]/GalleryView.tsx"].every((f) => { const t = rd(f); return t.includes("useAlbumImg()") && !/(?<![\w.])(thumbnailUrl|fullImageUrl|originalImageUrl)\(/.test(t); }), true);
+check("thư mục riêng không ghi đè album Drive (chỉ nhận album thumb của luồng máy)", /async function localThumbAlbum[\s\S]{0,400}\.eq\("fallback", "thumb"\)/.test(srv), true);
+check("giao diện tối: không còn màu nền cứng trong CSS", (() => { const css = rd("../ui/style.css"); const body = css.split(':root[data-theme="dark"]')[1].split("}").slice(1).join("}"); return !/background:\s*#(?!fff\b)[0-9a-f]{3,6}/i.test(body); })(), true);
 check("ảnh không đi qua máy chủ mstudo", !/\/api\/img/.test(rd("../../src/app/a/[slug]/LocalAlbumImg.tsx").split("raw: rawImageUrl")[0].replace(/\/\*[\s\S]*?\*\//g, "")), true);
 
 console.log(fail === 0 ? "\nTất cả đạt." : `\n${fail} mục KHÔNG đạt.`);

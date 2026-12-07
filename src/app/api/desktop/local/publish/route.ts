@@ -15,6 +15,8 @@ const MAX_FILES = 20_000;
  * — hoặc { albumId, files } cho album tạo từ thư mục (không hợp đồng).
  * `create: true` (studio bấm "Đăng ảnh"): hợp đồng kiểu Drive chưa có album thì
  * tạo album từ thư mục Drive ngay, không chờ hợp đồng sang "đang thực hiện".
+ * `thumbRoles`: vai dùng thư mục riêng trên máy → album lấy ảnh từ máy, kèm ảnh
+ * thu nhỏ (thumb_id) trên Drive mstudo làm dự phòng, kể cả khi bật đồng bộ Drive.
  * Trả các album + khoá ký link để máy chủ ảnh trên máy phục vụ đúng album.
  */
 export async function POST(req: Request) {
@@ -54,8 +56,11 @@ export async function POST(req: Request) {
   let contract = await load();
   if (!contract || contract.owner_id !== auth.ownerId) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
+  // Vai studio chọn thư mục riêng: ảnh lấy thẳng từ máy (không qua Drive studio).
+  const thumbRoles = (Array.isArray(body.thumbRoles) ? body.thumbRoles : []).filter((r: unknown): r is "selection" | "delivery" => r === "selection" || r === "delivery");
+
   if (body.create === true && publishFallback(st, contract) === "drive") {
-    const has = (r: "selection" | "delivery") => files.some((f) => f.role === r);
+    const has = (r: "selection" | "delivery") => !thumbRoles.includes(r) && files.some((f) => f.role === r);
     // Album giao khách khi ĐÃ có album chọn ảnh = chuyển chính album đó sang giao
     // (đổi giai đoạn của khách) — để luồng trạng thái hợp đồng làm, không làm ở đây.
     const phases = [
@@ -83,7 +88,8 @@ export async function POST(req: Request) {
         clientName: contract.client_name,
         clientPhone: contract.client_phone,
         eventDate: contract.event_date,
-      })
+      }),
+      { thumbRoles }
     );
     if ("error" in r) return NextResponse.json(r, { status: 409 });
     return NextResponse.json(r, { headers: { "Cache-Control": "no-store" } });

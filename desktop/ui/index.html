@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MStudo Desktop</title>
   <link rel="stylesheet" href="style.css" />
+  <script src="theme.js"></script>
 </head>
 <body>
   <header class="topbar" id="topbar">
@@ -68,6 +69,9 @@
         <button class="side-item" data-page="local"><span class="ico">⇪</span> Album từ máy studio</button>
         <button class="side-item" data-page="adobe"><span class="ico">⚙</span> Tối ưu phần mềm Adobe</button>
       </nav>
+      <div class="theme-pick" id="themePick" title="Giao diện">
+        <button data-theme-mode="auto">Tự động</button><button data-theme-mode="light">Sáng</button><button data-theme-mode="dark">Tối</button>
+      </div>
       <div class="side-foot" id="sideFoot"></div>
     </aside>
 
@@ -258,6 +262,7 @@
         <!-- ═══ Trang: Album từ máy studio ═══ -->
         <div class="page hidden" id="page-local">
           <p class="lead">Khách xem và tải ảnh <b>thẳng từ máy này</b> qua đường truyền riêng của mstudo (Cloudflare) — không phải chờ tải lên Drive. Máy tắt thì album tự chuyển sang ảnh trên Drive.</p>
+          <div class="local-grid">
           <div class="card">
             <div class="row-between"><h2>Máy chính chứa ảnh</h2><span id="localBadge" class="badge">—</span></div>
             <div id="localMainBox" class="muted">Đang kiểm tra…</div>
@@ -284,10 +289,19 @@
             </div>
             <p class="hint">Ô ghép: {ma} mã HĐ · {khach} tên khách · {sdt} · {ngay} 06-12-2026 · {nam} · {thang} · {tieude}. Để trống = tên mặc định.</p>
           </div>
+          </div>
           <div class="card">
             <div class="row-between"><h2>Hợp đồng</h2><button id="localReload" class="btn small">↻ Tải lại</button></div>
-            <p class="hint">Hợp đồng dùng <b>link máy studio</b> tự đăng ảnh mỗi khi thư mục JPG Goc / File ChinhSua thay đổi (app đang chạy). Đổi kiểu link riêng từng hợp đồng ở đây.</p>
+            <p class="hint">Hợp đồng dùng <b>link máy studio</b> tự đăng ảnh mỗi khi thư mục ảnh thay đổi (app đang chạy). “Thư mục…” để chọn thư mục ảnh bất kỳ trên máy cho hợp đồng.</p>
+            <div class="list-tools">
+              <input type="search" id="localSearch" placeholder="Tìm mã hợp đồng, tên khách…" spellcheck="false" />
+              <div class="seg" id="localFilter">
+                <button data-f="all" class="active">Tất cả</button><button data-f="album">Có album</button><button data-f="empty">Chưa có ảnh</button>
+              </div>
+              <span class="count" id="localCount"></span>
+            </div>
             <div id="localContracts" class="item-list"><p class="muted">Chưa có hợp đồng.</p></div>
+            <div class="list-more hidden" id="localMoreBox"><button id="localMore" class="btn small">Xem thêm</button></div>
             <div id="localProgress" class="task-progress hidden">
               <div class="sync-head"><span id="localProgTitle">Đang chuẩn bị ảnh…</span><span id="localProgPct" class="sync-pct">0%</span></div>
               <div class="sync-bar"><div id="localProgFill" class="sync-bar-fill"></div></div>
