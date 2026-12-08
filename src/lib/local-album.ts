@@ -306,12 +306,26 @@ export const MAX_SESSIONS = 50;
  * desktop PUT thẳng byte vào địa chỉ phiên — địa chỉ đó chỉ ghi được ĐÚNG 1 file
  * vào đúng thư mục, không lộ quyền Drive nào khác.
  */
-export async function thumbUploadSessions(ownerId: string, target: ThumbTarget, names: string[]): Promise<{ sessions: (string | null)[] } | { error: string }> {
+export async function thumbUploadSessions(
+  ownerId: string,
+  target: ThumbTarget,
+  names: string[],
+  /** Mục (thư mục con) của từng ảnh — ảnh thu nhỏ vào thư mục con tương ứng trên Drive mstudo. */
+  places?: ({ role: "selection" | "delivery"; section: string } | null)[]
+): Promise<{ sessions: (string | null)[] } | { error: string }> {
   const ctx = await adminDriveUploadCtx();
   if (!ctx) return { error: "mstudo_drive_not_connected" };
   const db = createAdminClient();
-  const folder = await thumbFolder(db, ownerId, target, ctx);
-  const one = async (name: string): Promise<string | null> => {
+  const root = await thumbFolder(db, ownerId, target, ctx);
+  const folders = new Map<string, string>();
+  for (const pl of places ?? []) {
+    if (!pl) continue;
+    const key = sectionFolderName(pl.role, pl.section);
+    if (!folders.has(key)) folders.set(key, (await sectionFolder(ctx, root, key, true)) as string);
+  }
+  const one = async (name: string, i: number): Promise<string | null> => {
+    const pl = places?.[i];
+    const folder = pl ? folders.get(sectionFolderName(pl.role, pl.section)) ?? root : root;
     const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
       method: "POST",
       headers: {
@@ -325,9 +339,99 @@ export async function thumbUploadSessions(ownerId: string, target: ThumbTarget, 
     return res.ok ? res.headers.get("location") : null;
   };
   const sessions: (string | null)[] = [];
-  for (const part of chunk(names.slice(0, MAX_SESSIONS), 10)) sessions.push(...(await Promise.all(part.map((n) => one(n).catch(() => null)))));
+  const list = names.slice(0, MAX_SESSIONS);
+  for (let i = 0; i < list.length; i += 10) {
+    sessions.push(...(await Promise.all(list.slice(i, i + 10).map((n, k) => one(n, i + k).catch(() => null)))));
+  }
   return { sessions };
 }
+
+// ─── Mục album = thư mục con trên máy ─────────────────────────────────────────
+
+/** Tên mục an toàn (tên thư mục con trên máy). */
+export function cleanSection(s: unknown): string | null {
+  if (typeof s !== "string") return null;
+  const v = s.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 100);
+  return v || null;
+}
+
+/** Thư mục con trên Drive mstudo cho ảnh thu nhỏ của một mục (album chọn / giao tách riêng). */
+const sectionFolderName = (role: "selection" | "delivery", section: string) => `${role === "delivery" ? "giao" : "chon"} · ${section}`.slice(0, 200);
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+const driveQ = (v: string) => v.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+async function sectionFolder(ctx: DriveCtx, parent: string, name: string, create: boolean): Promise<string | null> {
+  const r = await ctx.drive.files.list({
+    q: `'${parent}' in parents and name = '${driveQ(name)}' and mimeType = '${FOLDER_MIME}' and trashed = false`,
+    fields: "files(id)",
+    pageSize: 1,
+  });
+  const id = r.data.files?.[0]?.id;
+  if (id) return id;
+  if (!create) return null;
+  const res = await ctx.drive.files.create({ requestBody: { name, mimeType: FOLDER_MIME, parents: [parent] }, fields: "id" });
+  const nid = res.data.id as string;
+  await ctx.drive.permissions.create({ fileId: nid, requestBody: { role: "reader", type: "anyone" } }).catch(() => undefined);
+  return nid;
+}
+
+/**
+ * Mục của album lấy ảnh từ máy = album_sources (giống thư mục con của album
+ * Drive): mỗi mục trỏ tới thư mục ảnh thu nhỏ của nó trên Drive mstudo, nên
+ * mọi chỗ đọc nguồn (đồng bộ lại, tải thư mục, in…) vẫn chạy đúng.
+ * Album thumb là của luồng này → toàn quyền nguồn của nó. Bỏ mục: gỡ ảnh khỏi
+ * mục TRƯỚC rồi mới xoá nguồn (photos.source_id xoá dây chuyền — mất ảnh +
+ * lượt chọn của khách). Trả tên mục → id nguồn.
+ */
+async function syncLocalSources(
+  db: any,
+  ownerId: string,
+  albumId: string,
+  role: "selection" | "delivery",
+  target: ThumbTarget,
+  sections: string[]
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const { data: existing } = await db.from("album_sources").select("id, name, position, drive_url, stage").eq("album_id", albumId);
+  const have = (existing ?? []) as { id: string; name: string; position: number; drive_url: string; stage: string | null }[];
+  const keep = new Set<string>();
+  if (sections.length) {
+    const ctx = await adminDriveUploadCtx();
+    if (ctx) {
+      const root = await thumbFolder(db, ownerId, target, ctx);
+      for (let i = 0; i < sections.length; i++) {
+        const name = sections[i];
+        const folder = await sectionFolder(ctx, root, sectionFolderName(role, name), true);
+        const url = `https://drive.google.com/drive/folders/${folder}`;
+        const cur = have.find((h) => h.name === name && !keep.has(h.id));
+        if (cur) {
+          keep.add(cur.id);
+          out.set(name, cur.id);
+          if (cur.position !== i || cur.drive_url !== url || cur.stage !== role) {
+            await db.from("album_sources").update({ position: i, drive_url: url, kind: "folder", stage: role }).eq("id", cur.id);
+          }
+        } else {
+          const { data: ins, error } = await db
+            .from("album_sources")
+            .insert({ album_id: albumId, name, drive_url: url, kind: "folder", position: i, stage: role })
+            .select("id")
+            .single();
+          if (error) throw new Error(error.message);
+          out.set(name, ins.id as string);
+        }
+      }
+    }
+  }
+  const drop = have.filter((h) => !keep.has(h.id)).map((h) => h.id);
+  if (drop.length) {
+    await db.from("photos").update({ source_id: null }).eq("album_id", albumId).in("source_id", drop);
+    await db.from("album_sources").delete().in("id", drop);
+  }
+  return out;
+}
+
+/** Thứ tự mục theo lần xuất hiện của ảnh (app đã sắp theo tên tự nhiên). */
+const sectionsOf = (files: PublishFile[]) => [...new Set(files.map((f) => f.section).filter((x): x is string => !!x))];
 
 async function trashThumbs(ids: string[]): Promise<void> {
   if (!ids.length) return;
@@ -347,6 +451,8 @@ export type PublishFile = {
   name: string;
   /** Ảnh thu nhỏ đã tải lên Drive mstudo (chỉ khi studio TẮT đồng bộ Drive). */
   thumb_id?: string | null;
+  /** Mục trong album (thư mục con trên máy); null = album một mục. */
+  section?: string | null;
 };
 
 /** local_id an toàn: tương đối, dấu "/", không "..", không ký tự điều khiển. */
@@ -413,13 +519,30 @@ async function mapDriveAlbum(
  * gắn ảnh thu nhỏ trên Drive mstudo làm drive_file_id (mọi tính năng cũ — chọn
  * ảnh, gom mặt, in… — vẫn chạy trên ảnh thu nhỏ khi máy studio tắt).
  */
-async function syncThumbAlbum(db: any, albumId: string, files: PublishFile[]): Promise<{ rows: { album_id: string; drive_file_id: string; local_id: string }[]; stale: string[] }> {
+async function syncThumbAlbum(
+  db: any,
+  albumId: string,
+  files: PublishFile[],
+  sources?: Map<string, string>
+): Promise<{ rows: { album_id: string; drive_file_id: string; local_id: string }[]; stale: string[] }> {
   const withThumb = files.filter((f) => f.thumb_id);
   const keep = new Set(withThumb.map((f) => f.thumb_id as string));
   const existing = await fetchAllPhotos(db, albumId, "id, drive_file_id");
   const stale = (existing as any[]).filter((p) => !keep.has(p.drive_file_id));
   for (const ids of chunk(stale.map((p) => p.id as string), 200)) await db.from("photos").delete().in("id", ids);
-  const rows = withThumb.map((f, i) => ({ album_id: albumId, drive_file_id: f.thumb_id as string, name: f.name, position: i, is_video: false }));
+  // Có mục: thứ tự theo mục (giống album Drive: vị trí nguồn × 100000 + thứ tự).
+  const secIdx = new Map([...(sources?.keys() ?? [])].map((k, i) => [k, i]));
+  const rows = withThumb.map((f, i) => {
+    const sid = f.section ? sources?.get(f.section) ?? null : null;
+    return {
+      album_id: albumId,
+      drive_file_id: f.thumb_id as string,
+      name: f.name,
+      position: sid ? (secIdx.get(f.section as string) ?? 0) * 100000 + i : i,
+      is_video: false,
+      source_id: sid,
+    };
+  });
   for (const part of chunk(rows, 500)) {
     const { error } = await db.from("photos").upsert(part, { onConflict: "album_id,drive_file_id" });
     if (error) throw new Error(error.message);
@@ -522,7 +645,8 @@ export async function publishLocal(
       // album Drive thì để nguyên (không thay link khách đang dùng).
       if (!slot) await db.from("studio_contracts").update(role === "selection" ? { selection_album_id: albumId } : { gallery_album_id: albumId }).eq("id", contract.id);
     }
-    const { rows, stale } = await syncThumbAlbum(db, albumId, mine);
+    const sources = await syncLocalSources(db, ownerId, albumId, role, { contractId: contract.id }, sectionsOf(mine));
+    const { rows, stale } = await syncThumbAlbum(db, albumId, mine, sources);
     staleThumbs.push(...stale);
     if (rows.length) await noteThumbAlbum(db, contract.id, albumId);
     await replaceLocalMap(db, albumId, rows);
@@ -582,7 +706,8 @@ export async function publishFolderAlbum(ownerId: string, albumId: string, files
   const db = createAdminClient();
   const { data: al } = await db.from("albums").select("slug, is_gallery").eq("id", albumId).maybeSingle();
   if (!al) return { error: "album_gone" };
-  const { rows, stale } = await syncThumbAlbum(db, albumId, files);
+  const sources = await syncLocalSources(db, ownerId, albumId, al.is_gallery ? "delivery" : "selection", { albumId }, sectionsOf(files));
+  const { rows, stale } = await syncThumbAlbum(db, albumId, files, sources);
   await replaceLocalMap(db, albumId, rows);
   await db.from("album_local").update({ published_at: new Date().toISOString() }).eq("album_id", albumId);
   await trashThumbs(stale).catch(() => undefined);
@@ -643,13 +768,16 @@ export async function cleanupLocalThumbs(budgetMs = 240_000): Promise<{ ok: bool
       out.deletedFolders++;
       continue;
     }
-    // Còn album: xoá ảnh không album nào trong số đó còn dùng.
-    let pageToken: string | undefined;
+    // Còn album: xoá ảnh không album nào trong số đó còn dùng. Thư mục con (mục
+    // album) thì dọn bên trong, KHÔNG xoá chính nó (xoá thư mục = mất cả ảnh).
     let gone = false;
-    try {
+    const sweep = async (parent: string, depth: number) => {
+      let pageToken: string | undefined;
       do {
-        const res = await ctx.drive.files.list({ q: `'${folder}' in parents and trashed = false`, fields: "nextPageToken, files(id)", pageSize: 1000, pageToken });
-        const ids = (res.data.files ?? []).map((f) => f.id as string).filter(Boolean);
+        const res = await ctx.drive.files.list({ q: `'${parent}' in parents and trashed = false`, fields: "nextPageToken, files(id, mimeType)", pageSize: 1000, pageToken });
+        const all = res.data.files ?? [];
+        const subs = all.filter((f) => f.mimeType === FOLDER_MIME).map((f) => f.id as string).filter(Boolean);
+        const ids = all.filter((f) => f.mimeType !== FOLDER_MIME).map((f) => f.id as string).filter(Boolean);
         for (const part of chunk(ids, 200)) {
           const { data: used, error: e2 } = await db.from("photos").select("drive_file_id").in("album_id", albums).in("drive_file_id", part);
           if (e2) throw new Error(e2.message);
@@ -658,8 +786,12 @@ export async function cleanupLocalThumbs(budgetMs = 240_000): Promise<{ ok: bool
           for (const d of chunk(drop, 10)) await Promise.all(d.map((fileId) => ctx.drive.files.delete({ fileId }).catch(() => undefined)));
           out.deletedFiles += drop.length;
         }
+        if (depth < 1) for (const sub of subs) if (Date.now() - t0 < budgetMs) await sweep(sub, depth + 1);
         pageToken = res.data.nextPageToken ?? undefined;
       } while (pageToken && Date.now() - t0 < budgetMs);
+    };
+    try {
+      await sweep(folder, 0);
     } catch (e) {
       if (driveStatus(e) === 404) gone = true;
       else continue;

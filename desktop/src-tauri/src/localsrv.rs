@@ -45,8 +45,9 @@ pub struct AlbumRoot {
     /// Thư mục con được phục vụ, vd ["Photo/JPG Goc"].
     #[serde(default)]
     pub dirs: Vec<String>,
-    /// Thư mục studio TỰ CHỌN (không theo cây hợp đồng): ảnh nằm thẳng trong
-    /// `base`, link ảnh là "<mount>/<tên file>" (vd "_chon/IMG_1.JPG").
+    /// Thư mục studio TỰ CHỌN (không theo cây hợp đồng): link ảnh là
+    /// "<mount>/<đường dẫn trong base>" (vd "_chon/IMG_1.JPG", "_chon/1/IMG_2.JPG"
+    /// — thư mục con thành mục riêng trong album).
     #[serde(default)]
     pub mount: Option<String>,
 }
@@ -59,7 +60,8 @@ pub fn valid_mount(m: &str) -> bool {
 /// Đường dẫn tương đối (tính từ `base`) mà một gốc chịu phục vụ cho link này.
 pub fn root_rel(root: &AlbumRoot, parts: &[String]) -> Option<Vec<String>> {
     match &root.mount {
-        Some(m) => (parts.len() == 2 && parts[0].eq_ignore_ascii_case(m)).then(|| vec![parts[1].clone()]),
+        // Thư mục con được (mục album), trừ thư mục/file ẩn (".xxx").
+        Some(m) => (parts.len() >= 2 && parts[0].eq_ignore_ascii_case(m) && parts[1..].iter().all(|p| !p.starts_with('.'))).then(|| parts[1..].to_vec()),
         None => in_dirs(parts, &root.dirs).then(|| parts.to_vec()),
     }
 }
@@ -705,9 +707,11 @@ mod tests {
         assert_eq!(resolve("al1", &tok, "Photo/Raw/A.CR3").err(), Some(404));
         assert_eq!(resolve("al1", &tok, "Photo/JPG%20Goc/../Raw/A.CR3").err(), Some(400));
         assert_eq!(resolve("al2", &tok, "Photo/JPG%20Goc/A.JPG").err(), Some(404));
-        // Thư mục tự chọn: chỉ file nằm thẳng trong thư mục, qua tên mount.
+        // Thư mục tự chọn: file trong thư mục và thư mục con, qua tên mount.
         assert!(resolve("al1", &tok, "_chon/B.JPG").is_ok());
-        assert_eq!(resolve("al1", &tok, "_chon/con/C.JPG").err(), Some(404));
+        assert!(resolve("al1", &tok, "_chon/con/C.JPG").is_ok());
+        assert_eq!(resolve("al1", &tok, "_chon/.an/C.JPG").err(), Some(404));
+        assert_eq!(resolve("al1", &tok, "_chon/con/../../Photo/Raw/A.CR3").err(), Some(400));
         assert_eq!(resolve("al1", &tok, "_giao/B.JPG").err(), Some(404));
         assert!(valid_mount("_chon") && !valid_mount("a/b") && !valid_mount(""));
         let _ = std::fs::remove_dir_all(dir);
