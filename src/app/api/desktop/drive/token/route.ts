@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireDesktopOwner } from "@/lib/desktop/auth";
+import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
 import { getStudioAccessToken } from "@/lib/studio-drive";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const auth = await requireDesktopOwner(req);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  if (!studioDriveAllowed(auth)) return NextResponse.json({ error: "not_connected" }, { status: 409 }); // gói Photographer Plus
   const tok = await getStudioAccessToken(auth.ownerId);
   if (!tok) return NextResponse.json({ error: "not_connected" }, { status: 409 });
   return NextResponse.json(tok);

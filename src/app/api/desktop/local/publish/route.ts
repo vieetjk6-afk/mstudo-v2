@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireDesktopOwner } from "@/lib/desktop/auth";
+import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
 import { CONTRACT_DRIVE_COLS, ensureContractDriveTree, insertContractAlbum, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
 import { revalidateAlbumData } from "@/lib/album-data-cache";
 import { cleanLocalId, cleanPending, cleanSection, isFolderAlbum, loadStudioLocal, publishFallback, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
@@ -45,8 +45,10 @@ export async function POST(req: Request) {
   // Đăng dần: số ảnh app còn đang chuẩn bị (số, hoặc { selection, delivery } cho hợp đồng).
   const pending = cleanPending(body.pending);
   const db = createAdminClient();
-  const st = await loadStudioLocal(db, auth.ownerId);
-  if (!st?.device_id || st.device_id !== auth.deviceId) return NextResponse.json({ error: "not_main_device" }, { status: 409 });
+  const stRow = await loadStudioLocal(db, auth.ownerId);
+  if (!stRow?.device_id || stRow.device_id !== auth.deviceId) return NextResponse.json({ error: "not_main_device" }, { status: 409 });
+  // Gói Photographer Plus: không có Drive của studio → album lấy ảnh từ máy (ảnh thu nhỏ dự phòng).
+  const st = studioDriveAllowed(auth) ? stRow : { ...stRow, drive_sync: false };
   if (body.albumId) {
     if (!(await isFolderAlbum(db, auth.ownerId, body.albumId))) return NextResponse.json({ error: "not_found" }, { status: 404 });
     try {

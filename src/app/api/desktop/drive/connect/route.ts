@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireDesktopOwner } from "@/lib/desktop/auth";
+import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
 import { studioDriveAuthUrl, studioDriveAuthUrlDesktop, studioDriveStatus } from "@/lib/studio-drive";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +14,10 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const auth = await requireDesktopOwner(req);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  // Drive của studio chỉ có ở gói Studio: Photographer Plus dùng app với ảnh trên máy.
+  if (!studioDriveAllowed(auth)) {
+    return NextResponse.json({ configured: true, connected: false, account: null, url: null, planLocked: true }, { headers: { "Cache-Control": "no-store" } });
+  }
   const st = await studioDriveStatus(auth.ownerId, { withAccount: true });
   let url: string | null = null;
   if (st.configured) url = auth.deviceId ? studioDriveAuthUrlDesktop(auth.ownerId, auth.deviceId) : studioDriveAuthUrl(auth.ownerId);

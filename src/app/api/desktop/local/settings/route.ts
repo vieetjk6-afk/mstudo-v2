@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireDesktopOwner } from "@/lib/desktop/auth";
+import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
 import { loadStudioLocal, missingTable, publicSettings } from "@/lib/local-album";
 import { validFolderFormat } from "@/lib/local-album-core";
 
@@ -35,6 +35,11 @@ export async function POST(req: Request) {
 
   const patch: Record<string, unknown> = { owner_id: auth.ownerId, updated_at: now };
   if (typeof body?.driveSync === "boolean") patch.drive_sync = body.driveSync;
+  // Gói Photographer Plus không có Drive của studio: luôn tắt đồng bộ, luôn link máy.
+  if (!studioDriveAllowed(auth)) {
+    patch.drive_sync = false;
+    if ("linkMode" in (body ?? {})) patch.link_mode = "local";
+  }
   if (body?.linkMode !== undefined) {
     if (!MODES.includes(body.linkMode)) return NextResponse.json({ error: "bad_mode" }, { status: 400 });
     patch.link_mode = body.linkMode;

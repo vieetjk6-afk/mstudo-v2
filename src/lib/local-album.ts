@@ -656,7 +656,10 @@ export async function publishLocal(
   for (const role of thumbRoles) {
     const mine = files.filter((f) => f.role === role);
     const slot = (role === "selection" ? contract.selection_album_id : contract.gallery_album_id) ?? null;
-    let albumId: string | null = fallback === "thumb" ? slot : await localThumbAlbum(db, contract.id, role, slot);
+    // Album của ô hợp đồng chỉ được dùng khi CHẮC là album lấy ảnh từ máy (đã đánh
+    // dấu thumb) hoặc còn trống — album có sẵn ảnh từ nguồn khác (Drive, gắn tay)
+    // mà đem đồng bộ thì mất hết ảnh + lượt chọn của khách.
+    let albumId: string | null = fallback === "thumb" ? await thumbSlotAlbum(db, contract.id, role, slot) : await localThumbAlbum(db, contract.id, role, slot);
     if (!mine.length && !albumId) continue;
     if (!albumId) {
       const created = await createAlbum(role);
@@ -691,6 +694,15 @@ export async function publishLocal(
  * Album của ô hợp đồng được dùng khi nó đã là album thumb; không thì tìm album
  * thumb khác của hợp đồng đúng vai; không có → null (tạo mới).
  */
+async function thumbSlotAlbum(db: any, contractId: string, role: "selection" | "delivery", slot: string | null): Promise<string | null> {
+  const mine = await localThumbAlbum(db, contractId, role, slot);
+  if (!slot || mine === slot) return mine;
+  const { data: loc } = await db.from("album_local").select("fallback").eq("album_id", slot).maybeSingle();
+  if (loc?.fallback === "thumb") return slot;
+  const { count } = await db.from("photos").select("id", { count: "exact", head: true }).eq("album_id", slot);
+  return count === 0 ? slot : mine;
+}
+
 async function localThumbAlbum(db: any, contractId: string, role: "selection" | "delivery", slot: string | null): Promise<string | null> {
   const { data } = await db.from("album_local").select("album_id").eq("contract_id", contractId).eq("fallback", "thumb");
   const ids = ((data ?? []) as { album_id: string }[]).map((r) => r.album_id);

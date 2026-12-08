@@ -172,6 +172,14 @@ const pjs = rd("../ui/pro.js");
 check("đăng dần: dừng giữa chừng thì chốt phần đã xong, bỏ báo đang tải", (pjs.match(/live\.fired\(\)/g) || []).length, 2);
 check("một lượt đăng mỗi lúc: hợp đồng + album thư mục cùng qua khoá", /const publishContract = \(c, manual\) => exclusive\(/.test(pjs) && /const publishFolder = \(key, manual\) => exclusive\(/.test(pjs), true);
 check("tự đăng định kỳ nhường lượt đăng tay", /localBusy \|\| pubLock \|\|/.test(pjs) && (pjs.match(/if \(pubLock\) return;/g) || []).length === 2, true);
+{
+  const au = rd("../../src/lib/desktop/auth.ts");
+  check("gói Photographer Plus dùng được app (thiết bị + phiên web)", /tier !== "full" && tier !== "plus"/.test(au) && /requireStudio\("plus"\)/.test(au) && /requireStudio\("plus"\)/.test(rd("../../src/app/api/desktop/devices/route.ts")), true);
+  check("Drive của studio vẫn chỉ gói Studio: token + kết nối khoá với Photo+", /studioDriveAllowed\(auth\)\) return NextResponse\.json\(\{ error: "not_connected" \}/.test(rd("../../src/app/api/desktop/drive/token/route.ts")) && /planLocked: true/.test(rd("../../src/app/api/desktop/drive/connect/route.ts")), true);
+  check("Photo+: cây thư mục hợp đồng trên máy (không tạo trên Drive)", /\(!driveOk \|\| \(local && local\.drive_sync === false\)\) && !contract\.drive_folder_id/.test(rd("../../src/app/api/desktop/drive/prepare/route.ts")), true);
+  check("Photo+: đăng album luôn kiểu ảnh từ máy", /studioDriveAllowed\(auth\) \? stRow : \{ \.\.\.stRow, drive_sync: false \}/.test(rd("../../src/app/api/desktop/local/publish/route.ts")), true);
+  check("không đồng bộ đè lên album hợp đồng đang có ảnh từ nguồn khác", /async function thumbSlotAlbum[\s\S]{0,500}count === 0 \? slot : mine/.test(rd("../../src/lib/local-album.ts")), true);
+}
 const srvLA = rd("../../src/lib/local-album.ts");
 check("bản đồ ảnh máy: ghi trước, xoá phần thừa sau (không chớp ảnh dự phòng)", /async function replaceLocalMap[\s\S]{0,400}upsert[\s\S]{0,800}\.delete\(\)/.test(srvLA) && !/async function replaceLocalMap[^{]*\{\s*await db\.from\("album_local_photos"\)\.delete/.test(srvLA), true);
 {

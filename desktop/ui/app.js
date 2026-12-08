@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.4.7"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.4.8"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -244,7 +244,7 @@ $("btnConnect").onclick = async () => {
   try {
     const r = await invoke("http_get", { url: `${server}/api/desktop/contracts?since=${encodeURIComponent(new Date().toISOString())}`, token });
     if (r.status === 401) throw new Error("Mã kết nối không hợp lệ hoặc thiết bị đã bị thu hồi.");
-    if (r.status === 402) throw new Error("Gói Studio của tài khoản đã hết hạn.");
+    if (r.status === 402) throw new Error("Gói Studio / Photographer Plus của tài khoản đã hết hạn.");
     if (r.status >= 400) throw new Error("Máy chủ trả lỗi HTTP " + r.status);
     cfg.server = server; cfg.token = token;
     cfg.deviceName = await invoke("hostname").catch(() => (IS_MAC ? "Máy Mac" : "Máy tính Windows"));
@@ -334,6 +334,8 @@ async function refreshDriveConn() {
   } catch { /* mất mạng */ }
   if (!j) { el.textContent = "không kiểm tra được (mất mạng?)"; el.className = ""; btn.classList.add("hidden"); return null; }
   if (!j.configured) { el.textContent = "máy chủ mstudo chưa bật tính năng Drive"; el.className = ""; btn.classList.add("hidden"); return j; }
+  // Gói Photographer Plus: không có Drive của studio — album lấy ảnh thẳng từ máy.
+  if (j.planLocked) { el.textContent = "chỉ có ở gói Studio — gói của bạn dùng ảnh trên máy (trang Album từ máy studio)"; el.className = ""; btn.classList.add("hidden"); return j; }
   const acc = j.account;
   el.textContent = j.connected ? (acc?.email ? `đã kết nối · ${acc.email}${acc.name ? ` (${acc.name})` : ""}` : "đã kết nối") : "chưa kết nối";
   el.className = j.connected ? "ok-text" : "err";

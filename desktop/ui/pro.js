@@ -318,6 +318,11 @@
       ? "Bật: ảnh vẫn tải lên Drive như trước; máy tắt thì khách xem ảnh nét trên Drive."
       : "Tắt: ảnh chỉ ở máy này; máy tắt thì khách xem ảnh thu nhỏ (Drive mstudo). Áp dụng cho hợp đồng chưa có thư mục Drive.";
     document.querySelectorAll("#localModeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.mode === (s.linkMode || "drive")));
+    // Gói Photographer Plus: không có Drive của studio → khoá công tắc Drive + kiểu link Drive.
+    const locked = localState?.driveAllowed === false;
+    $("localDriveSync").disabled = locked;
+    document.querySelectorAll("#localModeSeg button").forEach((b) => { b.disabled = locked && b.dataset.mode === "drive"; });
+    if (locked) $("localDriveSyncHint").textContent = "Đồng bộ Google Drive của studio chỉ có ở gói Studio. Gói của bạn: album lấy ảnh thẳng từ máy này; máy tắt thì khách xem ảnh thu nhỏ.";
     if (document.activeElement !== $("localFormat")) $("localFormat").value = s.folderFormat || "";
   }
 
