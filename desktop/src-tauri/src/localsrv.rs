@@ -248,6 +248,47 @@ fn write_cache(file: &Path, bytes: &[u8]) {
     }
 }
 
+/// Dung lượng bộ nhớ đệm ảnh nhỏ: (số file, số byte).
+pub fn cache_usage(cache: &Path) -> (u64, u64) {
+    fn walk(d: &Path, acc: &mut (u64, u64), depth: u8) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() && depth < 3 {
+                walk(&e.path(), acc, depth + 1);
+            } else if ft.is_file() {
+                acc.0 += 1;
+                acc.1 += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    let mut acc = (0, 0);
+    walk(&cache.join("thumbs"), &mut acc, 0);
+    acc
+}
+
+/// Xoá bộ nhớ đệm ảnh nhỏ (chỉ thư mục `thumbs` do app tạo; ảnh gốc không đụng tới).
+/// Máy chủ ảnh tự tạo lại khi khách xem. Trả số byte đã giải phóng.
+pub fn clear_cache(cache: &Path) -> Result<u64, String> {
+    let (_, bytes) = cache_usage(cache);
+    let dir = cache.join("thumbs");
+    if dir.exists() {
+        // Đổi tên trước rồi xoá: ảnh đang ghi dở không lẫn vào thư mục mới.
+        let old = cache.join(format!("thumbs-old-{}", std::process::id()));
+        let target = if std::fs::rename(&dir, &old).is_ok() { old } else { dir };
+        std::fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+    // Dọn cả bản cũ còn sót (lần xoá trước bị ngắt).
+    if let Ok(rd) = std::fs::read_dir(cache) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with("thumbs-old-") {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+    Ok(bytes)
+}
+
 fn quality_for(max: u32) -> u8 {
     if max <= THUMB_GRID {
         78
@@ -637,6 +678,23 @@ fn running_server() -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cache_usage_and_clear() {
+        let d = std::env::temp_dir().join(format!("mstudo-cache-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("thumbs").join("ab")).unwrap();
+        std::fs::write(d.join("thumbs").join("ab").join("x.jpg"), vec![0u8; 100]).unwrap();
+        std::fs::write(d.join("thumbs").join("ab").join("y.jpg"), vec![0u8; 50]).unwrap();
+        std::fs::write(d.join("khac.txt"), b"giu").unwrap();
+        assert_eq!(cache_usage(&d), (2, 150));
+        assert_eq!(clear_cache(&d).unwrap(), 150);
+        assert_eq!(cache_usage(&d), (0, 0));
+        assert!(d.join("khac.txt").exists());
+        assert!(!d.join("thumbs").exists());
+        assert_eq!(clear_cache(&d).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     use super::*;
 
     #[test]

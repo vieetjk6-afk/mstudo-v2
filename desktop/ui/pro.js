@@ -232,7 +232,8 @@
 
   // ═══ ALBUM TỪ MÁY STUDIO ═══════════════════════════════════════════════════
   const localUI = S.progressUI("local");
-  $("localCancel").onclick = () => invoke("media_cancel").catch(() => {});
+  let localStop = false; // bấm Dừng lúc giữa hai đợt (chưa có lệnh Rust nào chạy)
+  $("localCancel").onclick = () => { localStop = true; invoke("media_cancel").catch(() => {}); };
   let localState = null; // GET /api/desktop/local
   let localBusy = false;
   const THUMBS_KEY = "localThumbs";
@@ -276,6 +277,7 @@
   }
 
   async function renderLocalMain() {
+    refreshCacheInfo();
     const s = localState?.settings || {};
     const st = await invoke("local_status").catch(() => null);
     const badge = $("localBadge");
@@ -337,6 +339,33 @@
   $("localFormatSave").onclick = async () => {
     const f = $("localFormat").value.trim();
     if (await saveSetting({ folderFormat: f || null })) say(f ? "Đã lưu — hợp đồng mới sẽ dùng tên thư mục theo định dạng này." : "Đã về tên thư mục mặc định.");
+  };
+
+  async function refreshCacheInfo() {
+    try {
+      const c = await invoke("local_cache_info");
+      $("localCacheInfo").textContent = c.files ? `${fmtBytes(c.bytes)} · ${c.files.toLocaleString("vi-VN")} ảnh nhỏ` : "Trống";
+      $("localCacheClear").disabled = !c.files;
+    } catch { $("localCacheInfo").textContent = "—"; }
+  }
+  $("localCacheClear").onclick = async () => {
+    if (localBusy) { say("Đang chuẩn bị ảnh — chờ xong (hoặc bấm Dừng) rồi dọn."); return; }
+    const ok = await dialog("Dọn bộ nhớ đệm ảnh nhỏ trên máy này?\n\nẢnh gốc, album và ảnh trên Drive giữ nguyên. Khách mở album, máy tự tạo lại ảnh nhỏ (lần đầu chậm hơn một chút).", { ok: "Dọn", cancel: "Thôi" });
+    if (!ok) return;
+    $("localCacheClear").disabled = true;
+    try {
+      const freed = await invoke("local_cache_clear");
+      // Ảnh chỉ đánh dấu "cache" (không có bản trên Drive) → lần đăng sau tạo sẵn lại.
+      const thumbs = loadThumbs();
+      for (const k of Object.keys(thumbs)) {
+        for (const [id, v] of Object.entries(thumbs[k] || {})) if (v && v.id === "cache") delete thumbs[k][id];
+      }
+      saveThumbs(thumbs);
+      say(`Đã dọn ${fmtBytes(freed)}.`);
+    } catch (e) {
+      say("Không dọn được bộ nhớ đệm: " + (e?.message || e));
+    }
+    await refreshCacheInfo();
   };
 
   $("localRegister").onclick = async () => {
@@ -555,8 +584,18 @@
       : P.thumbsNeeded(files, known);
     if (!need.length) return known;
     localBusy = true;
+    localStop = false;
+    // Tiến trình cả album (không theo từng đợt 50 ảnh): cộng dồn số ảnh/byte các đợt trước.
+    const prog = P.overallProgress(need.length, need.reduce((a, f) => a + (Number(f.size) || 0), 0));
+    const title = `Chuẩn bị ảnh nhỏ · ${label}`;
+    const ui = {
+      show() { localUI.show(title); localUI.update(prog.map({ done: 0, bytes: 0 }), prog.t0); },
+      update(p) { localUI.update(prog.map(p), prog.t0); },
+      hide() { /* ẩn khi xong cả album */ },
+    };
     try {
       for (let i = 0; i < need.length; i += 50) {
+        if (localStop) throw new Error("Đã dừng.");
         const part = need.slice(i, i + 50);
         let sessions = part.map(() => "");
         if (thumbMode) {
@@ -565,7 +604,8 @@
           sessions = r.j.sessions || [];
         }
         const jobs = part.map((f, n) => ({ src: f.path, dst_dir: sessions[n] || "", name: f.name }));
-        const res = await S.runTask("local-" + key, localUI, `Chuẩn bị ảnh ${Math.min(i + 50, need.length)}/${need.length} · ${label}`, "local_prepare", { jobs: thumbMode ? jobs.filter((x) => x.dst_dir) : jobs });
+        const res = await S.runTask("local-" + key, ui, title, "local_prepare", { jobs: thumbMode ? jobs.filter((x) => x.dst_dir) : jobs });
+        prog.next(part.length, part.reduce((a, f) => a + (Number(f.size) || 0), 0));
         for (const r of res) {
           const f = part.find((x) => x.path === r.src);
           if (f && r.status !== "error" && (!thumbMode || r.dest)) known[f.local_id] = { id: thumbMode ? r.dest : "cache", size: f.size, mtime: f.mtime, ...(thumbMode && f.section ? { section: f.section } : {}) };
@@ -574,7 +614,9 @@
       }
     } finally {
       localBusy = false;
+      localUI.hide();
       thumbs[key] = known; saveThumbs(thumbs);
+      refreshCacheInfo();
     }
     return known;
   }

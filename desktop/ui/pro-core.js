@@ -327,11 +327,32 @@
     return { scans, roots };
   }
 
+  /**
+   * Tiến trình cả việc khi chạy nhiều đợt: đổi tiến trình của đợt đang chạy
+   * (done/bytes tính từ 0 mỗi đợt) thành tiến trình chung; `next` cộng dồn đợt vừa xong.
+   */
+  function overallProgress(total, totalBytes, now = Date.now) {
+    let doneBase = 0, bytesBase = 0;
+    return {
+      t0: now(),
+      map(p) {
+        return {
+          done: Math.min(total, doneBase + (Number(p.done) || 0)),
+          total,
+          bytes: Math.min(totalBytes, bytesBase + (Number(p.bytes) || 0)),
+          total_bytes: totalBytes,
+          current: p.current || "",
+        };
+      },
+      next(n, bytes) { doneBase += n; bytesBase += bytes; },
+    };
+  }
+
   /** Kiểu link hiệu lực của một hợp đồng. */
   function effectiveMode(contractId, overrides, def) {
     const o = (overrides || []).find((x) => x.contract_id === contractId);
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

@@ -152,5 +152,17 @@ check("thư mục riêng không ghi đè album Drive (chỉ nhận album thumb c
 check("giao diện tối: không còn màu nền cứng trong CSS", (() => { const css = rd("../ui/style.css"); const body = css.split(':root[data-theme="dark"]')[1].split("}").slice(1).join("}"); return !/background:\s*#(?!fff\b)[0-9a-f]{3,6}/i.test(body); })(), true);
 check("ảnh không đi qua máy chủ mstudo", !/\/api\/img/.test(rd("../../src/app/a/[slug]/LocalAlbumImg.tsx").split("raw: rawImageUrl")[0].replace(/\/\*[\s\S]*?\*\//g, "")), true);
 
+{
+  const g = P.overallProgress(120, 1200, () => 0);
+  check("tiến trình cả album: đợt đầu", g.map({ done: 10, bytes: 100, current: "a.jpg" }), { done: 10, total: 120, bytes: 100, total_bytes: 1200, current: "a.jpg" });
+  g.next(50, 500); g.next(50, 500);
+  check("tiến trình cả album: cộng dồn các đợt trước", g.map({ done: 5, bytes: 50 }), { done: 105, total: 120, bytes: 1050, total_bytes: 1200, current: "" });
+  check("tiến trình cả album: không vượt tổng", g.map({ done: 99, bytes: 9999 }).done, 120);
+}
+const pjs = rd("../ui/pro.js");
+check("Dừng giữa hai đợt cũng dừng hẳn", /localStop = true/.test(pjs) && /if \(localStop\) throw/.test(pjs), true);
+check("dọn bộ nhớ đệm: không dọn khi đang chuẩn bị ảnh", /localCacheClear"\)\.onclick = async \(\) => \{\s*if \(localBusy\)/.test(pjs), true);
+check("dọn bộ nhớ đệm chỉ xoá thư mục thumbs", /fn clear_cache[\s\S]{0,300}cache\.join\("thumbs"\)/.test(rd("../src-tauri/src/localsrv.rs")), true);
+
 console.log(fail === 0 ? "\nTất cả đạt." : `\n${fail} mục KHÔNG đạt.`);
 process.exit(fail === 0 ? 0 : 1);

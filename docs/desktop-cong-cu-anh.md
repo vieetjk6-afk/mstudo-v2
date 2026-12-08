@@ -112,6 +112,10 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - Bỏ một mục: gán `photos.source_id = null` TRƯỚC rồi mới xoá nguồn (xoá nguồn dây chuyền xoá ảnh + lượt chọn của khách). Ảnh đổi mục (vừa thêm thư mục con) → tải lại ảnh thu nhỏ vào thư mục mục mới, ảnh cũ dọn khi đăng.
 - Cron dọn ảnh thu nhỏ đi vào thư mục con của mục (1 cấp), không bao giờ xoá chính thư mục mục.
 
+**Bổ sung 1.4.5 — tiến trình cả album + dọn bộ nhớ đệm**
+- “Chuẩn bị ảnh nhỏ” vẫn chạy từng đợt 50 ảnh nhưng thanh tiến trình tính **cả album**: số ảnh xong/tổng, %, tốc độ, thời gian còn lại (`ProCore.overallProgress` cộng dồn các đợt). Bấm Dừng lúc giữa hai đợt cũng dừng hẳn.
+- Trang Album từ máy studio → Cài đặt: “Bộ nhớ đệm ảnh nhỏ” hiện dung lượng + số ảnh nhỏ (`local_cache_info`), nút “Dọn bộ nhớ đệm” (`local_cache_clear`) chỉ xoá `album-cache/thumbs` (ảnh gốc, album, ảnh trên Drive mstudo giữ nguyên; máy chủ ảnh tự tạo lại khi khách xem). Không dọn khi đang chuẩn bị ảnh. Dọn xong bỏ dấu “cache” trong bảng ảnh đã chuẩn bị để lần đăng sau tạo sẵn lại.
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 
