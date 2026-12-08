@@ -491,7 +491,7 @@
     const cur = { ...(cfg.local.custom[c.id] || {}) };
     const body = document.createElement("div");
     const row = (role, label) => `<div class="folder-pick"><div><b>${label}</b><div class="muted" data-path="${role}"></div></div><div class="row-gap"><button class="btn small" data-pick="${role}">Chọn…</button><button class="btn small" data-clear="${role}">Mặc định</button></div></div>`;
-    body.innerHTML = `<p class="muted">Khách xem ảnh <b>thẳng từ thư mục này trên máy</b> — không cần tải lên Drive (máy tắt thì xem ảnh thu nhỏ). Lấy ảnh JPG/PNG nằm ngay trong thư mục (không lấy thư mục con). Để “Mặc định” = thư mục theo cây hợp đồng (JPG Goc / File ChinhSua).</p>${row("selection", "Ảnh cho khách chọn")}${row("delivery", "Ảnh giao khách")}`;
+    body.innerHTML = `<p class="muted">Khách xem ảnh <b>thẳng từ thư mục này trên máy</b> — không cần tải lên Drive (máy tắt thì xem ảnh thu nhỏ). Lấy ảnh JPG/PNG trong thư mục và <b>các thư mục con</b> — mỗi thư mục con thành một mục trong album (như thư mục con trên Drive). Để “Mặc định” = thư mục theo cây hợp đồng (JPG Goc / File ChinhSua).</p>${row("selection", "Ảnh cho khách chọn")}${row("delivery", "Ảnh giao khách")}`;
     const paint = () => body.querySelectorAll("[data-path]").forEach((el) => { el.textContent = cur[el.dataset.path] || "Mặc định — thư mục theo hợp đồng"; });
     paint();
     body.querySelectorAll("[data-pick]").forEach((b) => {
@@ -531,7 +531,7 @@
   const ROLE_VI = { selection: "chọn ảnh", delivery: "giao khách" };
   /** Báo rõ đã xem thư mục nào — studio biết vì sao app không thấy ảnh. */
   const emptyMsg = (scans, thumbMode) => scans.length
-    ? `${EMPTY}${thumbMode ? " JPG/PNG" : ""} (đã xem: ${scans.map((x) => shortPath(x.abs)).join(", ")}). App chỉ lấy ảnh nằm ngay trong thư mục, không lấy thư mục con.`
+    ? `${EMPTY}${thumbMode ? " JPG/PNG" : ""} (đã xem: ${scans.map((x) => shortPath(x.abs)).join(", ")}).`
     : `${EMPTY}: hợp đồng không có thư mục chọn ảnh / giao khách — bấm “Thư mục…” để chọn.`;
   const PUB_ERR = {
     not_main_device: "Máy này không còn là máy chính.",
@@ -547,8 +547,12 @@
   async function prepareThumbs(key, files, thumbMode, target, label) {
     const thumbs = loadThumbs();
     const known = thumbs[key] || {};
-    // Bản "cache" (ảnh lúc chưa cần ảnh thu nhỏ trên Drive) không tính là đã có ảnh thu nhỏ.
-    const need = P.thumbsNeeded(files, thumbMode ? Object.fromEntries(Object.entries(known).filter(([, v]) => v.id !== "cache")) : known);
+    // Bản "cache" (ảnh lúc chưa cần ảnh thu nhỏ trên Drive) không tính là đã có ảnh thu nhỏ;
+    // ảnh đổi mục (vừa thêm thư mục con) → tải lại vào thư mục của mục mới.
+    const need = thumbMode
+      ? P.thumbsNeeded(files, Object.fromEntries(Object.entries(known).filter(([, v]) => v.id !== "cache")))
+        .concat(files.filter((f) => { const k = known[f.local_id]; return k && k.id !== "cache" && (k.section || null) !== (f.section || null) && !P.thumbsNeeded([f], known).length; }))
+      : P.thumbsNeeded(files, known);
     if (!need.length) return known;
     localBusy = true;
     try {
@@ -556,7 +560,7 @@
         const part = need.slice(i, i + 50);
         let sessions = part.map(() => "");
         if (thumbMode) {
-          const r = await post("/api/desktop/local/upload-sessions", { ...target, names: part.map((f) => f.name) });
+          const r = await post("/api/desktop/local/upload-sessions", { ...target, names: part.map((f) => f.name), sections: part.map((f) => f.section || null), roles: part.map((f) => f.role) });
           if (r.status >= 400) throw new Error(r.j?.error === "mstudo_drive_not_connected" ? "Drive của mstudo chưa kết nối — báo quản trị mstudo." : "Không tạo được phiên tải ảnh thu nhỏ: " + (r.j?.error || r.status));
           sessions = r.j.sessions || [];
         }
@@ -564,7 +568,7 @@
         const res = await S.runTask("local-" + key, localUI, `Chuẩn bị ảnh ${Math.min(i + 50, need.length)}/${need.length} · ${label}`, "local_prepare", { jobs: thumbMode ? jobs.filter((x) => x.dst_dir) : jobs });
         for (const r of res) {
           const f = part.find((x) => x.path === r.src);
-          if (f && r.status !== "error" && (!thumbMode || r.dest)) known[f.local_id] = { id: thumbMode ? r.dest : "cache", size: f.size, mtime: f.mtime };
+          if (f && r.status !== "error" && (!thumbMode || r.dest)) known[f.local_id] = { id: thumbMode ? r.dest : "cache", size: f.size, mtime: f.mtime, ...(thumbMode && f.section ? { section: f.section } : {}) };
         }
         if (res.some((r) => r.error === "cancelled")) throw new Error("Đã dừng.");
       }
@@ -579,8 +583,9 @@
     const out = [];
     for (const sc of scans) {
       let files = [];
-      try { files = await invoke("media_scan", { path: sc.abs, recursive: false, withMeta: false }); } catch { files = []; }
-      out.push({ dir: sc.dir, role: sc.role, files });
+      try { files = await invoke("media_scan", { path: sc.abs, recursive: !!sc.sub, withMeta: false }); } catch { files = []; }
+      // sub: thư mục tự chọn → thư mục con thành mục album (tên mục gốc = tên thư mục).
+      out.push({ dir: sc.dir, role: sc.role, files, rootName: sc.sub ? String(sc.abs).split(/[\\/]/).filter(Boolean).pop() || "Ảnh" : null });
     }
     return out;
   }
@@ -635,7 +640,7 @@
     const hasThumb = (f) => known[f.local_id]?.id && known[f.local_id].id !== "cache";
     const list = [
       ...dFiles.map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: null })),
-      ...tFiles.filter(hasThumb).map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: known[f.local_id].id })),
+      ...tFiles.filter(hasThumb).map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: known[f.local_id].id, section: f.section || null })),
     ];
     const r = await post("/api/desktop/local/publish", { contractId: c.id, files: list, create: !!manual, thumbRoles });
     if (r.status >= 400) throw new Error(PUB_ERR[r.j?.error] || "Máy chủ từ chối: " + (r.j?.error || r.status));
@@ -653,7 +658,8 @@
     const parts = [];
     if (!files.length) parts.push(emptyMsg(scans, thumbMode));
     else if (albums.length) {
-      parts.push(`Đã đăng — ${albums.map((a) => `album ${ROLE_VI[a.role]}: ${a.matched}/${a.local ?? a.count} ảnh`).join(", ")}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.`);
+      const secsOf = (role) => [...new Set(list.filter((x) => x.role === role && x.section).map((x) => x.section))];
+      parts.push(`Đã đăng — ${albums.map((a) => { const sc = secsOf(a.role); return `album ${ROLE_VI[a.role]}: ${a.matched}/${a.local ?? a.count} ảnh${sc.length ? ` (${sc.length} mục: ${sc.join(", ")})` : ""}`; }).join(", ")}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.`);
       if (pendingDrive) parts.push("Ảnh chưa lên Google Drive hết — app tự ghép thêm sau khi đồng bộ Drive xong.");
     }
     if (waiting.length) {
@@ -679,14 +685,14 @@
     const f = cfg.local.folders[key];
     if (!f) return SAME;
     if (!cfg.local.secret) throw new Error("Máy này chưa là máy chính.");
-    const scanned = await scanAll([{ abs: f.path, dir: P.MOUNT.folder, role: f.role }]);
+    const scanned = await scanAll([{ abs: f.path, dir: P.MOUNT.folder, role: f.role, sub: true }]);
     const files = P.publishFiles(scanned, { thumbMode: true });
     const sig = P.signature(files);
     if (!manual && f.sig === sig) return SAME;
     const known = await prepareThumbs("f:" + key, files, true, { albumId: f.albumId }, f.title);
     const list = files
       .filter((x) => known[x.local_id]?.id)
-      .map((x) => ({ local_id: x.local_id, role: f.role, name: x.name, thumb_id: known[x.local_id].id }));
+      .map((x) => ({ local_id: x.local_id, role: f.role, name: x.name, thumb_id: known[x.local_id].id, section: x.section || null }));
     const r = await post("/api/desktop/local/publish", { albumId: f.albumId, files: list });
     if (r.status === 404) throw new Error("Album này đã bị xoá trên mstudo — bấm “Bỏ” để xoá khỏi danh sách.");
     if (r.status >= 400) throw new Error(r.j?.error === "not_main_device" ? "Máy này không còn là máy chính." : "Máy chủ từ chối: " + (r.j?.error || r.status));
@@ -695,7 +701,8 @@
     saveCfg();
     await restartServer();
     const skipped = files.length - list.length;
-    return list.length ? `Đã đăng ${list.length} ảnh${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.` : files.length ? "Chưa tải được ảnh thu nhỏ nào lên Drive mstudo — thử “Đăng lại” sau." : emptyMsg([{ abs: f.path }], true);
+    const secs = [...new Set(list.map((x) => x.section).filter(Boolean))];
+    return list.length ? `Đã đăng ${list.length} ảnh${secs.length ? ` · ${secs.length} mục: ${secs.join(", ")}` : ""}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.` : files.length ? "Chưa tải được ảnh thu nhỏ nào lên Drive mstudo — thử “Đăng lại” sau." : emptyMsg([{ abs: f.path }], true);
   }
 
   function renderFolders() {

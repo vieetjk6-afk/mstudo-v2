@@ -226,23 +226,35 @@
   }
 
   /**
-   * Ảnh để đăng: scans = [{ dir: "Photo/JPG Goc", role, files: [{ name, kind, size, mtime_ms, path }] }].
+   * Ảnh để đăng: scans = [{ dir: "Photo/JPG Goc", role, files: [{ name, rel?, kind, size, mtime_ms, path }] }].
    * Bỏ file đang chép dở (sửa < settleMs), bỏ file ẩn; thumbMode chỉ lấy JPG/PNG.
+   * Quét cả thư mục con (scan.rootName có giá trị): mỗi thư mục con cấp 1 là
+   * một MỤC của album (như thư mục con trên Drive); ảnh nằm ngay thư mục gốc vào
+   * mục mang tên thư mục gốc. Không có thư mục con nào → album một mục (section null).
    */
   function publishFiles(scans, { thumbMode = false, now = Date.now(), settleMs = 60_000 } = {}) {
     const out = [];
     const seen = new Set();
+    const natural = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
     for (const s of scans || []) {
-      const files = (s.files || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), "en", { numeric: true }));
+      const relOf = (f) => String(f.rel || f.name || "").replace(/\\/g, "/");
+      const files = (s.files || []).slice().sort((a, b) => {
+        const ra = relOf(a), rb = relOf(b);
+        const da = ra.includes("/") ? 1 : 0, db = rb.includes("/") ? 1 : 0;
+        return da - db || natural(ra, rb); // ảnh ở gốc trước, rồi từng thư mục con theo tên
+      });
+      const grouped = s.rootName != null && files.some((f) => relOf(f).includes("/"));
       for (const f of files) {
-        if (!f.name || f.name.startsWith(".") || f.name.startsWith("~")) continue;
+        const rel = relOf(f);
+        if (!f.name || rel.split("/").some((p) => !p || p.startsWith(".") || p.startsWith("~"))) continue;
         if (now - (+f.mtime_ms || 0) < settleMs) continue;
         const okKind = thumbMode ? f.kind === "photo" && THUMB_EXTS.includes(ext(f.name)) : f.kind === "photo" || f.kind === "video";
         if (!okKind) continue;
-        const local_id = `${s.dir}/${f.name}`;
+        const local_id = `${s.dir}/${rel}`;
         if (seen.has(local_id.toLowerCase())) continue;
         seen.add(local_id.toLowerCase());
-        out.push({ local_id, role: s.role, name: f.name, path: f.path, size: +f.size || 0, mtime: +f.mtime_ms || 0 });
+        const section = grouped ? (rel.includes("/") ? rel.split("/")[0] : s.rootName || "Ảnh") : null;
+        out.push({ local_id, role: s.role, name: f.name, path: f.path, size: +f.size || 0, mtime: +f.mtime_ms || 0, section });
       }
     }
     return out;
@@ -301,7 +313,8 @@
     for (const role of ["selection", "delivery"]) {
       const own = custom && custom[role];
       if (own) {
-        scans.push({ abs: own, dir: MOUNT[role], role });
+        // Thư mục tự chọn: lấy cả thư mục con — mỗi thư mục con là một mục album.
+        scans.push({ abs: own, dir: MOUNT[role], role, sub: true });
         roots.push({ base: own, mount: MOUNT[role] });
       } else if (base) {
         for (const d of dirs[role]) {

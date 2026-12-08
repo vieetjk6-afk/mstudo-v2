@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner } from "@/lib/desktop/auth";
 import { CONTRACT_DRIVE_COLS, ensureContractDriveTree, insertContractAlbum, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
-import { cleanLocalId, isFolderAlbum, loadStudioLocal, publishFallback, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
+import { cleanLocalId, cleanSection, isFolderAlbum, loadStudioLocal, publishFallback, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,8 @@ const MAX_FILES = 20_000;
 
 /**
  * App desktop (máy chính) đăng danh sách ảnh của MỘT hợp đồng:
- * Body { contractId, files: [{ local_id, role: "selection"|"delivery", name, thumb_id? }] }
+ * Body { contractId, files: [{ local_id, role: "selection"|"delivery", name, thumb_id?, section? }] }
+ * (section = thư mục con trên máy → mục riêng trong album, chỉ với ảnh lấy từ máy)
  * — hoặc { albumId, files } cho album tạo từ thư mục (không hợp đồng).
  * `create: true` (studio bấm "Đăng ảnh"): hợp đồng kiểu Drive chưa có album thì
  * tạo album từ thư mục Drive ngay, không chờ hợp đồng sang "đang thực hiện".
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
     if (!lid || !role || !name || seen.has(lid)) continue;
     seen.add(lid);
     const thumb = typeof f?.thumb_id === "string" && /^[a-zA-Z0-9_-]{10,}$/.test(f.thumb_id) ? f.thumb_id : null;
-    files.push({ local_id: lid, role, name, thumb_id: thumb });
+    files.push({ local_id: lid, role, name, thumb_id: thumb, section: thumb ? cleanSection(f?.section) : null });
   }
 
   const db = createAdminClient();

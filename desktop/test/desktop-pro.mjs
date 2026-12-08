@@ -92,6 +92,19 @@ const all = P.publishFiles(scans, { now });
 check("thứ tự tự nhiên, bỏ file đang chép dở + file ẩn", all.map((f) => f.local_id), ["Photo/JPG Goc/IMG_2.JPG", "Photo/JPG Goc/IMG_3.HEIC", "Photo/JPG Goc/IMG_10.JPG", "Video/Video HoanThien/Phim.mp4"]);
 check("tắt Drive: chỉ JPG/PNG (tạo được ảnh thu nhỏ)", P.publishFiles(scans, { now, thumbMode: true }).map((f) => f.name), ["IMG_2.JPG", "IMG_10.JPG"]);
 const sig1 = P.signature(all);
+{
+  const sub = [{ dir: "_anh", role: "selection", rootName: "Ky yeu", files: [
+    { name: "a.jpg", rel: "2/a.jpg", kind: "photo", size: 1, mtime_ms: 1 },
+    { name: "b.jpg", rel: "1/b.jpg", kind: "photo", size: 1, mtime_ms: 1 },
+    { name: "c.jpg", rel: "c.jpg", kind: "photo", size: 1, mtime_ms: 1 },
+    { name: "d.jpg", rel: "10/x/d.jpg", kind: "photo", size: 1, mtime_ms: 1 },
+    { name: "e.jpg", rel: ".an/e.jpg", kind: "photo", size: 1, mtime_ms: 1 },
+  ] }];
+  check("thư mục con → mục album (gốc trước, tên tự nhiên, bỏ thư mục ẩn)", P.publishFiles(sub, { now, thumbMode: true }).map((f) => `${f.local_id}|${f.section}`),
+    ["_anh/c.jpg|Ky yeu", "_anh/1/b.jpg|1", "_anh/2/a.jpg|2", "_anh/10/x/d.jpg|10"]);
+  check("không có thư mục con → album một mục", P.publishFiles([{ ...sub[0], files: [sub[0].files[2]] }], { now, thumbMode: true }).map((f) => f.section), [null]);
+}
+check("máy chủ ảnh phục vụ ảnh trong thư mục con của thư mục tự chọn", /parts\.len\(\) >= 2 && parts\[0\]\.eq_ignore_ascii_case\(m\)/.test(readFileSync(resolve(dir, "../src-tauri/src/localsrv.rs"), "utf8")), true);
 check("chữ ký không đổi khi file không đổi", P.signature(P.publishFiles(scans, { now })), sig1);
 check("chữ ký đổi khi file đổi", P.signature(all.map((f, i) => (i ? f : { ...f, size: 6 }))) !== sig1, true);
 check("chỉ tạo lại ảnh thu nhỏ cho file mới / đã sửa", P.thumbsNeeded(all.filter((f) => f.name.endsWith(".JPG")), { "Photo/JPG Goc/IMG_2.JPG": { id: "x", size: 5, mtime: 1 } }).map((f) => f.name), ["IMG_10.JPG"]);
@@ -133,6 +146,8 @@ check("album có mật khẩu: link ảnh máy studio chỉ gửi SAU khi kiểm
 const acc2 = rd("../../src/app/api/album/[slug]/access/route.ts");
 check("album giao khách có mật khẩu: như trên", acc2.indexOf("loadAlbumLocal(admin") > acc2.indexOf("wrong_password"), true);
 check("album V1 cũng dùng địa chỉ ảnh chung", ["../../src/app/a/[slug]/CustomerAlbum.tsx", "../../src/app/album/[slug]/GalleryView.tsx"].every((f) => { const t = rd(f); return t.includes("useAlbumImg()") && !/(?<![\w.])(thumbnailUrl|fullImageUrl|originalImageUrl)\(/.test(t); }), true);
+check("bỏ mục album: gỡ ảnh khỏi mục TRƯỚC khi xoá nguồn (không mất lượt chọn)", /update\(\{ source_id: null \}\)[\s\S]{0,200}album_sources"\)\.delete\(\)/.test(srv), true);
+check("dọn ảnh thu nhỏ không xoá thư mục mục album", /mimeType !== FOLDER_MIME/.test(srv), true);
 check("thư mục riêng không ghi đè album Drive (chỉ nhận album thumb của luồng máy)", /async function localThumbAlbum[\s\S]{0,400}\.eq\("fallback", "thumb"\)/.test(srv), true);
 check("giao diện tối: không còn màu nền cứng trong CSS", (() => { const css = rd("../ui/style.css"); const body = css.split(':root[data-theme="dark"]')[1].split("}").slice(1).join("}"); return !/background:\s*#(?!fff\b)[0-9a-f]{3,6}/i.test(body); })(), true);
 check("ảnh không đi qua máy chủ mstudo", !/\/api\/img/.test(rd("../../src/app/a/[slug]/LocalAlbumImg.tsx").split("raw: rawImageUrl")[0].replace(/\/\*[\s\S]*?\*\//g, "")), true);
