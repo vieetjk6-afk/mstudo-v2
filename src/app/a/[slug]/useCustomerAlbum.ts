@@ -23,7 +23,7 @@ import { studioUrl } from "@/lib/hosts";
 import type { DriveFolder } from "@/components/DriveFolderLinks";
 import type { TextFilter } from "@/components/album/TextSearchBar";
 import { duplicatesToHide, type DuplicateGroup } from "@/lib/photo-ai";
-import { useSetLocalAlbum } from "./LocalAlbumImg";
+import { useLocalPending, useSetLocalAlbum } from "./LocalAlbumImg";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    ALBUM CHỌN ẢNH (/a/[slug]) — TOÀN BỘ LOGIC, dùng chung cho bản cũ
@@ -124,6 +124,10 @@ export function useCustomerAlbum({
   const [unlocked, setUnlocked] = useState(!album.hasPassword);
   // Album lấy ảnh từ máy studio: link ảnh chỉ đến sau khi mở khoá (xem LocalAlbumImg).
   const setLocalAlbum = useSetLocalAlbum();
+  // Studio đang đăng dần ảnh từ máy (app desktop): còn bao nhiêu ảnh chưa lên album.
+  const { pending: pendingPhotos, setPending: setPendingPhotos } = useLocalPending();
+  const pendingRef = useRef(pendingPhotos);
+  const pendingActive = pendingPhotos > 0;
   const [photos, setPhotos] = useState<PublicPhoto[]>(initialPhotos ?? []);
   const [sources, setSources] = useState<PublicSource[]>(initialSources ?? []);
   // Link thư mục Drive của album. Album có mật khẩu thì server chưa trả về gì
@@ -174,6 +178,35 @@ export function useCustomerAlbum({
   }, []);
 
   const [lbIdx, setLbIdx] = useState<number | null>(null);
+
+  // Nạp danh sách ảnh mới nhất (album đang đăng dần). Đang mở ảnh lớn thì để sau
+  // khi đóng — đổi danh sách lúc ấy sẽ làm ảnh đang xem nhảy sang tấm khác.
+  const lbOpenRef = useRef(false);
+  lbOpenRef.current = lbIdx !== null;
+  const liveDue = useRef(false);
+  const loadLive = useCallback(async () => {
+    if (lbOpenRef.current) {
+      liveDue.current = true;
+      return;
+    }
+    liveDue.current = false;
+    try {
+      const res = await fetch(`/api/a/${album.slug}/live`, {
+        cache: "no-store",
+        headers: accessRef.current ? { "x-album-access": accessRef.current } : undefined,
+      });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (Array.isArray(d.photos) && d.photos.length) setPhotos(d.photos);
+      if (Array.isArray(d.sources)) setSources(d.sources);
+      if (d.local) setLocalAlbum(d.local);
+    } catch {
+      /* mất mạng — lượt hỏi sau thử lại */
+    }
+  }, [album.slug, setLocalAlbum]);
+  useEffect(() => {
+    if (lbIdx === null && liveDue.current) void loadLive();
+  }, [lbIdx, loadLive]);
   /**
    * Khung xem ảnh đang lật qua danh sách nào.
    *
@@ -440,10 +473,16 @@ export function useCustomerAlbum({
         { selected: data.selected ?? [], disliked: data.disliked ?? [], notes: data.notes ?? {} },
         false
       );
+      // Album đăng dần: số ảnh còn lại đổi = vừa có thêm ảnh lên album → nạp lại danh sách.
+      if (typeof data.pending === "number" && data.pending !== pendingRef.current) {
+        pendingRef.current = data.pending;
+        setPendingPhotos(data.pending);
+        void loadLive();
+      }
     } catch {
       /* mất mạng — sổ trên máy vẫn nguyên, thử lại ở nhịp sau */
     }
-  }, [album.slug, hydrate]);
+  }, [album.slug, hydrate, loadLive, setPendingPhotos]);
 
   // Khách bấm "đã chọn xong" → lưu nốt lựa chọn rồi báo studio (chuông + push +
   // Zalo). Giữ cờ doneSent để đổi nhãn nút; vẫn cho báo lại nếu khách đổi ý.
@@ -830,9 +869,11 @@ export function useCustomerAlbum({
     // chậm hơn một chút không sao — mỗi lượt là một lần gọi hàm trên Vercel.
     // Nothing is lost by waiting: the visibilitychange/focus handlers below
     // refresh the moment the viewer comes back.
+    // Studio đang đăng dần ảnh: hỏi 20 giây một lần cho tới khi xong (app đăng
+    // khoảng mỗi phút một lượt) — xong thì về nhịp 60 giây như cũ.
     const iv = setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, 60_000);
+    }, pendingActive ? 20_000 : 60_000);
     // Quay lại tab: trình duyệt bắn CẢ `visibilitychange` lẫn `focus`, gần như cùng
     // lúc — trước đây là hai lượt gọi (hai lần chạy hàm Vercel + truy vấn) cho mỗi
     // lần quay lại. Gộp lại: vừa đọc chưa đầy 10 giây thì thôi.
@@ -854,7 +895,7 @@ export function useCustomerAlbum({
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
     };
-  }, [unlocked, refresh, flush]);
+  }, [unlocked, refresh, flush, pendingActive]);
 
   const lbPhoto = lbIdx !== null ? lbPhotos[lbIdx] ?? null : null;
 
@@ -871,6 +912,8 @@ export function useCustomerAlbum({
     unlock,
     // dữ liệu album
     photos,
+    /** Số ảnh studio còn đang tải lên album (đăng dần); 0 = xong. */
+    pendingPhotos,
     sources,
     tabSources,
     driveFolders,

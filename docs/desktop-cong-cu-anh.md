@@ -116,6 +116,12 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - “Chuẩn bị ảnh nhỏ” vẫn chạy từng đợt 50 ảnh nhưng thanh tiến trình tính **cả album**: số ảnh xong/tổng, %, tốc độ, thời gian còn lại (`ProCore.overallProgress` cộng dồn các đợt). Bấm Dừng lúc giữa hai đợt cũng dừng hẳn.
 - Trang Album từ máy studio → Cài đặt: “Bộ nhớ đệm ảnh nhỏ” hiện dung lượng + số ảnh nhỏ (`local_cache_info`), nút “Dọn bộ nhớ đệm” (`local_cache_clear`) chỉ xoá `album-cache/thumbs` (ảnh gốc, album, ảnh trên Drive mstudo giữ nguyên; máy chủ ảnh tự tạo lại khi khách xem). Không dọn khi đang chuẩn bị ảnh. Dọn xong bỏ dấu “cache” trong bảng ảnh đã chuẩn bị để lần đăng sau tạo sẵn lại.
 
+**Bổ sung 1.4.6 — đăng dần: ảnh xong tới đâu lên album tới đó**
+- Trong lúc chuẩn bị ảnh nhỏ (album từ máy, thư mục riêng, album từ thư mục), sau đợt 50 ảnh đầu tiên app đăng ngay phần đã xong rồi cứ ~1 phút đăng lại một lượt (`ProCore.livePublisher`), kèm `pending` = số ảnh còn lại (theo vai với hợp đồng). Lượt cuối đăng đủ ảnh với `pending: 0`. Bấm Dừng / lỗi giữa chừng → chốt phần đã xong, `pending: 0`. Thanh tiến trình ghi thêm “đã lên album X/Y”.
+- Lượt đăng dần gửi mọi ảnh ĐÃ có ảnh nhỏ (cả của lần trước) → không bao giờ xoá ảnh cũ / lượt chọn của khách.
+- Máy chủ: `album_local.pending` + `pending_at` (migration album_may_studio.sql). Báo cũ quá 15 phút (app tắt giữa chừng) thì coi như xong. `replaceLocalMap` ghi trước rồi mới xoá phần thừa (khách mở trang đúng lúc đăng không bị chớp sang ảnh dự phòng); publish gọi `revalidateAlbumData`.
+- Trang chọn ảnh (/a, V1 + V2): dải trên cùng “Studio đang tải thêm N ảnh — ảnh mới tự hiện”. Lúc còn ảnh đang tải, trang hỏi /select 20 giây/lần (trả thêm `pending`); số còn lại đổi → gọi `/api/a/[slug]/live` (ảnh + mục + bản đồ ảnh máy; album có mật khẩu cần vé) và thay danh sách ảnh tại chỗ. Đang mở ảnh lớn thì đợi đóng rồi mới thay.
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 

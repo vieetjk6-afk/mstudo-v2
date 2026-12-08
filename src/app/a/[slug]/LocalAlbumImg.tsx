@@ -22,6 +22,8 @@ export type LocalAlbumView = {
   ping: string;
   fallback: "drive" | "thumb";
   map: Record<string, string>;
+  /** Số ảnh studio còn đang tải lên (app desktop đăng dần); 0/thiếu = xong. */
+  pending?: number;
 };
 
 const enc = (lid: string) => lid.split("/").map(encodeURIComponent).join("/");
@@ -34,19 +36,66 @@ const enc = (lid: string) => lid.split("/").map(encodeURIComponent).join("/");
 const SetLocalCtx = createContext<(v: LocalAlbumView | null) => void>(() => {});
 export const useSetLocalAlbum = () => useContext(SetLocalCtx);
 
+/**
+ * Studio đang đăng dần ảnh từ máy: số ảnh còn lại (dải báo "đang tải thêm N ảnh")
+ * — hook album đọc để biết khi nào hỏi lại thường hơn, và cập nhật sau mỗi lượt hỏi.
+ */
+const PendingCtx = createContext<{ pending: number; setPending: (n: number) => void }>({ pending: 0, setPending: () => {} });
+export const useLocalPending = () => useContext(PendingCtx);
+
 function isView(v: unknown): v is LocalAlbumView {
   const o = v as LocalAlbumView | null;
   return !!o && typeof o.base === "string" && o.base.startsWith("https://") && typeof o.ping === "string" && !!o.map && typeof o.map === "object";
 }
 
+const pendingOf = (v: LocalAlbumView | null | undefined) => Math.max(0, Math.floor(Number(v?.pending) || 0));
+
 export default function LocalAlbumImg({ local, children }: { local: LocalAlbumView | null; children: React.ReactNode }) {
   const [view, setView] = useState<LocalAlbumView | null>(local);
-  const set = useMemo(() => (v: LocalAlbumView | null) => setView(isView(v) ? v : null), []);
+  const [pending, setPendingRaw] = useState(pendingOf(local));
+  const set = useMemo(
+    () => (v: LocalAlbumView | null) => {
+      const ok = isView(v) ? v : null;
+      setView(ok);
+      setPendingRaw(pendingOf(ok));
+    },
+    []
+  );
+  const pend = useMemo(() => ({ pending, setPending: (n: number) => setPendingRaw(Math.max(0, Math.floor(Number(n) || 0))) }), [pending]);
   return (
     <SetLocalCtx.Provider value={set}>
-      {/* Luôn cùng một cây: đổi cây lúc mở khoá sẽ dựng lại album và mất trạng thái. */}
-      <LocalProvider local={view}>{children}</LocalProvider>
+      <PendingCtx.Provider value={pend}>
+        {/* Luôn cùng một cây: đổi cây lúc mở khoá sẽ dựng lại album và mất trạng thái. */}
+        <LocalProvider local={view}>{children}</LocalProvider>
+        <PendingBanner n={pending} />
+      </PendingCtx.Provider>
     </SetLocalCtx.Provider>
+  );
+}
+
+/** Dải nhỏ trên cùng: studio còn đang tải ảnh lên, ảnh mới tự hiện. */
+function PendingBanner({ n }: { n: number }) {
+  const [hide, setHide] = useState(false);
+  const { lang } = useLangOptional();
+  if (n <= 0 || hide) return null;
+  const num = n.toLocaleString(lang === "en" ? "en-US" : "vi-VN");
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed inset-x-3 top-3 z-[60] mx-auto flex max-w-md items-center gap-2.5 rounded-full px-4 py-2 text-[13px] leading-snug shadow-lg"
+      style={{ background: "#1f2937", color: "#fff" }}
+    >
+      <span className="h-2 w-2 shrink-0 animate-pulse rounded-full" style={{ background: "#34d399" }} aria-hidden />
+      <span className="flex-1">
+        {lang === "en"
+          ? `The studio is still uploading ${num} more photos — they appear here automatically.`
+          : `Studio đang tải thêm ${num} ảnh — ảnh mới tự hiện, không cần tải lại trang.`}
+      </span>
+      <button type="button" aria-label={lang === "en" ? "Close" : "Đóng"} onClick={() => setHide(true)} className="shrink-0 opacity-80 hover:opacity-100">
+        <X size={15} />
+      </button>
+    </div>
   );
 }
 

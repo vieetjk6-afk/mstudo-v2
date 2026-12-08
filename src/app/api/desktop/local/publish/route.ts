@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner } from "@/lib/desktop/auth";
 import { CONTRACT_DRIVE_COLS, ensureContractDriveTree, insertContractAlbum, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
-import { cleanLocalId, cleanSection, isFolderAlbum, loadStudioLocal, publishFallback, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
+import { revalidateAlbumData } from "@/lib/album-data-cache";
+import { cleanLocalId, cleanPending, cleanSection, isFolderAlbum, loadStudioLocal, publishFallback, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,8 @@ const MAX_FILES = 20_000;
  * tạo album từ thư mục Drive ngay, không chờ hợp đồng sang "đang thực hiện".
  * `thumbRoles`: vai dùng thư mục riêng trên máy → album lấy ảnh từ máy, kèm ảnh
  * thu nhỏ (thumb_id) trên Drive mstudo làm dự phòng, kể cả khi bật đồng bộ Drive.
+ * `pending`: đăng dần — app gửi ảnh đã xong trong lúc còn chuẩn bị tiếp, kèm số
+ * ảnh còn lại (số, hoặc { selection, delivery }) để trang khách báo "đang tải thêm".
  * Trả các album + khoá ký link để máy chủ ảnh trên máy phục vụ đúng album.
  */
 export async function POST(req: Request) {
@@ -39,14 +42,17 @@ export async function POST(req: Request) {
     files.push({ local_id: lid, role, name, thumb_id: thumb, section: thumb ? cleanSection(f?.section) : null });
   }
 
+  // Đăng dần: số ảnh app còn đang chuẩn bị (số, hoặc { selection, delivery } cho hợp đồng).
+  const pending = cleanPending(body.pending);
   const db = createAdminClient();
   const st = await loadStudioLocal(db, auth.ownerId);
   if (!st?.device_id || st.device_id !== auth.deviceId) return NextResponse.json({ error: "not_main_device" }, { status: 409 });
   if (body.albumId) {
     if (!(await isFolderAlbum(db, auth.ownerId, body.albumId))) return NextResponse.json({ error: "not_found" }, { status: 404 });
     try {
-      const r = await publishFolderAlbum(auth.ownerId, body.albumId, files, st);
+      const r = await publishFolderAlbum(auth.ownerId, body.albumId, files, st, pending);
       if ("error" in r) return NextResponse.json(r, { status: r.error === "album_gone" ? 404 : 409 });
+      for (const a of r.albums) revalidateAlbumData(a.id);
       return NextResponse.json(r, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : "publish_failed" }, { status: 500 });
@@ -90,9 +96,10 @@ export async function POST(req: Request) {
         clientPhone: contract.client_phone,
         eventDate: contract.event_date,
       }),
-      { thumbRoles }
+      { thumbRoles, pending }
     );
     if ("error" in r) return NextResponse.json(r, { status: 409 });
+    for (const a of r.albums) revalidateAlbumData(a.id);
     return NextResponse.json(r, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "publish_failed" }, { status: 500 });

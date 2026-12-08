@@ -348,11 +348,28 @@
     };
   }
 
+  /**
+   * Đăng dần trong lúc chuẩn bị ảnh: gọi `fn` ở đợt đầu (album hiện ngay) rồi tối
+   * đa mỗi `everyMs` một lần — album 2.600 ảnh không phải gọi máy chủ 50 lần.
+   * Lượt cuối (đủ ảnh) do nơi gọi tự đăng. Trả kết quả của `fn` (ghi chú tiến trình).
+   */
+  function livePublisher(fn, everyMs = 60_000, now = Date.now) {
+    let last = 0, note;
+    const run = async (known, left) => {
+      if (last && now() - last < everyMs) return note;
+      last = now();
+      note = await fn(known, left);
+      return note;
+    };
+    run.fired = () => last > 0;
+    return run;
+  }
+
   /** Kiểu link hiệu lực của một hợp đồng. */
   function effectiveMode(contractId, overrides, def) {
     const o = (overrides || []).find((x) => x.contract_id === contractId);
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

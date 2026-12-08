@@ -59,3 +59,29 @@ export function localFolderName(format: string, c: C): string {
     .slice(0, 100)
     .trim();
 }
+
+// ─── Đăng dần (desktop 1.4.6) ───────────────────────────────────────────────
+
+/** Số ảnh app còn đang chuẩn bị: một số (album thư mục) hoặc theo vai (hợp đồng). */
+export type PendingCount = number | Partial<Record<"selection" | "delivery", number>>;
+
+export function cleanPending(v: unknown): PendingCount {
+  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? Math.max(0, Math.min(100_000, Math.floor(x))) : 0);
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return { selection: n(o.selection), delivery: n(o.delivery) };
+  }
+  return n(v);
+}
+
+export const pendingOf = (p: PendingCount | undefined, role: "selection" | "delivery"): number => (typeof p === "number" ? p : p?.[role] ?? 0);
+
+/** Báo "đang tải thêm" cũ quá hạn này (app tắt giữa chừng) thì trang khách bỏ qua. */
+export const PENDING_STALE_MS = 15 * 60_000;
+
+export function livePending(row: { pending?: number | null; pending_at?: string | null } | null | undefined, now = Date.now()): number {
+  const n = Number(row?.pending) || 0;
+  if (n <= 0 || !row?.pending_at) return 0;
+  const at = Date.parse(row.pending_at);
+  return Number.isFinite(at) && now - at < PENDING_STALE_MS ? n : 0;
+}
