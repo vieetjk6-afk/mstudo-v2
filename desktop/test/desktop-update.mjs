@@ -52,7 +52,7 @@ check("bước đẩy dùng secret RELEASE_TOKEN", /token:\s*\$\{\{\s*secrets\.R
 check("workflow không còn đẩy lên kênh cũ", /LEGACY_CHANNEL_REPO|LEGACY_RELEASE_TOKEN/.test(wf), false);
 // Nút "Tải app desktop" trên dashboard lấy file .exe mới nhất từ đúng kênh này —
 // trỏ chỗ khác thì studio cài mới nhận bản cũ.
-const web = read("../../src/app/dashboard/studio/desktop/useDesktopPanel.ts");
+const web = read("../../src/lib/desktop-download.ts");
 check(
   "nút tải trên web mặc định trỏ đúng kênh cập nhật",
   lc(pick(web, /NEXT_PUBLIC_DESKTOP_RELEASES_REPO \|\| "([^"]+)"/, "RELEASES_REPO mặc định trên web")),

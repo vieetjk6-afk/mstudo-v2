@@ -9,6 +9,7 @@ import NavProgress from "@/components/NavProgress";
 import TrialExpiredBanner from "@/components/TrialExpiredBanner";
 import AnnouncementPopup from "@/components/AnnouncementPopup";
 import ProductTour from "@/components/ProductTour";
+import DesktopWelcome from "@/components/DesktopWelcome";
 import ActivityPing from "@/components/ActivityPing";
 import FaceAutoScan from "@/components/v2/FaceAutoScan";
 import MaintenanceScreen from "@/components/MaintenanceScreen";
@@ -199,6 +200,9 @@ on conflict (id) do update set role='admin', is_active=true;`}
   const navPins = parseNavPins(jar.get(NAV_PINS_COOKIE)?.value);
   // Chưa xuất bản (ẩn hoàn toàn với non-admin, không hiện cả nhãn "Sắp ra mắt").
   const hiddenNav = desktopHidden(flags) ? ["/dashboard/studio/desktop"] : [];
+  // Thẻ giới thiệu MStudo Desktop (hiện một lần): chỉ CHỦ tài khoản gói Studio /
+  // Photographer Plus — đúng những gói app cho vào — và chỉ khi app đã xuất bản.
+  const moiDesktop = !profile.studio_owner_id && (tier === "full" || tier === "plus") && !desktopHidden(flags);
 
   return (
     <div className="min-h-screen">
@@ -230,6 +234,7 @@ on conflict (id) do update set role='admin', is_active=true;`}
       </DashboardChrome>
       <AnnouncementPopup />
       <ProductTour />
+      {moiDesktop && <DesktopWelcome />}
       {/* Ghi nhận "tài khoản này vừa mở app" — không hiện gì trên màn hình. */}
       <ActivityPing />
     </div>
