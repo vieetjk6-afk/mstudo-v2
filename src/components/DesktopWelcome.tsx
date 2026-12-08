@@ -6,16 +6,19 @@ import { Download, Laptop, X } from "lucide-react";
 import { OS_LABEL, useDesktopDownload } from "@/lib/desktop-download";
 
 /**
- * Thẻ giới thiệu MStudo Desktop — hiện MỘT LẦN cho chủ studio (gói Studio /
- * Photographer Plus) khi vào dashboard: một câu giới thiệu, nút tải bản cài mới
- * nhất và 4 bước hướng dẫn gập sẵn. Đóng (hoặc bấm tải) là thôi hiện trên trình
- * duyệt này.
+ * Thẻ giới thiệu MStudo Desktop cho chủ studio (gói Studio / Photographer Plus):
+ * một câu giới thiệu, nút tải bản cài mới nhất và 4 bước hướng dẫn gập sẵn.
+ *
+ * Hiện MỖI LẦN vào app (mỗi lần mở tab/app mới). Đóng (hoặc bấm tải) chỉ ẩn tới
+ * hết phiên đó (sessionStorage) — chuyển trang hay tải lại không hiện lại. Tick
+ * "Không hiển thị lại" rồi đóng thì thôi hẳn trên trình duyệt này (localStorage).
  *
  * Nằm góc dưới TRÁI vì góc dưới phải là chỗ của thông báo hệ thống
  * (AnnouncementPopup). Tài khoản mới còn đang xem tour giới thiệu
  * (ProductTour) thì chờ tour xong mới hiện, để không chồng hai cửa sổ.
  */
-const SEEN_KEY = "mstudo_desktop_welcome_v1";
+const OFF_KEY = "mstudo_desktop_welcome_off"; // tick "Không hiển thị lại"
+const SESSION_KEY = "mstudo_desktop_welcome_closed"; // đã đóng trong phiên này
 const TOUR_KEY = "mstudo_tour_v1";
 
 const INSTALL = {
@@ -32,12 +35,13 @@ const STEPS: [string, string][] = [
 export default function DesktopWelcome() {
   const [open, setOpen] = useState(false);
   const [guide, setGuide] = useState(false);
+  const [never, setNever] = useState(false);
   const dl = useDesktopDownload();
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     try {
-      if (localStorage.getItem(SEEN_KEY)) return;
+      if (localStorage.getItem(OFF_KEY) || sessionStorage.getItem(SESSION_KEY)) return;
       const ready = () => !!localStorage.getItem(TOUR_KEY);
       if (ready()) setOpen(true);
       else
@@ -55,7 +59,8 @@ export default function DesktopWelcome() {
 
   function close() {
     try {
-      localStorage.setItem(SEEN_KEY, "1");
+      sessionStorage.setItem(SESSION_KEY, "1");
+      if (never) localStorage.setItem(OFF_KEY, "1");
     } catch {
       /* ignore */
     }
@@ -126,6 +131,11 @@ export default function DesktopWelcome() {
           </Link>
         )}
       </div>
+
+      <label className="mt-3 flex cursor-pointer items-center gap-2 text-[12px] select-none" style={{ color: "var(--text3)" }}>
+        <input type="checkbox" checked={never} onChange={(e) => setNever(e.target.checked)} className="h-3.5 w-3.5" />
+        Không hiển thị lại
+      </label>
     </div>
   );
 }
