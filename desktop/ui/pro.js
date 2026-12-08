@@ -653,7 +653,19 @@
    * Drive mstudo → báo máy chủ → bật phục vụ album. Trả câu báo kết quả.
    * `manual` = studio bấm tay (luôn đăng lại).
    */
-  async function publishContract(c, manual) {
+  /**
+   * MỘT lượt đăng mỗi lúc. Hai lượt cùng chạy (tự đăng định kỳ + studio bấm “Đăng
+   * ảnh”, hay bấm hai lần) sẽ cùng tải ảnh nhỏ lên → mỗi ảnh hai bản, mỗi mục hai
+   * lần trong album. Đang có lượt chạy → báo rõ, không chạy chồng.
+   */
+  let pubLock = null; // tên album đang đăng
+  async function exclusive(label, fn) {
+    if (pubLock) throw new Error(`Đang đăng “${pubLock}” — chờ xong (hoặc bấm Dừng) rồi bấm lại.`);
+    pubLock = label;
+    try { return await fn(); } finally { pubLock = null; }
+  }
+  const publishContract = (c, manual) => exclusive(S.contractLabel(c), () => publishContractNow(c, manual));
+  async function publishContractNow(c, manual) {
     if (!cfg.local.secret) throw new Error("Máy này chưa là máy chính.");
     const plan = await getPlan(c.id, planKey(c), manual);
     if (plan.skip) throw new Error(driveSkipReason(plan.skip));
@@ -763,7 +775,8 @@
     return out;
   }
 
-  async function publishFolder(key, manual) {
+  const publishFolder = (key, manual) => exclusive(cfg.local.folders[key]?.title || "album", () => publishFolderNow(key, manual));
+  async function publishFolderNow(key, manual) {
     const f = cfg.local.folders[key];
     if (!f) return SAME;
     if (!cfg.local.secret) throw new Error("Máy này chưa là máy chính.");
@@ -879,7 +892,7 @@
   };
   let lastAuto = 0;
   async function localAuto() {
-    if (!cfg.local.secret || localBusy || (window.toolsBusy && window.toolsBusy()) || Date.now() - lastAuto < 4 * 60 * 1000) return;
+    if (!cfg.local.secret || localBusy || pubLock || (window.toolsBusy && window.toolsBusy()) || Date.now() - lastAuto < 4 * 60 * 1000) return;
     lastAuto = Date.now();
     try {
       if (!localState) await loadLocalState();
@@ -887,10 +900,12 @@
       const list = await S.contractsList();
       for (const c of list.slice(0, 60)) {
         if (modeOf(c) !== "local") continue;
+        if (pubLock) return; // studio vừa bấm đăng tay — để lượt sau
         try { note(c.id, S.contractLabel(c), await publishContract(c, false)); }
         catch (e) { note(c.id, S.contractLabel(c), String(e?.message || e), "warn"); }
       }
       for (const [k, f] of Object.entries(cfg.local.folders || {})) {
+        if (pubLock) return;
         try { note("f:" + k, f.title, await publishFolder(k, false)); }
         catch (e) { note("f:" + k, f.title, String(e?.message || e), "warn"); }
       }
