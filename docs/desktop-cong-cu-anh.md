@@ -122,6 +122,11 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - Máy chủ: `album_local.pending` + `pending_at` (migration album_may_studio.sql). Báo cũ quá 15 phút (app tắt giữa chừng) thì coi như xong. `replaceLocalMap` ghi trước rồi mới xoá phần thừa (khách mở trang đúng lúc đăng không bị chớp sang ảnh dự phòng); publish gọi `revalidateAlbumData`.
 - Trang chọn ảnh (/a, V1 + V2): dải trên cùng “Studio đang tải thêm N ảnh — ảnh mới tự hiện”. Lúc còn ảnh đang tải, trang hỏi /select 20 giây/lần (trả thêm `pending`); số còn lại đổi → gọi `/api/a/[slug]/live` (ảnh + mục + bản đồ ảnh máy; album có mật khẩu cần vé) và thay danh sách ảnh tại chỗ. Đang mở ảnh lớn thì đợi đóng rồi mới thay.
 
+**Sửa 1.4.7 — album ra gấp đôi ảnh**
+- Nguyên nhân: hai lượt đăng cùng chạy cho một hợp đồng (tự đăng định kỳ — chạy lại vì đăng dần để trống chữ ký — cùng lúc studio bấm “Đăng ảnh”) → cả hai tải ảnh nhỏ lên, mỗi ảnh hai bản, mỗi mục tạo hai lần.
+- Sửa: `exclusive()` — mỗi lúc chỉ MỘT lượt đăng (hợp đồng hoặc album thư mục); bấm khi đang có lượt chạy → báo “Đang đăng … — chờ xong”. Tự đăng định kỳ nhường lượt cho đăng tay.
+- Album đã bị gấp đôi: bấm “Đăng ảnh” một lần (bản 1.4.7) — lượt đăng chỉ giữ ảnh nhỏ app đang nhớ, xoá bản thừa (cả trên Drive mstudo) và mục trùng tên.
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 

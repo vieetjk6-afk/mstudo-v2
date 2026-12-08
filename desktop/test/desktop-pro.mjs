@@ -170,6 +170,8 @@ check("ảnh không đi qua máy chủ mstudo", !/\/api\/img/.test(rd("../../src
 }
 const pjs = rd("../ui/pro.js");
 check("đăng dần: dừng giữa chừng thì chốt phần đã xong, bỏ báo đang tải", (pjs.match(/live\.fired\(\)/g) || []).length, 2);
+check("một lượt đăng mỗi lúc: hợp đồng + album thư mục cùng qua khoá", /const publishContract = \(c, manual\) => exclusive\(/.test(pjs) && /const publishFolder = \(key, manual\) => exclusive\(/.test(pjs), true);
+check("tự đăng định kỳ nhường lượt đăng tay", /localBusy \|\| pubLock \|\|/.test(pjs) && (pjs.match(/if \(pubLock\) return;/g) || []).length === 2, true);
 const srvLA = rd("../../src/lib/local-album.ts");
 check("bản đồ ảnh máy: ghi trước, xoá phần thừa sau (không chớp ảnh dự phòng)", /async function replaceLocalMap[\s\S]{0,400}upsert[\s\S]{0,800}\.delete\(\)/.test(srvLA) && !/async function replaceLocalMap[^{]*\{\s*await db\.from\("album_local_photos"\)\.delete/.test(srvLA), true);
 {
