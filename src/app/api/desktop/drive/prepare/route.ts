@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireDesktopOwner } from "@/lib/desktop/auth";
+import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
 import { ensureContractDriveTree, localContractTree, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
 import { contractFolderName, contractLinkMode, loadStudioLocal } from "@/lib/local-album";
 import { requestContractResync } from "@/lib/desktop/album-resync";
@@ -63,8 +63,11 @@ export async function POST(req: Request) {
   // tạo ra (POST /api/desktop/local/publish). linkMode cho app biết hợp đồng nào
   // cần đăng ảnh từ máy.
   const local = await loadStudioLocal(db, auth.ownerId);
-  const linkMode = local ? await contractLinkMode(db, auth.ownerId, contract.id, local) : "drive";
-  if (local && local.drive_sync === false && !contract.drive_folder_id) {
+  // Gói Photographer Plus: không có Drive của studio → luôn như "tắt đồng bộ Drive",
+  // album lấy ảnh thẳng từ máy.
+  const driveOk = studioDriveAllowed(auth);
+  const linkMode = !driveOk ? "local" : local ? await contractLinkMode(db, auth.ownerId, contract.id, local) : "drive";
+  if ((!driveOk || (local && local.drive_sync === false)) && !contract.drive_folder_id) {
     const lt = await localContractTree(auth.ownerId, contract as ContractForDrive);
     if ("error" in lt) return NextResponse.json({ error: lt.error }, { status: 409 });
     return NextResponse.json({

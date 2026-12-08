@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  * desktop, người dùng đăng nhập rồi app gọi endpoint này để lấy token).
  */
 async function guard() {
-  const ctx = await requireStudio("full");
+  const ctx = await requireStudio("plus");
   if (!ctx || ctx.isStaff || (ctx.actingRole !== "owner" && ctx.actingRole !== "admin")) return null;
   return ctx;
 }

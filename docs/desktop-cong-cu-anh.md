@@ -1,7 +1,7 @@
 # MStudo Desktop 1.3+ — Công cụ ảnh, album từ máy studio, tối ưu Adobe
 
 > Trạng thái: **Giai đoạn 0 + 1** đã làm (bản desktop 1.3.0); **giai đoạn 2 + 3** đã làm (bản desktop 1.4.0).
-> Chỉ gói Studio (như cả app desktop). Chạy trên **Windows và macOS**.
+> Gói **Studio** và **Photographer Plus** (từ 1.4.8). Đồng bộ Google Drive CỦA STUDIO chỉ gói Studio — Photographer Plus dùng app với đồng bộ Drive tắt: album lấy ảnh thẳng từ máy (`studioDriveAllowed` trong `src/lib/desktop/auth.ts`). Chạy trên **Windows và macOS**.
 
 ## 1. Quyết định đã chốt (12/2026)
 
@@ -126,6 +126,11 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - Nguyên nhân: hai lượt đăng cùng chạy cho một hợp đồng (tự đăng định kỳ — chạy lại vì đăng dần để trống chữ ký — cùng lúc studio bấm “Đăng ảnh”) → cả hai tải ảnh nhỏ lên, mỗi ảnh hai bản, mỗi mục tạo hai lần.
 - Sửa: `exclusive()` — mỗi lúc chỉ MỘT lượt đăng (hợp đồng hoặc album thư mục); bấm khi đang có lượt chạy → báo “Đang đăng … — chờ xong”. Tự đăng định kỳ nhường lượt cho đăng tay.
 - Album đã bị gấp đôi: bấm “Đăng ảnh” một lần (bản 1.4.7) — lượt đăng chỉ giữ ảnh nhỏ app đang nhớ, xoá bản thừa (cả trên Drive mstudo) và mục trùng tên.
+
+**Bổ sung 1.4.8 — mở app cho gói Photographer Plus**
+- `requireDesktopOwner` nhận gói Studio (`tier: "full"`) và Photographer Plus (`"plus"`); kết nối thiết bị (`/api/desktop/devices`) cũng vậy. Trước đây trang tải app ghi Photo+ nhưng máy chủ từ chối (402).
+- Photo+ không có Drive của studio: `drive/token` → 409 (như chưa kết nối), `drive/connect` → `planLocked` (app ghi “chỉ có ở gói Studio”), `drive/prepare` trả cây thư mục trên máy (`driveSync: false`, `linkMode: "local"`), `/local` trả `driveAllowed: false` (app khoá công tắc Drive + nút “Link Google Drive”), `/local/settings` luôn ghi `drive_sync = false`, `/local/publish` coi như tắt Drive.
+- An toàn: album lấy ảnh từ máy chỉ dùng album của ô hợp đồng khi album đó đã là album ảnh-từ-máy hoặc còn trống (`thumbSlotAlbum`); album có ảnh từ nguồn khác (Drive, gắn tay) thì tạo album mới, không đồng bộ đè.
 
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireDesktopOwner } from "@/lib/desktop/auth";
+import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
 import { adminDriveConnected } from "@/lib/mstudo-drive";
 import { LOCAL_PORT, loadStudioLocal, missingTable, publicSettings, tunnelConfigured } from "@/lib/local-album";
 
@@ -21,13 +21,18 @@ export async function GET(req: Request) {
   const { data: overrides } = migrated
     ? await db.from("contract_local").select("contract_id, link_mode").eq("owner_id", auth.ownerId).not("link_mode", "is", null).limit(2000)
     : { data: [] };
+  // Gói Photographer Plus: không có Drive của studio → đồng bộ Drive tắt, mọi hợp
+  // đồng dùng link máy studio (app khoá công tắc Drive khi driveAllowed = false).
+  const driveAllowed = studioDriveAllowed(auth);
+  const settings = publicSettings(row);
   return NextResponse.json({
     migrated,
     tunnelConfigured: tunnelConfigured(),
     thumbDrive: await adminDriveConnected().catch(() => false),
     port: LOCAL_PORT,
-    settings: publicSettings(row),
+    settings: driveAllowed ? settings : { ...settings, driveSync: false, linkMode: "local" },
+    driveAllowed,
     isMain: !!row?.device_id && row.device_id === auth.deviceId,
-    overrides: overrides ?? [],
+    overrides: driveAllowed ? overrides ?? [] : [],
   });
 }
