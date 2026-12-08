@@ -232,7 +232,8 @@
 
   // ═══ ALBUM TỪ MÁY STUDIO ═══════════════════════════════════════════════════
   const localUI = S.progressUI("local");
-  $("localCancel").onclick = () => invoke("media_cancel").catch(() => {});
+  let localStop = false; // bấm Dừng lúc giữa hai đợt (chưa có lệnh Rust nào chạy)
+  $("localCancel").onclick = () => { localStop = true; invoke("media_cancel").catch(() => {}); };
   let localState = null; // GET /api/desktop/local
   let localBusy = false;
   const THUMBS_KEY = "localThumbs";
@@ -276,6 +277,7 @@
   }
 
   async function renderLocalMain() {
+    refreshCacheInfo();
     const s = localState?.settings || {};
     const st = await invoke("local_status").catch(() => null);
     const badge = $("localBadge");
@@ -337,6 +339,33 @@
   $("localFormatSave").onclick = async () => {
     const f = $("localFormat").value.trim();
     if (await saveSetting({ folderFormat: f || null })) say(f ? "Đã lưu — hợp đồng mới sẽ dùng tên thư mục theo định dạng này." : "Đã về tên thư mục mặc định.");
+  };
+
+  async function refreshCacheInfo() {
+    try {
+      const c = await invoke("local_cache_info");
+      $("localCacheInfo").textContent = c.files ? `${fmtBytes(c.bytes)} · ${c.files.toLocaleString("vi-VN")} ảnh nhỏ` : "Trống";
+      $("localCacheClear").disabled = !c.files;
+    } catch { $("localCacheInfo").textContent = "—"; }
+  }
+  $("localCacheClear").onclick = async () => {
+    if (localBusy) { say("Đang chuẩn bị ảnh — chờ xong (hoặc bấm Dừng) rồi dọn."); return; }
+    const ok = await dialog("Dọn bộ nhớ đệm ảnh nhỏ trên máy này?\n\nẢnh gốc, album và ảnh trên Drive giữ nguyên. Khách mở album, máy tự tạo lại ảnh nhỏ (lần đầu chậm hơn một chút).", { ok: "Dọn", cancel: "Thôi" });
+    if (!ok) return;
+    $("localCacheClear").disabled = true;
+    try {
+      const freed = await invoke("local_cache_clear");
+      // Ảnh chỉ đánh dấu "cache" (không có bản trên Drive) → lần đăng sau tạo sẵn lại.
+      const thumbs = loadThumbs();
+      for (const k of Object.keys(thumbs)) {
+        for (const [id, v] of Object.entries(thumbs[k] || {})) if (v && v.id === "cache") delete thumbs[k][id];
+      }
+      saveThumbs(thumbs);
+      say(`Đã dọn ${fmtBytes(freed)}.`);
+    } catch (e) {
+      say("Không dọn được bộ nhớ đệm: " + (e?.message || e));
+    }
+    await refreshCacheInfo();
   };
 
   $("localRegister").onclick = async () => {
@@ -544,7 +573,7 @@
    * mstudo qua phiên tải lên do máy chủ cấp (`target` = { contractId } | { albumId }).
    * Trả bảng local_id → { id, size, mtime } đã có.
    */
-  async function prepareThumbs(key, files, thumbMode, target, label) {
+  async function prepareThumbs(key, files, thumbMode, target, label, onBatch) {
     const thumbs = loadThumbs();
     const known = thumbs[key] || {};
     // Bản "cache" (ảnh lúc chưa cần ảnh thu nhỏ trên Drive) không tính là đã có ảnh thu nhỏ;
@@ -555,8 +584,20 @@
       : P.thumbsNeeded(files, known);
     if (!need.length) return known;
     localBusy = true;
+    localStop = false;
+    // Tiến trình cả album (không theo từng đợt 50 ảnh): cộng dồn số ảnh/byte các đợt trước.
+    const prog = P.overallProgress(need.length, need.reduce((a, f) => a + (Number(f.size) || 0), 0));
+    const title = `Chuẩn bị ảnh nhỏ · ${label}`;
+    let liveNote = ""; // đăng dần: "đã lên album 300/2628"
+    const setTitle = () => { $("localProgTitle").textContent = title + (liveNote ? " · " + liveNote : ""); };
+    const ui = {
+      show() { localUI.show(title); localUI.update(prog.map({ done: 0, bytes: 0 }), prog.t0); setTitle(); },
+      update(p) { localUI.update(prog.map(p), prog.t0); },
+      hide() { /* ẩn khi xong cả album */ },
+    };
     try {
       for (let i = 0; i < need.length; i += 50) {
+        if (localStop) throw new Error("Đã dừng.");
         const part = need.slice(i, i + 50);
         let sessions = part.map(() => "");
         if (thumbMode) {
@@ -565,16 +606,27 @@
           sessions = r.j.sessions || [];
         }
         const jobs = part.map((f, n) => ({ src: f.path, dst_dir: sessions[n] || "", name: f.name }));
-        const res = await S.runTask("local-" + key, localUI, `Chuẩn bị ảnh ${Math.min(i + 50, need.length)}/${need.length} · ${label}`, "local_prepare", { jobs: thumbMode ? jobs.filter((x) => x.dst_dir) : jobs });
+        const res = await S.runTask("local-" + key, ui, title, "local_prepare", { jobs: thumbMode ? jobs.filter((x) => x.dst_dir) : jobs });
+        prog.next(part.length, part.reduce((a, f) => a + (Number(f.size) || 0), 0));
         for (const r of res) {
           const f = part.find((x) => x.path === r.src);
           if (f && r.status !== "error" && (!thumbMode || r.dest)) known[f.local_id] = { id: thumbMode ? r.dest : "cache", size: f.size, mtime: f.mtime, ...(thumbMode && f.section ? { section: f.section } : {}) };
         }
         if (res.some((r) => r.error === "cancelled")) throw new Error("Đã dừng.");
+        // Đăng dần: ảnh xong tới đâu lên album tới đó (lỗi lượt này thì thôi, lượt sau / cuối đăng lại).
+        if (onBatch && i + 50 < need.length) {
+          thumbs[key] = known; saveThumbs(thumbs);
+          try {
+            const note = await onBatch(known, need.length - (i + part.length));
+            if (typeof note === "string") { liveNote = note; setTitle(); }
+          } catch (e) { console.warn("đăng dần", e); }
+        }
       }
     } finally {
       localBusy = false;
+      localUI.hide();
       thumbs[key] = known; saveThumbs(thumbs);
+      refreshCacheInfo();
     }
     return known;
   }
@@ -635,14 +687,44 @@
 
     const tFiles = files.filter(isThumb);
     const dFiles = files.filter((f) => !isThumb(f));
-    if (dFiles.length) await prepareThumbs(c.id, dFiles, false, { contractId: c.id }, S.contractLabel(c));
-    const known = tFiles.length ? await prepareThumbs(c.id, tFiles, true, { contractId: c.id }, S.contractLabel(c)) : {};
+    const label = S.contractLabel(c);
+    const listOf = (known) => {
+      const has = (f) => known[f.local_id]?.id && known[f.local_id].id !== "cache";
+      return [
+        ...dFiles.map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: null })),
+        ...tFiles.filter(has).map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: known[f.local_id].id, section: f.section || null })),
+      ];
+    };
+    const send = (list, pending) => post("/api/desktop/local/publish", { contractId: c.id, files: list, create: !!manual, thumbRoles, pending });
+    // Album lớn: ảnh xong tới đâu lên album tới đó (P.livePublisher: lượt đầu ngay, sau đó ~1 phút/lượt),
+    // kèm số ảnh còn lại theo vai để trang khách báo "đang tải thêm N ảnh".
+    const live = P.livePublisher(async (known, left) => {
+      const list = listOf(known);
+      const pending = { selection: 0, delivery: 0 };
+      const on = new Set(list.map((x) => x.local_id));
+      for (const f of tFiles) if (!on.has(f.local_id)) pending[f.role]++;
+      if (!list.length) return;
+      const r = await send(list, left > 0 ? pending : 0);
+      if (r.status >= 400) return;
+      const prevIds = (cfg.local.published[c.id]?.albums || []).map((a) => a.id).join(",");
+      const albums = r.j.albums || [];
+      cfg.local.published[c.id] = { ...(cfg.local.published[c.id] || {}), roots, albums, sig: "", at: Date.now() };
+      saveCfg();
+      if (albums.map((a) => a.id).join(",") !== prevIds) await restartServer();
+      return `đã lên album ${list.length - dFiles.length}/${tFiles.length}`;
+    });
+    if (dFiles.length) await prepareThumbs(c.id, dFiles, false, { contractId: c.id }, label);
+    let known = {};
+    try {
+      if (tFiles.length) known = await prepareThumbs(c.id, tFiles, true, { contractId: c.id }, label, live);
+    } catch (e) {
+      // Dừng / lỗi giữa chừng sau khi đã đăng dần: chốt phần đã xong, bỏ báo "đang tải thêm".
+      if (live.fired()) await send(listOf(loadThumbs()[c.id] || {}), 0).catch(() => {});
+      throw e;
+    }
     const hasThumb = (f) => known[f.local_id]?.id && known[f.local_id].id !== "cache";
-    const list = [
-      ...dFiles.map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: null })),
-      ...tFiles.filter(hasThumb).map((f) => ({ local_id: f.local_id, role: f.role, name: f.name, thumb_id: known[f.local_id].id, section: f.section || null })),
-    ];
-    const r = await post("/api/desktop/local/publish", { contractId: c.id, files: list, create: !!manual, thumbRoles });
+    const list = listOf(known);
+    const r = await send(list, 0);
     if (r.status >= 400) throw new Error(PUB_ERR[r.j?.error] || "Máy chủ từ chối: " + (r.j?.error || r.status));
     const albums = r.j.albums || [];
     const waiting = r.j.waiting || [];
@@ -689,11 +771,29 @@
     const files = P.publishFiles(scanned, { thumbMode: true });
     const sig = P.signature(files);
     if (!manual && f.sig === sig) return SAME;
-    const known = await prepareThumbs("f:" + key, files, true, { albumId: f.albumId }, f.title);
-    const list = files
+    const listOf = (known) => files
       .filter((x) => known[x.local_id]?.id)
       .map((x) => ({ local_id: x.local_id, role: f.role, name: x.name, thumb_id: known[x.local_id].id, section: x.section || null }));
-    const r = await post("/api/desktop/local/publish", { albumId: f.albumId, files: list });
+    // Đăng dần như hợp đồng (xem publishContract).
+    const live = P.livePublisher(async (known, left) => {
+      const part = listOf(known);
+      if (!part.length) return;
+      const r = await post("/api/desktop/local/publish", { albumId: f.albumId, files: part, pending: left > 0 ? files.length - part.length : 0 });
+      if (r.status >= 400) return;
+      Object.assign(f, { count: part.length, at: Date.now(), sig: "" });
+      saveCfg();
+      renderFolders();
+      return `đã lên album ${part.length}/${files.length}`;
+    });
+    let known;
+    try {
+      known = await prepareThumbs("f:" + key, files, true, { albumId: f.albumId }, f.title, live);
+    } catch (e) {
+      if (live.fired()) await post("/api/desktop/local/publish", { albumId: f.albumId, files: listOf(loadThumbs()["f:" + key] || {}), pending: 0 }).catch(() => {});
+      throw e;
+    }
+    const list = listOf(known);
+    const r = await post("/api/desktop/local/publish", { albumId: f.albumId, files: list, pending: 0 });
     if (r.status === 404) throw new Error("Album này đã bị xoá trên mstudo — bấm “Bỏ” để xoá khỏi danh sách.");
     if (r.status >= 400) throw new Error(r.j?.error === "not_main_device" ? "Máy này không còn là máy chính." : "Máy chủ từ chối: " + (r.j?.error || r.status));
     const a = (r.j.albums || [])[0];

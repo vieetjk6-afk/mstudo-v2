@@ -1106,7 +1106,10 @@
         "local_thumb_folders",
         "studio_local"
       ],
-      "cot": []
+      "cot": [
+        "album_local.pending",
+        "album_local.pending_at"
+      ]
     }
   ]
 }

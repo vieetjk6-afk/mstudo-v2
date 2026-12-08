@@ -9366,6 +9366,13 @@ alter table public.album_local add constraint album_local_fallback_chk check (fa
 
 create index if not exists album_local_owner_idx on public.album_local (owner_id);
 
+-- Đăng dần (desktop 1.4.6): ảnh xong tới đâu lên album tới đó; `pending` = số ảnh
+-- app còn đang chuẩn bị, `pending_at` = lúc báo — trang khách hiện "đang tải thêm
+-- N ảnh" và tự nạp ảnh mới. Báo cũ quá 15 phút (app tắt giữa chừng) thì bỏ qua.
+alter table public.album_local add column if not exists pending integer not null default 0;
+
+alter table public.album_local add column if not exists pending_at timestamptz;
+
 create index if not exists local_thumb_folders_orphan_idx on public.local_thumb_folders (checked_at nulls first) where contract_id is null;
 
 create index if not exists local_thumb_albums_album_idx on public.local_thumb_albums (album_id);

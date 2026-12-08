@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { livePending } from "@/lib/local-album-core";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { limitByIp } from "@/lib/rate-limit";
 import { excludeDisliked } from "@/lib/album-dislike";
@@ -250,9 +251,12 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
     return NextResponse.json({ selected: [], disliked: [], notes: {} });
   }
 
-  const [{ data: sel }, { data: dis }] = await Promise.all([
+  const [{ data: sel }, { data: dis }, { data: loc }] = await Promise.all([
     admin.from("selections").select("photo_id, client_note").eq("album_id", album.id),
     admin.from("dislikes").select("photo_id, client_note").eq("album_id", album.id),
+    // Album lấy ảnh từ máy studio đang đăng dần: số ảnh còn đang tải lên (một dòng
+    // theo khoá chính; album thường không có dòng nào; chưa có cột → lỗi → bỏ qua).
+    admin.from("album_local").select("pending, pending_at").eq("album_id", album.id).maybeSingle(),
   ]);
 
   const selected = (sel ?? []).map((s) => s.photo_id);
@@ -260,5 +264,6 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   const notes: Record<string, string> = {};
   for (const s of sel ?? []) if (s.client_note) notes[s.photo_id] = s.client_note;
   for (const d of dis ?? []) if (d.client_note) notes[d.photo_id] = d.client_note;
-  return NextResponse.json({ selected, disliked, notes });
+  const pending = livePending(loc as { pending?: number; pending_at?: string } | null);
+  return NextResponse.json({ selected, disliked, notes, ...(loc ? { pending } : {}) });
 }

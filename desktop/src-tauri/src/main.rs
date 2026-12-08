@@ -1094,6 +1094,27 @@ fn local_status(app: tauri::AppHandle) -> LocalStatus {
     LocalStatus { installed, st: localsrv::status() }
 }
 
+#[derive(Serialize)]
+struct CacheInfo {
+    files: u64,
+    bytes: u64,
+}
+
+/// Dung lượng bộ nhớ đệm ảnh nhỏ của máy chủ ảnh.
+#[tauri::command]
+async fn local_cache_info(app: tauri::AppHandle) -> Result<CacheInfo, String> {
+    let cache = app_dir(&app)?.join("album-cache");
+    let (files, bytes) = tauri::async_runtime::spawn_blocking(move || localsrv::cache_usage(&cache)).await.map_err(|e| e.to_string())?;
+    Ok(CacheInfo { files, bytes })
+}
+
+/// Dọn bộ nhớ đệm ảnh nhỏ (không đụng ảnh gốc, ảnh trên Drive). Trả số byte đã giải phóng.
+#[tauri::command]
+async fn local_cache_clear(app: tauri::AppHandle) -> Result<u64, String> {
+    let cache = app_dir(&app)?.join("album-cache");
+    tauri::async_runtime::spawn_blocking(move || localsrv::clear_cache(&cache)).await.map_err(|e| e.to_string())?
+}
+
 /// Chuẩn bị ảnh để đăng album: tạo sẵn ảnh lưới + ảnh xem (cache máy chủ ảnh);
 /// có `dst_dir` = địa chỉ phiên tải Drive → tạo ảnh thu nhỏ 1280px và tải thẳng
 /// lên Drive mstudo (kết quả: `dest` = id file Drive).
@@ -1508,6 +1529,8 @@ fn main() {
             local_tunnel_start,
             local_tunnel_stop,
             local_status,
+            local_cache_info,
+            local_cache_clear,
             local_prepare
         ])
         .run(tauri::generate_context!())

@@ -5,7 +5,8 @@ import { contractBaseName } from "@/lib/desktop/contract-doc";
 import { adminDriveUploadCtx } from "@/lib/mstudo-drive";
 import { coverImageUrl } from "@/lib/drive";
 import { chunk, fetchAllPhotos } from "@/lib/photos";
-import { localFolderName, type LinkMode } from "@/lib/local-album-core";
+import { cleanPending, livePending, localFolderName, pendingOf, type LinkMode, type PendingCount } from "@/lib/local-album-core";
+export { cleanPending, livePending, type PendingCount };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -559,12 +560,32 @@ async function syncThumbAlbum(
 }
 
 async function replaceLocalMap(db: any, albumId: string, rows: { album_id: string; drive_file_id: string; local_id: string }[]): Promise<void> {
-  await db.from("album_local_photos").delete().eq("album_id", albumId);
+  // Ghi trước, xoá phần thừa sau (không xoá sạch rồi ghi lại): album đăng dần mỗi
+  // phút một lần — khách mở trang đúng lúc đó vẫn thấy ảnh từ máy, không chớp sang ảnh dự phòng.
   for (const part of chunk(rows, 500)) {
     const { error } = await db.from("album_local_photos").upsert(part, { onConflict: "album_id,drive_file_id" });
     if (error) throw new Error(error.message);
   }
+  const keep = new Set(rows.map((r) => r.drive_file_id));
+  const stale: string[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from("album_local_photos").select("drive_file_id").eq("album_id", albumId).order("drive_file_id").range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as { drive_file_id: string }[]) if (!keep.has(r.drive_file_id)) stale.push(r.drive_file_id);
+    if (!data || data.length < 1000) break;
+  }
+  for (const ids of chunk(stale, 200)) await db.from("album_local_photos").delete().eq("album_id", albumId).in("drive_file_id", ids);
 }
+
+/** Ghi số ảnh app còn đang chuẩn bị (đăng dần). Ghi riêng, lỗi thì bỏ qua (chưa chạy migration). */
+async function notePending(db: any, albumId: string, pending: number): Promise<void> {
+  try {
+    await db.from("album_local").update({ pending, pending_at: pending ? new Date().toISOString() : null }).eq("album_id", albumId);
+  } catch {
+    /* chưa có cột */
+  }
+}
+
 
 /**
  * Đăng danh sách ảnh trên máy studio vào album của hợp đồng.
@@ -580,7 +601,7 @@ export async function publishLocal(
   files: PublishFile[],
   st: StudioLocalRow,
   createAlbum: (role: "selection" | "delivery") => Promise<{ id: string | null; error?: string }>,
-  opts?: { thumbRoles?: ("selection" | "delivery")[] }
+  opts?: { thumbRoles?: ("selection" | "delivery")[]; pending?: PendingCount }
 ): Promise<PublishResult | { error: string }> {
   if (!st.secret || !st.hostname) return { error: "no_main_device" };
   const db = createAdminClient();
@@ -651,6 +672,7 @@ export async function publishLocal(
     if (rows.length) await noteThumbAlbum(db, contract.id, albumId);
     await replaceLocalMap(db, albumId, rows);
     await mark(albumId, "thumb");
+    await notePending(db, albumId, pendingOf(opts?.pending, role));
     out.push({ id: albumId, role, count: rows.length, matched: rows.length, local: mine.length, token: albumToken(st.secret, albumId), slug: null });
   }
 
@@ -701,7 +723,7 @@ export async function createFolderAlbum(
   return { albumId: created.id, slug: (al?.slug as string | undefined) ?? null, token: albumToken(st.secret, created.id) };
 }
 
-export async function publishFolderAlbum(ownerId: string, albumId: string, files: PublishFile[], st: StudioLocalRow): Promise<PublishResult | { error: string }> {
+export async function publishFolderAlbum(ownerId: string, albumId: string, files: PublishFile[], st: StudioLocalRow, pending: PendingCount = 0): Promise<PublishResult | { error: string }> {
   if (!st.secret || !st.hostname) return { error: "no_main_device" };
   const db = createAdminClient();
   const { data: al } = await db.from("albums").select("slug, is_gallery").eq("id", albumId).maybeSingle();
@@ -710,6 +732,7 @@ export async function publishFolderAlbum(ownerId: string, albumId: string, files
   const { rows, stale } = await syncThumbAlbum(db, albumId, files, sources);
   await replaceLocalMap(db, albumId, rows);
   await db.from("album_local").update({ published_at: new Date().toISOString() }).eq("album_id", albumId);
+  await notePending(db, albumId, pendingOf(pending, al.is_gallery ? "delivery" : "selection"));
   await trashThumbs(stale).catch(() => undefined);
   return {
     albums: [{ id: albumId, role: al.is_gallery ? "delivery" : "selection", count: rows.length, matched: rows.length, token: albumToken(st.secret, albumId), slug: (al.slug as string) ?? null }],
@@ -811,6 +834,8 @@ export type AlbumLocalView = {
   fallback: "drive" | "thumb";
   /** drive_file_id → local_id */
   map: Record<string, string>;
+  /** Số ảnh studio còn đang tải lên (đăng dần); 0 = xong. */
+  pending?: number;
 };
 
 /**
@@ -820,7 +845,8 @@ export type AlbumLocalView = {
  */
 export async function loadAlbumLocal(db: any, albumId: string, ownerId: string): Promise<AlbumLocalView | null> {
   try {
-    const { data: al, error } = await db.from("album_local").select("fallback").eq("album_id", albumId).maybeSingle();
+    let { data: al, error } = await db.from("album_local").select("fallback, pending, pending_at").eq("album_id", albumId).maybeSingle();
+    if (error) ({ data: al, error } = await db.from("album_local").select("fallback").eq("album_id", albumId).maybeSingle()); // chưa có cột pending
     if (error || !al) return null;
     const st = await loadStudioLocal(db, ownerId);
     if (!st?.hostname || !st.secret) return null;
@@ -838,7 +864,7 @@ export async function loadAlbumLocal(db: any, albumId: string, ownerId: string):
     }
     if (!Object.keys(map).length) return null;
     const origin = `https://${st.hostname}`;
-    return { base: `${origin}/a/${albumId}/${albumToken(st.secret, albumId)}`, ping: `${origin}/ping`, fallback: al.fallback === "thumb" ? "thumb" : "drive", map };
+    return { base: `${origin}/a/${albumId}/${albumToken(st.secret, albumId)}`, ping: `${origin}/ping`, fallback: al.fallback === "thumb" ? "thumb" : "drive", map, pending: livePending(al) };
   } catch {
     return null;
   }

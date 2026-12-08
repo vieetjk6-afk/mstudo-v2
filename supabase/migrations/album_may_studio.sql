@@ -65,6 +65,11 @@ create table if not exists public.album_local (
 alter table public.album_local drop constraint if exists album_local_fallback_chk;
 alter table public.album_local add constraint album_local_fallback_chk check (fallback in ('drive', 'thumb'));
 create index if not exists album_local_owner_idx on public.album_local (owner_id);
+-- Đăng dần (desktop 1.4.6): ảnh xong tới đâu lên album tới đó; `pending` = số ảnh
+-- app còn đang chuẩn bị, `pending_at` = lúc báo — trang khách hiện "đang tải thêm
+-- N ảnh" và tự nạp ảnh mới. Báo cũ quá 15 phút (app tắt giữa chừng) thì bỏ qua.
+alter table public.album_local add column if not exists pending integer not null default 0;
+alter table public.album_local add column if not exists pending_at timestamptz;
 
 -- Ảnh của album ↔ đường dẫn tương đối trong thư mục hợp đồng trên máy studio.
 create table if not exists public.album_local_photos (
