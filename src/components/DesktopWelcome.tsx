@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download, Laptop, X } from "lucide-react";
-import { useDesktopDownload } from "@/lib/desktop-download";
+import { OS_LABEL, useDesktopDownload } from "@/lib/desktop-download";
 
 /**
  * Thẻ giới thiệu MStudo Desktop — hiện MỘT LẦN cho chủ studio (gói Studio /
@@ -18,8 +18,12 @@ import { useDesktopDownload } from "@/lib/desktop-download";
 const SEEN_KEY = "mstudo_desktop_welcome_v1";
 const TOUR_KEY = "mstudo_tour_v1";
 
+const INSTALL = {
+  win: "Windows hiện cảnh báo SmartScreen thì bấm “More info” → “Run anyway”.",
+  mac: "Kéo app vào Applications. Mac báo không mở được thì vào System Settings → Privacy & Security → “Open Anyway”.",
+};
 const STEPS: [string, string][] = [
-  ["Tải và cài", "Windows hiện cảnh báo SmartScreen thì bấm “More info” → “Run anyway”."],
+  ["Tải và cài", ""],
   ["Kết nối", "Trên web vào MStudo Desktop → “Kết nối thiết bị mới”, chép mã dán vào app."],
   ["Chọn thư mục ảnh", "Chọn ổ/thư mục gốc chứa ảnh của studio trên máy."],
   ["Dùng công cụ ở menu trái", "Chép ảnh từ thẻ nhớ · Xuất JPG từ RAW · Album từ máy studio (khách chọn ảnh ngay từ ổ cứng)."],
@@ -93,7 +97,7 @@ export default function DesktopWelcome() {
                 {i + 1}
               </span>
               <span>
-                <b style={{ color: "var(--text)" }}>{t}.</b> {d}
+                <b style={{ color: "var(--text)" }}>{t}.</b> {i === 0 ? INSTALL[dl.os] : d}
               </span>
             </li>
           ))}
@@ -111,7 +115,12 @@ export default function DesktopWelcome() {
         >
           {guide ? "Ẩn hướng dẫn" : "Hướng dẫn"}
         </button>
-        {guide && (
+        {guide && dl.other && (
+          <a href={dl.other.url} onClick={close} className="ml-auto text-[12px] underline" style={{ color: "var(--text3)" }} rel="noopener">
+            Bản {OS_LABEL[dl.other.os]}
+          </a>
+        )}
+        {guide && !dl.other && (
           <Link href="/dashboard/studio/desktop" onClick={close} className="ml-auto text-[12px] underline" style={{ color: "var(--text3)" }}>
             Trang app
           </Link>

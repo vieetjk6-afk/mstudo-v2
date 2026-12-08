@@ -3,6 +3,7 @@
 import { Monitor, Download, ShieldAlert, FileSpreadsheet, FileJson, Laptop, Trash2, RefreshCw, Plus, Copy, Check } from "lucide-react";
 import RestorePanel from "./RestorePanel";
 import { EXPORTS, fmtTime, useDesktopPanel } from "./useDesktopPanel";
+import { OS_LABEL } from "@/lib/desktop-download";
 
 /**
  * Trang MStudo Desktop: tải bản cài Windows, quản lý thiết bị (tối đa 2 máy),
@@ -25,14 +26,17 @@ export default function DesktopPanel() {
             <Monitor size={24} style={{ color: "var(--brand)" }} />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="font-serif text-xl font-medium">MStudo Desktop cho Windows</h2>
+            <h2 className="font-serif text-xl font-medium">MStudo Desktop cho {OS_LABEL[dl.os]}</h2>
             <p className="mt-1 text-sm" style={{ color: "var(--text2)" }}>
               Ứng dụng chạy trên máy tính: tự động lưu hợp đồng (PDF + Word) về thư mục bạn chọn ngay khi khách ký,
               và tự xuất Excel toàn bộ dữ liệu hằng ngày để chống mất dữ liệu.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <a href={downloadUrl} target="_blank" rel="noopener noreferrer" download className="btn-primary inline-flex items-center gap-2"><Download size={16} /> Tải bản cài đặt{dl.ver ? ` (${dl.ver})` : ""}</a>
-              <span className="text-xs" style={{ color: "var(--text2)" }}>Windows 10/11 · 64-bit · file <code>-setup.exe</code></span>
+              <span className="text-xs" style={{ color: "var(--text2)" }}>
+                {dl.os === "mac" ? <>macOS · chip Intel &amp; Apple M · file <code>.dmg</code> — lần đầu mở: System Settings → Privacy &amp; Security → “Open Anyway”</> : <>Windows 10/11 · 64-bit · file <code>-setup.exe</code></>}
+                {dl.other && <> · <a href={dl.other.url} target="_blank" rel="noopener noreferrer" download className="underline">Bản cho {OS_LABEL[dl.other.os]}</a></>}
+              </span>
             </div>
           </div>
         </div>

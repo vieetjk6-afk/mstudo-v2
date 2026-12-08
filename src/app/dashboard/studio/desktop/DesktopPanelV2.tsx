@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Badge, Callout, Empty, PageHead, Section, Stack, btn, iconBtn } from "@/components/v2/kit";
 import { EXPORTS, fmtTime, useDesktopPanel } from "./useDesktopPanel";
+import { OS_LABEL } from "@/lib/desktop-download";
 import RestorePanelV2 from "./RestorePanelV2";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -33,7 +34,7 @@ export default function DesktopPanelV2() {
   return (
     <div className="mx-auto w-full max-w-[920px]">
       <Stack>
-        <PageHead desc="Ứng dụng chạy trên máy tính Windows: tự lưu hợp đồng (PDF + Word) về thư mục bạn chọn ngay khi khách ký, và tự xuất Excel toàn bộ dữ liệu hằng ngày để chống mất dữ liệu." />
+        <PageHead desc="Ứng dụng chạy trên máy tính Windows và Mac: tự lưu hợp đồng (PDF + Word) về thư mục bạn chọn ngay khi khách ký, và tự xuất Excel toàn bộ dữ liệu hằng ngày để chống mất dữ liệu." />
 
         {/* ── Thẻ ứng dụng ────────────────────────────────────────────── */}
         <div className="v2-card overflow-hidden">
@@ -44,7 +45,7 @@ export default function DesktopPanelV2() {
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-[16px] font-semibold">MStudo Desktop cho Windows</p>
+                  <p className="text-[16px] font-semibold">MStudo Desktop cho {OS_LABEL[p.dl.os]}</p>
                   {p.loading ? null : p.active.length ? (
                     <Badge tone="green" dot>{p.active.length}/{p.limit} máy đang kết nối</Badge>
                   ) : (
@@ -52,7 +53,16 @@ export default function DesktopPanelV2() {
                   )}
                 </div>
                 <p className="mt-0.5 text-[13px]" style={{ color: "var(--tx3)" }}>
-                  Windows 10/11 · 64-bit · file <code>-setup.exe</code>{p.dl.ver ? ` · bản ${p.dl.ver}` : ""}
+                  {p.dl.os === "mac" ? <>macOS · chip Intel &amp; Apple M · file <code>.dmg</code></> : <>Windows 10/11 · 64-bit · file <code>-setup.exe</code></>}
+                  {p.dl.ver ? ` · bản ${p.dl.ver}` : ""}
+                  {p.dl.other && (
+                    <>
+                      {" · "}
+                      <a href={p.dl.other.url} target="_blank" rel="noopener noreferrer" download className="underline">
+                        Tải bản cho {OS_LABEL[p.dl.other.os]}
+                      </a>
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -69,12 +79,24 @@ export default function DesktopPanelV2() {
               className="flex w-full items-center gap-2.5 px-4 py-3 text-left text-[13px] font-semibold sm:px-5"
             >
               <ShieldAlert size={16} className="flex-none" style={{ color: "var(--am)" }} />
-              <span className="min-w-0 flex-1">Windows báo chặn khi cài? Xem cách mở</span>
+              <span className="min-w-0 flex-1">{p.dl.os === "mac" ? "Mac báo không mở được app? Xem cách mở" : "Windows báo chặn khi cài? Xem cách mở"}</span>
               <ChevronDown size={16} className="flex-none transition-transform" style={{ color: "var(--tx3)", transform: helpOpen ? "rotate(180deg)" : undefined }} />
             </button>
             {helpOpen && (
               <ol className="flex flex-col gap-3 px-4 pb-4 text-[13px] leading-relaxed sm:px-5" style={{ color: "var(--tx2)" }}>
-                {[
+                {(p.dl.os === "mac" ? [
+                  <>
+                    Mở file <code>.dmg</code>, kéo <b style={{ color: "var(--tx)" }}>MStudo Desktop</b> vào thư mục <b>Applications</b>.
+                  </>,
+                  <>
+                    <b style={{ color: "var(--tx)" }}>“Không xác minh được nhà phát triển”</b> (app chưa mua chứng chỉ của Apple): vào{" "}
+                    <b>System Settings → Privacy &amp; Security</b>, kéo xuống bấm <b>“Open Anyway”</b> (Vẫn mở). Máy macOS cũ: chuột phải app → <b>Open</b> → <b>Open</b>.
+                  </>,
+                  <>
+                    <b style={{ color: "var(--tx)" }}>“App bị hỏng, nên chuyển vào Thùng rác”</b>: mở <b>Terminal</b>, chạy một lần{" "}
+                    <code>xattr -cr &quot;/Applications/MStudo Desktop.app&quot;</code> rồi mở lại.
+                  </>,
+                ] : [
                   <>
                     <b style={{ color: "var(--tx)" }}>Cảnh báo SmartScreen</b> (ứng dụng chưa mua chứng chỉ ký số): bấm <b>“More info” → “Run anyway”</b>{" "}
                     (Thông tin thêm → Vẫn chạy). File cài chỉ tải từ trang này là an toàn.
@@ -87,7 +109,7 @@ export default function DesktopPanelV2() {
                     <b>Settings → Privacy &amp; security → Windows Security → App &amp; browser control → Smart App Control → Off</b> rồi cài lại.{" "}
                     <i>(Tắt Smart App Control là một chiều — chỉ nên làm trên máy của bạn.)</i>
                   </>,
-                ].map((t, i) => (
+                ]).map((t, i) => (
                   <li key={i} className="flex gap-3">
                     <span className="v2-num flex h-6 w-6 flex-none items-center justify-center rounded-full text-[12px] font-bold" style={{ background: "var(--sf)", color: "var(--tx2)", border: "1px solid var(--bd)" }}>
                       {i + 1}
