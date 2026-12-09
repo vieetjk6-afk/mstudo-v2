@@ -120,7 +120,7 @@
     document.querySelectorAll(".side-item[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
     $("contentTitle").textContent = TITLES[page] || "";
     if (page === "card") refreshCards();
-    if (page === "filter" && !entered.has("filter")) loadAlbums();
+    if (page === "filter" && !entered.has("filter")) { loadAlbums(); checkPicks(); }
     if (page === "raw") fillContracts();
     if (window.onPageEnter) window.onPageEnter(page, !entered.has(page)); // pro.js: Adobe, album từ máy
     entered.add(page);
@@ -474,6 +474,126 @@
       filterPlan = null;
     }
   };
+
+  // ═══ KHÁCH CHỌN XONG → BÁO + GOM ẢNH CHO THỢ CHỈNH ═══════════════════════════
+  // cfg.picks: albumId → { seen: doneAt đã báo, gathered: lúc gom, dest, count, src? }
+  cfg.picks = cfg.picks || {};
+  cfg.picksNotify = cfg.picksNotify !== false;
+  let picksList = [];
+  const picksRoots = () => Object.values(cfg.picks).flatMap((p) => [p.src, p.dest]).filter(Boolean);
+  const prevToolRoots = window.toolRoots;
+  window.toolRoots = () => [...prevToolRoots(), ...picksRoots()];
+
+  /** Thư mục trên máy chứa ảnh gốc của album (thư mục đầu = nơi tạo “Khach Chon”). */
+  async function pickSources(a) {
+    const out = [];
+    if (a.contractId) {
+      const c = (await contractsList()).find((x) => x.id === a.contractId);
+      if (c && cfg.mediaDir) { try { out.push((await contractFolders(c)).base); } catch { /* chưa có cây thư mục */ } }
+      const custom = cfg.local && cfg.local.custom && cfg.local.custom[a.contractId];
+      if (custom && custom.selection) out.push(custom.selection);
+    }
+    for (const f of Object.values((cfg.local && cfg.local.folders) || {})) if (f && f.albumId === a.id) out.push(f.path);
+    if (cfg.picks[a.id] && cfg.picks[a.id].src) out.push(cfg.picks[a.id].src);
+    return T.outerRoots(out);
+  }
+
+  async function gatherPicks(a, askFolder) {
+    if (running) return say("Đang có một đợt chép/xuất khác chạy — chờ xong rồi thử lại.", "Gom ảnh khách chọn");
+    const rec = (cfg.picks[a.id] = cfg.picks[a.id] || {});
+    let srcs = askFolder ? [] : await pickSources(a);
+    if (!srcs.length) {
+      const p = await pickFolder(`Chọn thư mục ảnh gốc của “${a.title || "album"}”`);
+      if (!p) return;
+      rec.src = p; saveCfg(); srcs = [p];
+    }
+    const dest = join(srcs[0], T.PICK_DIR);
+    await allow(...srcs, dest);
+    go("filter");
+    $("filterSummary").classList.add("hidden");
+    let names;
+    try { names = (await apiJson("/api/desktop/albums?id=" + encodeURIComponent(a.id))).names || []; }
+    catch (e) { return say("Không tải được danh sách ảnh khách chọn: " + (e.message || e), "Gom ảnh khách chọn"); }
+    if (!names.length) return say("Khách chưa chọn ảnh nào trong album này.", "Gom ảnh khách chọn");
+    const seen = new Set();
+    const files = [];
+    try {
+      for (const s of srcs) for (const f of await invoke("media_scan", { path: s, recursive: true, withMeta: false })) {
+        if (!seen.has(f.path) && !T.inPickDir(f.path)) { seen.add(f.path); files.push(f); }
+      }
+    } catch (e) { return say("Không đọc được thư mục ảnh: " + (e.message || e), "Gom ảnh khách chọn"); }
+    const m = T.matchNames(files, names, { kinds: { photo: true, raw: true, video: false }, xmp: true });
+    if (!m.picked.length) {
+      return say(`Không tìm thấy file nào khớp ${names.length} tên ảnh khách chọn trong:\n${srcs.join("\n")}\n\nBấm “Chọn thư mục khác…” nếu ảnh nằm chỗ khác.`, "Gom ảnh khách chọn");
+    }
+    const jobs = m.picked.map((f) => ({ src: f.path, dst_dir: dest, name: f.name }));
+    try {
+      const res = await runTask("filter", filterUI, `Gom ${m.matched} ảnh khách chọn của “${a.title || "album"}”…`, "media_copy", { jobs, verify: true, workers: 4 });
+      const k = countBy(res);
+      Object.assign(rec, { gathered: Date.now(), dest, count: m.matched, missing: m.missing.length });
+      saveCfg(); renderPicks();
+      showResult("filterSummary", `<div class="${k.error || m.missing.length ? "warn" : "ok"}">✓ “${esc(a.title || "album")}”: gom ${m.matched}/${m.wanted} ảnh khách chọn (${k.copied} file mới chép${k.existed ? `, ${k.existed} file đã có` : ""}) vào ${esc(dest)}.</div>${m.missing.length ? `<div class="warn" style="margin-top:6px">${m.missing.length} tên không tìm thấy file:</div><ul>${m.missing.slice(0, 40).map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}${errorList(res)}`, dest);
+      log(`Gom ảnh khách chọn “${a.title || a.id}”: ${m.matched}/${m.wanted} ảnh → ${dest}.`);
+    } catch (e) {
+      say("Chép không thành công: " + (e.message || e), "Gom ảnh khách chọn");
+    }
+  }
+
+  function renderPicks() {
+    const box = $("picksList");
+    const card = $("picksCard");
+    $("picksNotify").checked = cfg.picksNotify;
+    card.classList.toggle("hidden", !picksList.length);
+    const waiting = picksList.filter((a) => !(cfg.picks[a.id] && cfg.picks[a.id].gathered >= Date.parse(a.doneAt)));
+    const badge = $("picksBadge");
+    badge.textContent = waiting.length ? String(waiting.length) : "";
+    badge.classList.toggle("hidden", !waiting.length);
+    box.innerHTML = picksList.slice(0, 30).map((a, i) => {
+      const r = cfg.picks[a.id] || {};
+      const done = r.gathered >= Date.parse(a.doneAt);
+      const d = new Date(a.doneAt), z = (n) => String(n).padStart(2, "0");
+      const when = `${z(d.getHours())}:${z(d.getMinutes())} ngày ${z(d.getDate())}/${z(d.getMonth() + 1)}`;
+      return `<div class="pick-row${done ? "" : " new"}"><div class="pick-main"><div class="pick-title">${esc(a.title || "Album không tên")}</div>
+        <div class="muted">Chọn xong lúc ${esc(when)}${done ? ` · đã gom ${r.count} ảnh${r.missing ? ` (thiếu ${r.missing})` : ""}` : ""}</div></div>
+        ${done && r.dest ? `<button class="btn small" data-pick-open="${i}">Mở thư mục</button>` : ""}
+        <button class="btn small" data-pick-other="${i}" title="Ảnh nằm ở thư mục khác">Thư mục khác…</button>
+        <button class="btn small ${done ? "" : "primary"}" data-pick-go="${i}">${done ? "Gom lại" : "Gom ảnh"}</button></div>`;
+    }).join("");
+    box.querySelectorAll("[data-pick-go]").forEach((b) => { b.onclick = () => gatherPicks(picksList[+b.dataset.pickGo], false); });
+    box.querySelectorAll("[data-pick-other]").forEach((b) => { b.onclick = () => gatherPicks(picksList[+b.dataset.pickOther], true); });
+    box.querySelectorAll("[data-pick-open]").forEach((b) => {
+      b.onclick = () => invoke("open_folder", { path: cfg.picks[picksList[+b.dataset.pickOpen].id].dest }).catch(() => say("Không mở được thư mục."));
+    });
+  }
+  $("picksNotify").onchange = () => { cfg.picksNotify = $("picksNotify").checked; saveCfg(); };
+
+  /** Hỏi máy chủ album khách vừa “Chọn xong” — mỗi 3 phút + khi mở trang Lọc ảnh. */
+  async function checkPicks() {
+    if (!cfg.token) return;
+    let r;
+    try { r = await apiJson("/api/desktop/albums?done=1"); } catch { return; }
+    picksList = Array.isArray(r.albums) ? r.albums : [];
+    const first = !cfg.picksInit;
+    const fresh = T.picksFresh(picksList, Object.fromEntries(Object.entries(cfg.picks).map(([k, v]) => [k, v.seen])), first);
+    for (const a of picksList) (cfg.picks[a.id] = cfg.picks[a.id] || {}).seen = a.doneAt;
+    // Bỏ bản ghi album đã quá hạn (không còn trong danh sách 30 ngày).
+    const live = new Set(picksList.map((a) => a.id));
+    for (const k of Object.keys(cfg.picks)) if (!live.has(k) && Date.now() - (cfg.picks[k].gathered || 0) > 30 * 86_400_000) delete cfg.picks[k];
+    cfg.picksInit = true;
+    saveCfg();
+    renderPicks();
+    if (!fresh.length) return;
+    for (const a of fresh) log(`Khách đã chọn xong ảnh: “${a.title || "album"}” — vào Lọc ảnh theo tên để gom ảnh cho thợ chỉnh.`);
+    if (cfg.picksNotify) {
+      try { window.__TAURI__?.window?.getCurrentWindow?.().requestUserAttention?.(2); } catch { /* không hỗ trợ */ }
+      const names = fresh.slice(0, 5).map((a) => `• ${a.title || "Album không tên"}`).join("\n") + (fresh.length > 5 ? `\n… và ${fresh.length - 5} album khác` : "");
+      if (await dialog(`Khách đã chọn xong ảnh:\n${names}\n\nGom ảnh khách chọn (JPG + RAW) vào thư mục “Khach Chon” cho thợ chỉnh?`, { title: "Khách chọn xong", ok: fresh.length === 1 ? "Gom ảnh" : "Xem danh sách", cancel: "Để sau" })) {
+        if (fresh.length === 1) gatherPicks(fresh[0], false); else go("filter");
+      }
+    }
+  }
+  setTimeout(checkPicks, 8000);
+  setInterval(checkPicks, 3 * 60_000);
 
   // ═══ XUẤT JPG TỪ RAW ═══════════════════════════════════════════════════════
   const rawUI = progressUI("raw");

@@ -233,43 +233,76 @@ pub async fn move_to(token: &str, id: &str, from: &str, to: &str) -> Result<(), 
     .map(|_| ())
 }
 
-/// Tải một file Drive về `dest` (ghi ra file tạm rồi đổi tên — ngắt giữa chừng
-/// không để lại file cụt). `progress(byte đã tải)`.
+/// Tải một file Drive về `dest`: ghi vào file tạm `<dest>.mstudo-part` rồi đổi
+/// tên. **Tiếp tục được**: file tạm còn từ lần trước (rớt mạng, tắt máy) thì xin
+/// Google phần còn lại (`Range: bytes=<đã có>-`) và ghi nối; rớt mạng giữa chừng
+/// thì chờ rồi xin tiếp (≈ 2 phút), quá thì báo lỗi nhưng GIỮ file tạm cho lần sau.
+/// `progress(byte đã có)`.
 pub async fn download(token: &str, id: &str, dest: &std::path::Path, mut progress: impl FnMut(u64)) -> Result<u64, String> {
     use std::io::Write;
     token_ok(token)?;
     if !valid_id(id) {
         return Err("bad_id".into());
     }
-    let mut resp = client(3600)?
-        .get(format!("{API}/{id}"))
-        .bearer_auth(token)
-        .query(&[("alt", "media"), ("supportsAllDrives", "true")])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("drive {}", resp.status().as_u16()));
-    }
-    let tmp = dest.with_extension("mstudo-part");
-    let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    let mut got: u64 = 0;
-    let res: Result<(), String> = async {
-        while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-            f.write_all(&chunk).map_err(|e| e.to_string())?;
-            got += chunk.len() as u64;
-            progress(got);
+    let tmp = part_path(dest);
+    let c = client(3600)?;
+    let mut fails = 0u32;
+    loop {
+        let have = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+        let mut req = c.get(format!("{API}/{id}")).bearer_auth(token).query(&[("alt", "media"), ("supportsAllDrives", "true")]);
+        if have > 0 {
+            req = req.header("Range", format!("bytes={have}-"));
         }
-        f.flush().map_err(|e| e.to_string())
+        let attempt: Result<u64, String> = async {
+            let mut resp = req.send().await.map_err(|e| format!("network: {e}"))?;
+            let status = resp.status().as_u16();
+            // 416: đã có đủ (lần trước tải xong nhưng chưa kịp đổi tên).
+            if status == 416 && have > 0 {
+                return Ok(have);
+            }
+            if !resp.status().is_success() {
+                return Err(format!("drive {status}"));
+            }
+            // 206 = Google gửi phần còn lại → ghi nối; 200 = gửi cả file → ghi lại từ đầu.
+            let append = status == 206 && have > 0;
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .append(append)
+                .truncate(!append)
+                .open(&tmp)
+                .map_err(|e| e.to_string())?;
+            let mut got = if append { have } else { 0 };
+            progress(got);
+            while let Some(chunk) = resp.chunk().await.map_err(|e| format!("network: {e}"))? {
+                f.write_all(&chunk).map_err(|e| e.to_string())?;
+                got += chunk.len() as u64;
+                progress(got);
+            }
+            f.flush().map_err(|e| e.to_string())?;
+            Ok(got)
+        }
+        .await;
+        match attempt {
+            Ok(got) => {
+                std::fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
+                return Ok(got);
+            }
+            Err(e) if e.starts_with("network") && fails < 6 => {
+                fails += 1;
+                let wait = Duration::from_secs(5 * fails as u64);
+                let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(wait)).await;
+            }
+            Err(e) => return Err(e), // file tạm giữ lại — lần tải sau nối tiếp
+        }
     }
-    .await;
-    drop(f);
-    if let Err(e) = res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    std::fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
-    Ok(got)
+}
+
+/// File tạm của một lượt tải về (cùng thư mục, thêm đuôi `.mstudo-part`).
+pub fn part_path(dest: &std::path::Path) -> std::path::PathBuf {
+    let mut s = dest.as_os_str().to_owned();
+    s.push(".mstudo-part");
+    std::path::PathBuf::from(s)
 }
 
 /// Tên file trên máy chưa trùng: "a.jpg" → "a (1).jpg", "a (2).jpg"…
@@ -311,5 +344,105 @@ mod tests {
         assert_eq!(free_name(&d, "x:y?.txt"), d.join("x_y_.txt"));
         assert_eq!(free_name(&d, "..."), d.join("file"));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+// ─── Phiên tải lên resumable lưu lại (tiếp tục sau rớt mạng / tắt máy) ────────
+//
+// File lớn (> 8MB) tải theo phiên resumable của Google. URL phiên được lưu ra
+// `upload-sessions.json` (thư mục dữ liệu app) theo khoá = đường dẫn + cỡ + giờ
+// sửa + thư mục đích + tên. Lần sau tải lại đúng file đó (vòng đồng bộ kế tiếp,
+// hoặc sau khi mở lại máy) thì hỏi Google đã nhận tới byte nào rồi gửi tiếp —
+// không làm lại từ đầu. Google giữ phiên ~1 tuần; app bỏ phiên quá 6 ngày.
+
+use std::sync::{LazyLock, Mutex};
+
+static SESS_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+const SESS_MAX_AGE_MS: u64 = 6 * 24 * 3600 * 1000;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Khoá phiên: file đổi (cỡ / giờ sửa) hoặc đổi đích → phiên mới.
+pub fn session_key(path: &str, size: u64, mtime: u64, folder: &str, name: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(format!("{path}\u{0}{size}\u{0}{mtime}\u{0}{folder}\u{0}{name}").as_bytes());
+    hex::encode(&h.finalize()[..16])
+}
+
+fn sess_read(file: &std::path::Path) -> serde_json::Map<String, serde_json::Value> {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn sess_write(file: &std::path::Path, m: &serde_json::Map<String, serde_json::Value>) {
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, serde_json::Value::Object(m.clone()).to_string()).is_ok() {
+        let _ = std::fs::rename(&tmp, file);
+    }
+}
+
+/// URL phiên đã lưu (còn hạn) của khoá này.
+pub fn session_get(file: &std::path::Path, key: &str) -> Option<String> {
+    let _g = SESS_LOCK.lock().unwrap();
+    let m = sess_read(file);
+    let v = m.get(key)?;
+    let at = v["at"].as_u64().unwrap_or(0);
+    if now_ms().saturating_sub(at) > SESS_MAX_AGE_MS {
+        return None;
+    }
+    v["url"].as_str().map(|s| s.to_string())
+}
+
+/// Lưu (url = Some) hoặc xoá (None) phiên; tiện thể dọn phiên quá hạn.
+pub fn session_set(file: &std::path::Path, key: &str, url: Option<&str>) {
+    let _g = SESS_LOCK.lock().unwrap();
+    let mut m = sess_read(file);
+    let now = now_ms();
+    m.retain(|_, v| now.saturating_sub(v["at"].as_u64().unwrap_or(0)) <= SESS_MAX_AGE_MS);
+    match url {
+        Some(u) => {
+            m.insert(key.to_string(), serde_json::json!({ "url": u, "at": now }));
+        }
+        None => {
+            m.remove(key);
+        }
+    }
+    sess_write(file, &m);
+}
+
+/// Đọc header `Range: bytes=0-N` của phản hồi 308 → byte kế tiếp cần gửi.
+pub fn next_offset(range: Option<&str>) -> u64 {
+    range
+        .and_then(|r| r.trim().strip_prefix("bytes="))
+        .and_then(|r| r.split('-').nth(1))
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        .map(|n| n + 1)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod sess_tests {
+    use super::*;
+
+    #[test]
+    fn sessions_and_offsets() {
+        assert_eq!(next_offset(Some("bytes=0-8388607")), 8388608);
+        assert_eq!(next_offset(None), 0);
+        assert_eq!(next_offset(Some("garbage")), 0);
+        let k1 = session_key("D:\\a.mp4", 100, 5, "F", "a.mp4");
+        assert_eq!(k1, session_key("D:\\a.mp4", 100, 5, "F", "a.mp4"));
+        assert_ne!(k1, session_key("D:\\a.mp4", 101, 5, "F", "a.mp4"));
+        let f = std::env::temp_dir().join(format!("mstudo-sess-{}.json", std::process::id()));
+        session_set(&f, &k1, Some("https://up/1"));
+        assert_eq!(session_get(&f, &k1).as_deref(), Some("https://up/1"));
+        session_set(&f, &k1, None);
+        assert_eq!(session_get(&f, &k1), None);
+        let _ = std::fs::remove_file(&f);
     }
 }

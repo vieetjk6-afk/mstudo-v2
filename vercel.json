@@ -51,6 +51,10 @@
       "schedule": "50 2 * * *"
     },
     {
+      "path": "/api/cron/studio-machine",
+      "schedule": "10 1 * * *"
+    },
+    {
       "path": "/api/cron/backup",
       "schedule": "15 20 * * *"
     }

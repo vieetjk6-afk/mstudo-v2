@@ -61,10 +61,10 @@
       <nav class="side-nav" id="sideNav">
         <div class="side-group">Đồng bộ</div>
         <button class="side-item active" data-page="sync"><span class="ico">⟳</span> Đồng bộ &amp; sao lưu</button>
-        <button class="side-item" data-page="drive"><span class="ico">☁</span> Google Drive</button>
+        <button class="side-item" data-page="drive"><span class="ico">☁</span> Google Drive<span class="badge warn hidden" id="diskBadge">ổ đầy</span></button>
         <div class="side-group">Công cụ ảnh</div>
         <button class="side-item" data-page="card"><span class="ico">▣</span> Chép ảnh từ thẻ nhớ</button>
-        <button class="side-item" data-page="filter"><span class="ico">☰</span> Lọc ảnh theo tên</button>
+        <button class="side-item" data-page="filter"><span class="ico">☰</span> Lọc ảnh theo tên<span class="badge hot hidden" id="picksBadge"></span></button>
         <button class="side-item" data-page="raw"><span class="ico">◩</span> Xuất JPG từ RAW</button>
         <div class="side-group">Studio</div>
         <button class="side-item" data-page="local"><span class="ico">⇪</span> Album từ máy studio</button>
@@ -165,9 +165,44 @@
             </div>
           </div>
 
+          <div class="card" id="driveNetCard">
+            <div class="row-between"><h2>Tốc độ &amp; giờ đồng bộ</h2><span id="netNow" class="muted"></span></div>
+            <label class="check"><input type="checkbox" id="netLimitOn" /> Giới hạn tốc độ tải lên Drive</label>
+            <div class="net-row">
+              <input id="netLimitMbps" type="number" min="1" max="1000" step="1" /> <span>Mbps</span>
+              <label class="check inline"><input type="checkbox" id="netLimitAllDay" /> cả ngày</label>
+              <span class="net-time">từ <input id="netLimitFrom" type="time" /> đến <input id="netLimitTo" type="time" /></span>
+            </div>
+            <p class="hint">Để mạng studio còn chỗ cho việc khác trong giờ làm. Ví dụ mạng 100 Mbps → đặt 20–40 Mbps. Không ảnh hưởng tốc độ khách xem album.</p>
+            <label class="check" style="margin-top:12px"><input type="checkbox" id="netNightOn" /> File lớn chỉ tải lên trong khung giờ</label>
+            <div class="net-row">
+              <span>File lớn hơn</span> <input id="netBigMb" type="number" min="1" max="100000" step="1" /> <span>MB</span>
+              <span class="net-time">từ <input id="netNightFrom" type="time" /> đến <input id="netNightTo" type="time" /></span>
+            </div>
+            <p class="hint">Video, file RAW lớn đợi tới giờ này mới tải lên (ví dụ 22:00 → 06:00). Ảnh nhỏ vẫn tải ngay. Máy phải bật (và app chạy) trong khung giờ.</p>
+          </div>
+
+          <div class="card" id="diskCard">
+            <div class="row-between"><h2>Ổ cứng</h2><span id="diskNow" class="muted"></span></div>
+            <div id="diskWarn" class="note hidden"></div>
+            <div class="net-row" style="margin-top:4px">
+              <label class="check inline"><input type="checkbox" id="diskWarnOn" /> Cảnh báo khi ổ chứa ảnh còn dưới</label>
+              <input id="diskMinGb" type="number" min="1" max="100000" step="1" /> <span>GB</span>
+            </div>
+            <div id="cleanBox">
+              <h3 class="sub-h">Dọn ảnh hợp đồng cũ trên máy</h3>
+              <div class="net-row">
+                <span>Hợp đồng <b>đã hoàn thành</b> quá</span> <input id="cleanMonths" type="number" min="1" max="120" step="1" /> <span>tháng</span>
+              </div>
+              <p class="hint">Chỉ xoá bản trên máy của những file đã kiểm tra là <b>có trên Google Drive</b> (đúng tên, đúng dung lượng). Luôn giữ: thư mục không tải lên Drive (Raw, Video gốc…), file chưa lên Drive, hợp đồng có album đang lấy ảnh từ máy, thư mục riêng. Thư mục hợp đồng vẫn giữ nguyên.</p>
+              <div class="row-gap"><button id="cleanScan" class="btn small">Tìm file có thể dọn</button><button id="cleanRun" class="btn small danger" disabled>Xoá trên máy…</button></div>
+              <div id="cleanResult" class="result hidden"></div>
+            </div>
+          </div>
+
           <div class="card" id="drivePairsCard">
             <div class="row-between"><h2>Thư mục liên kết</h2></div>
-            <p class="muted">Thư mục trên máy được liên kết với một thư mục trên Drive: file mới / đã sửa tự tải lên cùng lượt đồng bộ Drive (máy → Drive; xoá trên máy không xoá trên Drive). Mở thư mục Drive bên dưới rồi bấm <b>Liên kết thư mục trên máy</b>.</p>
+            <p class="muted">Thư mục trên máy được liên kết với một thư mục trên Drive: file mới / đã sửa tự tải lên cùng lượt đồng bộ Drive (máy → Drive; xoá trên máy không xoá trên Drive). Bật <b>Kéo file mới từ Drive về máy</b> để file người khác thêm vào thư mục Drive cũng tự tải về (file đã xoá trên máy không kéo lại). Mở thư mục Drive bên dưới rồi bấm <b>Liên kết thư mục trên máy</b>.</p>
             <div id="drivePairs" class="item-list"></div>
           </div>
 
@@ -229,6 +264,11 @@
         <!-- ═══ Trang: Lọc ảnh theo tên ═══ -->
         <div class="page hidden" id="page-filter">
           <p class="lead">Lấy danh sách ảnh khách chọn (từ album mstudo hoặc dán tên) rồi <b>chép</b> đúng những ảnh đó từ thư mục trên máy sang thư mục mới. Ảnh gốc không bị di chuyển.</p>
+          <div class="card hidden" id="picksCard">
+            <div class="row-between"><h2>Khách đã chọn xong</h2><label class="check inline"><input type="checkbox" id="picksNotify" /> Hiện thông báo khi khách chọn xong</label></div>
+            <p class="hint">Bấm <b>Gom ảnh</b>: app lấy tên ảnh khách chọn, tìm JPG + RAW (kèm .xmp) trong thư mục ảnh của hợp đồng / album trên máy rồi chép vào thư mục con <b>Khach Chon</b> cho thợ chỉnh. Ảnh gốc giữ nguyên.</p>
+            <div id="picksList" class="picks-list"></div>
+          </div>
           <div class="card">
             <h2>1. Danh sách ảnh khách chọn</h2>
             <div class="seg" id="filterMode">

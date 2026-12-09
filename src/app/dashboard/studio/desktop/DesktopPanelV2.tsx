@@ -9,6 +9,7 @@ import { Badge, Callout, Empty, PageHead, Section, Stack, btn, iconBtn } from "@
 import { EXPORTS, fmtTime, useDesktopPanel } from "./useDesktopPanel";
 import { OS_LABEL } from "@/lib/desktop-download";
 import RestorePanelV2 from "./RestorePanelV2";
+import MachineStatusV2 from "./MachineStatusV2";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    MSTUDO DESKTOP — giao diện mới. Cùng dữ liệu, cùng thao tác với
@@ -121,6 +122,8 @@ export default function DesktopPanelV2() {
             )}
           </div>
         </div>
+
+        <MachineStatusV2 />
 
         {/* ── Thiết bị ────────────────────────────────────────────────── */}
         <Section

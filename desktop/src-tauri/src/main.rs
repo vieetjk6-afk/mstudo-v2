@@ -5,7 +5,9 @@
 
 mod adobe;
 mod autostart;
+mod disk;
 mod drive;
+mod uplimit;
 mod localsrv;
 mod media;
 
@@ -637,9 +639,13 @@ async fn parse_upload_final(resp: reqwest::Response) -> Result<UploadResult, Str
     Ok(UploadResult { id })
 }
 
-/// Tải MỘT file lên Google Drive bằng resumable upload theo khối 8MB — file lớn
-/// (video) KHÔNG bị nạp trọn vào RAM. `access_token` do máy chủ mstudo cấp
-/// (scope drive.file); `folder_id` là thư mục đích trên Drive của studio.
+/// Tải MỘT file lên Google Drive. File nhỏ (≤ 8MB): một lượt multipart. File
+/// lớn: phiên resumable theo khối (8MB, hoặc 1MB khi đang giới hạn tốc độ) —
+/// KHÔNG nạp trọn file vào RAM, và **tiếp tục được**: URL phiên lưu ra đĩa
+/// (drive::session_*), rớt mạng giữa chừng thì hỏi Google đã nhận tới đâu rồi
+/// gửi tiếp; hỏng hẳn / tắt máy thì lần tải lại sau (vòng đồng bộ kế tiếp, mở
+/// lại app) gửi tiếp từ byte đó. `access_token` do máy chủ mstudo cấp (scope
+/// drive.file); `folder_id` là thư mục đích trên Drive của studio.
 #[tauri::command]
 async fn drive_upload(
     app: tauri::AppHandle,
@@ -655,6 +661,12 @@ async fn drive_upload(
     }
     let meta = fs::metadata(&file_path).map_err(|e| e.to_string())?;
     let total: u64 = meta.len();
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     // Phát tiến trình cho frontend (thanh %, tốc độ, thời gian dự kiến).
     let emit = |uploaded: u64| {
         let _ = app.emit(
@@ -678,8 +690,8 @@ async fn drive_upload(
         .map_err(|e| e.to_string())?;
 
     // File NHỎ (≤ 8MB, chủ yếu là ảnh) → multipart 1-request: tiết kiệm 1 round-trip
-    // "initiate" của resumable (nhanh hơn rõ khi có hàng trăm ảnh nhỏ). Nạp trọn
-    // vào RAM ở mức ≤ 8MB là chấp nhận được (× số luồng song song vẫn nhẹ).
+    // "initiate" của resumable (nhanh hơn rõ khi có hàng trăm ảnh nhỏ). Hỏng thì
+    // gửi lại cả file — tối đa 8MB, không đáng giữ phiên.
     const SIMPLE_MAX: u64 = 8 * 1024 * 1024;
     if total > 0 && total <= SIMPLE_MAX {
         let data = fs::read(&file_path).map_err(|e| e.to_string())?;
@@ -703,6 +715,7 @@ async fn drive_upload(
         body.extend_from_slice(format!("\r\n--{boundary}\r\nContent-Type: {mime}\r\n\r\n").as_bytes());
         body.extend_from_slice(&data);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        uplimit::wait(total).await;
         let resp = client
             .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id")
             .header("Authorization", format!("Bearer {access_token}"))
@@ -715,27 +728,77 @@ async fn drive_upload(
         return parse_upload_final(resp).await;
     }
 
-    // 1) Khởi tạo phiên resumable — gửi metadata, nhận URL tải lên ở header Location.
-    let body = serde_json::json!({ "name": name, "parents": [folder_id] });
-    let init = client
-        .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id")
-        .header("Authorization", format!("Bearer {access_token}"))
-        .header("Content-Type", "application/json; charset=UTF-8")
-        .header("X-Upload-Content-Type", &mime)
-        .header("X-Upload-Content-Length", total.to_string())
-        .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !init.status().is_success() {
-        return Err(format!("init {}", init.status().as_u16()));
+    // Hỏi Google phiên đã nhận tới byte nào: Ok(Ok(id)) = đã xong, Ok(Err(offset))
+    // = gửi tiếp từ offset, Err = phiên hỏng / hết hạn.
+    async fn probe(client: &reqwest::Client, url: &str, total: u64) -> Result<Result<UploadResult, u64>, String> {
+        let r = client
+            .put(url)
+            .header("Content-Length", "0")
+            .header("Content-Range", format!("bytes */{total}"))
+            .body(Vec::<u8>::new())
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        match r.status().as_u16() {
+            200 | 201 => parse_upload_final(r).await.map(Ok),
+            308 => Ok(Err(drive::next_offset(r.headers().get("range").and_then(|v| v.to_str().ok())))),
+            s => Err(format!("probe {s}")),
+        }
     }
-    let upload_url = init
-        .headers()
-        .get("location")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string())
-        .ok_or_else(|| "no_upload_url".to_string())?;
+
+    let sess_file = app_dir(&app)?.join("upload-sessions.json");
+    let key = drive::session_key(&file_path, total, mtime, &folder_id, &name);
+
+    // 1) Phiên cũ còn dùng được → gửi tiếp từ chỗ đã dừng.
+    let mut upload_url = None;
+    let mut offset: u64 = 0;
+    if total > 0 {
+        if let Some(u) = drive::session_get(&sess_file, &key) {
+            match probe(&client, &u, total).await {
+                Ok(Ok(done)) => {
+                    drive::session_set(&sess_file, &key, None);
+                    emit(total);
+                    return Ok(done);
+                }
+                Ok(Err(off)) => {
+                    offset = off.min(total);
+                    upload_url = Some(u);
+                }
+                Err(_) => drive::session_set(&sess_file, &key, None), // hết hạn → phiên mới
+            }
+        }
+    }
+
+    // 2) Chưa có → khởi tạo phiên resumable, nhận URL ở header Location, LƯU lại.
+    let upload_url = match upload_url {
+        Some(u) => u,
+        None => {
+            let body = serde_json::json!({ "name": name, "parents": [folder_id] });
+            let init = client
+                .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id")
+                .header("Authorization", format!("Bearer {access_token}"))
+                .header("Content-Type", "application/json; charset=UTF-8")
+                .header("X-Upload-Content-Type", &mime)
+                .header("X-Upload-Content-Length", total.to_string())
+                .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !init.status().is_success() {
+                return Err(format!("init {}", init.status().as_u16()));
+            }
+            let u = init
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string())
+                .ok_or_else(|| "no_upload_url".to_string())?;
+            if total > 0 {
+                drive::session_set(&sess_file, &key, Some(&u));
+            }
+            u
+        }
+    };
 
     // File rỗng → PUT một lần thân rỗng.
     if total == 0 {
@@ -751,40 +814,82 @@ async fn drive_upload(
         return r;
     }
 
+    if offset > 0 {
+        emit(offset);
+    }
     let mut f = fs::File::open(&file_path).map_err(|e| e.to_string())?;
-    const CHUNK: u64 = 8 * 1024 * 1024; // bội số 256KB theo yêu cầu của Google
-    let mut offset: u64 = 0;
+    let mut net_fail = 0u32; // lỗi mạng liên tiếp (rớt mạng ngắn → chờ rồi gửi tiếp)
 
     loop {
-        let end = std::cmp::min(offset + CHUNK, total);
+        let chunk = uplimit::chunk_size();
+        let end = std::cmp::min(offset + chunk, total);
         let len = (end - offset) as usize;
         let mut buf = vec![0u8; len];
         f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
         f.read_exact(&mut buf).map_err(|e| e.to_string())?;
+        uplimit::wait(len as u64).await;
         let range = format!("bytes {}-{}/{}", offset, end - 1, total);
-        let resp = client
+        let sent = client
             .put(&upload_url)
             .header("Content-Length", len.to_string())
             .header("Content-Range", range)
             .body(buf)
             .send()
-            .await
-            .map_err(|e| e.to_string())?;
+            .await;
+        let resp = match sent {
+            Ok(r) => r,
+            Err(e) => {
+                // Rớt mạng giữa khối: chờ rồi hỏi lại Google đã nhận tới đâu. Mất
+                // mạng lâu (≈ 2 phút) → báo lỗi; phiên vẫn lưu, lần sau gửi tiếp.
+                net_fail += 1;
+                if net_fail > 6 {
+                    return Err(format!("network: {e}"));
+                }
+                let wait = Duration::from_secs(5 * net_fail as u64);
+                let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(wait)).await;
+                match probe(&client, &upload_url, total).await {
+                    Ok(Ok(done)) => {
+                        drive::session_set(&sess_file, &key, None);
+                        emit(total);
+                        return Ok(done);
+                    }
+                    Ok(Err(off)) => offset = off.min(total),
+                    Err(_) => {} // vẫn chưa có mạng → thử lại khối này
+                }
+                continue;
+            }
+        };
+        net_fail = 0;
         let status = resp.status().as_u16();
         if status == 200 || status == 201 {
+            drive::session_set(&sess_file, &key, None);
             emit(total);
             return parse_upload_final(resp).await;
         } else if status == 308 {
-            offset = end; // Google đã nhận khối này → gửi khối kế
-            emit(offset); // báo tiến trình sau mỗi khối 8MB
+            // Google báo đã nhận tới đâu (thường = end) → gửi khối kế từ đó.
+            offset = match resp.headers().get("range").and_then(|v| v.to_str().ok()) {
+                Some(r) => drive::next_offset(Some(r)),
+                None => end,
+            };
+            emit(offset); // báo tiến trình sau mỗi khối
             if offset >= total {
                 return Err("incomplete".to_string());
             }
+        } else if status == 404 || status == 410 {
+            // Phiên hết hạn → bỏ; lần tải lại sau tạo phiên mới.
+            drive::session_set(&sess_file, &key, None);
+            return Err(format!("session_expired {status}"));
         } else {
             let t = resp.text().await.unwrap_or_default();
             return Err(format!("upload {status} {}", t.chars().take(200).collect::<String>()));
         }
     }
+}
+
+/// Đặt giới hạn tốc độ tải lên (byte/giây, 0 = không giới hạn).
+#[tauri::command]
+fn set_upload_limit(bytes_per_sec: u64) {
+    uplimit::set(bytes_per_sec);
 }
 
 // ─── Trang Google Drive: duyệt / tạo thư mục / đổi tên / chuyển / tải về ─────
@@ -1234,6 +1339,7 @@ async fn local_prepare(app: tauri::AppHandle, task: String, jobs: Vec<MediaJob>)
             let (Some(bytes), Some(client)) = (bytes, client.as_ref()) else {
                 return MediaJobResult { src: j.src.clone(), status: "copied", dest: String::new(), error: String::new(), width: 0, height: 0 };
             };
+            uplimit::wait_blocking(bytes.len() as u64);
             match client.put(&j.dst_dir).header("Content-Type", "image/jpeg").body(bytes).send() {
                 Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>() {
                     Ok(v) => match v["id"].as_str() {
@@ -1400,6 +1506,15 @@ fn autostart_get() -> bool {
 }
 
 /// Bật / tắt khởi động cùng hệ thống (chạy ẩn dưới khay khi đăng nhập máy).
+/// Dung lượng ổ chứa thư mục (cảnh báo ổ sắp đầy). Chỉ thư mục được phép.
+#[tauri::command]
+fn disk_space(path: String) -> Result<disk::Space, String> {
+    if !path_allowed(&path) {
+        return Err("bad_path".to_string());
+    }
+    disk::space(&path)
+}
+
 #[tauri::command]
 fn autostart_set(on: bool) -> Result<bool, String> {
     autostart::set(on)?;
@@ -1642,6 +1757,7 @@ fn main() {
             local_prepare,
             autostart_get,
             autostart_set,
+            disk_space,
             pick_files,
             pick_folder_grant,
             drive_list,
@@ -1649,7 +1765,8 @@ fn main() {
             drive_mkdir,
             drive_rename,
             drive_move,
-            drive_download
+            drive_download,
+            set_upload_limit
         ])
         .run(tauri::generate_context!())
         .expect("Không khởi động được MStudo Desktop");

@@ -136,6 +136,7 @@ const ORDER = [
   ["migrations/yeu_cau_sua_anh.sql", "Yêu cầu sửa ảnh: khách khoanh chỗ cần sửa, studio sửa, khách duyệt trước/sau"],
   ["migrations/dong_bo_album_gom.sql", "Gom các lần đồng bộ lại album của hợp đồng từ MStudo Desktop: đánh dấu còn nợ đồng bộ, máy chủ trả bù sau vài phút (chỉ cần studio_contracts)"],
   ["migrations/album_may_studio.sql", "Album từ máy studio (MStudo Desktop 1.4): máy chính + Cloudflare Tunnel, bản đồ ảnh trên máy, cài đặt đồng bộ Drive / định dạng tên thư mục (chạy SAU schema.sql, desktop_devices)"],
+  ["migrations/may_studio_trang_thai.sql", "Tình trạng máy studio trên web + báo chủ studio khi máy chủ ảnh tắt quá lâu (MStudo Desktop 1.4.9, chạy SAU album_may_studio)"],
   ["migrations/phan_quyen_vai_tro_hop_dong.sql", "Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)"],
 ];
 
@@ -218,6 +219,7 @@ const MOI = [
   "migrations/yeu_cau_sua_anh.sql",
   "migrations/dong_bo_album_gom.sql",
   "migrations/album_may_studio.sql",
+  "migrations/may_studio_trang_thai.sql",
   "migrations/phan_quyen_vai_tro_hop_dong.sql",
 ];
 

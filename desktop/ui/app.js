@@ -753,6 +753,7 @@ async function scanContract(c, manual = false) {
 }
 
 // Lõi đồng bộ: quét danh sách hợp đồng → gom việc → tải lần lượt kèm tiến trình.
+let driveDeferLogged = false;
 // extra: việc đã quét sẵn của thư mục liên kết (drive.js · scanPair) — cùng dạng.
 async function driveSyncRun(contracts, manual = false, extra = []) {
   if (manual && contracts.length) log(`Đồng bộ Drive: ${contracts.length} hợp đồng đã ký cần quét.`);
@@ -771,7 +772,18 @@ async function driveSyncRun(contracts, manual = false, extra = []) {
     }
   }
   const files = [];
-  for (const j of jobs) for (const p of j.pending) files.push({ job: j, ...p });
+  let deferred = 0, deferredBytes = 0;
+  for (const j of jobs) for (const p of j.pending) {
+    // Cài đặt “File lớn chỉ tải lên trong khung giờ” (trang Google Drive): ngoài giờ
+    // thì để file lớn lại cho lượt trong khung giờ — manifest chưa ghi nên không mất.
+    if (window.deferBig && window.deferBig(p.size || 0)) { deferred++; deferredBytes += p.size || 0; continue; }
+    files.push({ job: j, ...p });
+  }
+  if (deferred && (manual || !driveDeferLogged)) {
+    log(`Hoãn ${deferred} file lớn (${fmtBytes(deferredBytes)}) tới khung giờ tải file lớn (${cfg.net?.nightFrom || ""}–${cfg.net?.nightTo || ""}).`);
+    driveDeferLogged = true;
+  }
+  if (!deferred) driveDeferLogged = false;
   if (!files.length) return 0;
 
   dsync.active = true; dsync.total = files.length; dsync.done = 0;

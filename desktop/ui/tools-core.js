@@ -232,10 +232,30 @@
     return m;
   }
 
+  // ─── Khách chọn xong → gom ảnh cho thợ chỉnh ───────────────────────────────
+  const PICK_DIR = "Khach Chon";
+  const normPath = (x) => String(x || "").replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+  /** Bỏ trùng + bỏ thư mục nằm trong thư mục khác đã có (quét đệ quy thì thừa). */
+  function outerRoots(paths) {
+    const list = [...new Set(paths.filter(Boolean))];
+    return list.filter((p, i) => !list.some((q, j) => j !== i && (normPath(p) === normPath(q) ? j < i : normPath(p).startsWith(normPath(q) + "/"))));
+  }
+  /** File nằm trong một thư mục “Khach Chon” (bản đã gom) — không gom lại lần nữa. */
+  const inPickDir = (path) => normPath(path).split("/").includes(PICK_DIR.toLowerCase());
+  /**
+   * Album khách bấm “Chọn xong”: album nào mới báo (chưa thấy, hoặc khách chọn
+   * lại sau lần báo trước). Lần chạy đầu (first) không báo — chỉ ghi nhận.
+   * seen: albumId → doneAt đã báo.
+   */
+  function picksFresh(albums, seen, first) {
+    if (first) return [];
+    return albums.filter((a) => a && a.doneAt && seen[a.id] !== a.doneAt);
+  }
+
   const api = {
     joinPath, dirName, baseName, stem, extOf, shotDate, localToday, dateFolder, viDate, kindFolder,
     importKey, cardFilter, groupCard, cardJobs, rebaseJobs, contractsOnDates, contractTargets,
-    matchKey, parseNames, matchNames, rawJobs, rawExtCounts,
+    matchKey, parseNames, matchNames, rawJobs, rawExtCounts, PICK_DIR, outerRoots, inPickDir, picksFresh,
   };
   root.ToolsCore = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -626,11 +626,13 @@
           const f = part.find((x) => x.path === r.src);
           if (f && r.status !== "error" && (!thumbMode || r.dest)) known[f.local_id] = { id: thumbMode ? r.dest : "cache", size: f.size, mtime: f.mtime, ...(thumbMode && f.section ? { section: f.section } : {}) };
         }
+        // Lưu ngay sau mỗi đợt: tắt máy / mất điện giữa chừng thì lần đăng sau
+        // (tự đăng lại mỗi 4 phút, hoặc bấm tay) làm tiếp từ đợt chưa xong.
+        thumbs[key] = known; saveThumbs(thumbs);
         if (res.some((r) => r.error === "cancelled")) throw new Error("Đã dừng.");
         // Đăng dần: ảnh xong tới đâu lên album tới đó (lỗi lượt này thì thôi, lượt sau / cuối đăng lại).
         // Chạy song song với đợt kế tiếp; lượt trước chưa xong thì bỏ qua lượt này.
         if (onBatch && i + BATCH < need.length && !publishing) {
-          thumbs[key] = known; saveThumbs(thumbs);
           const left = need.length - (i + part.length);
           publishing = Promise.resolve(onBatch({ ...known }, left))
             .then((note) => { if (typeof note === "string") { liveNote = note; setTitle(); } })
@@ -654,6 +656,8 @@
     for (const sc of scans) {
       let files = [];
       try { files = await invoke("media_scan", { path: sc.abs, recursive: !!sc.sub, withMeta: false }); } catch { files = []; }
+      // Bản ảnh khách chọn đã gom cho thợ chỉnh (thư mục “Khach Chon”) — không đăng lại vào album.
+      files = files.filter((f) => !window.ToolsCore.inPickDir(f.path));
       // sub: thư mục tự chọn → thư mục con thành mục album (tên mục gốc = tên thư mục).
       out.push({ dir: sc.dir, role: sc.role, files, rootName: sc.sub ? String(sc.abs).split(/[\\/]/).filter(Boolean).pop() || "Ảnh" : null });
     }
@@ -934,6 +938,24 @@
     if (prevTick) prevTick();
     localAuto();
   };
+
+  // Máy chính gửi tình trạng lên web mỗi 5 phút (trang MStudo Desktop › Máy studio;
+  // máy im quá lâu → máy chủ báo chủ studio).
+  async function reportStatus() {
+    if (!cfg.token || !cfg.local.secret) return;
+    const st = await invoke("local_status").catch(() => null);
+    const dp = cfg.mediaDir || cfg.dir;
+    const disk = dp ? await invoke("disk_space", { path: dp }).catch(() => null) : null;
+    let queue = 0;
+    try { queue = JSON.parse(localStorage.getItem("drvQueues") || "[]").reduce((a, q) => a + ((q && q.items) || []).length, 0); } catch { /* hỏng */ }
+    await post("/api/desktop/local/status", {
+      version: APP_VERSION, tunnel: st?.connected ? "connected" : st?.running ? "down" : "off",
+      served: st?.served || 0, uptimeS: st?.uptime_s || 0, albums: st?.albums || 0,
+      syncAt: cfg.lastDriveSync || null, queue, diskFree: disk?.free ?? null, diskTotal: disk?.total ?? null,
+    }).catch(() => {});
+  }
+  setTimeout(reportStatus, 30_000);
+  setInterval(reportStatus, 5 * 60_000);
 
   // Mở app: bật lại máy chủ ảnh + cloudflared nếu máy này là máy chính.
   if (cfg.local.secret && cfg.token) {
