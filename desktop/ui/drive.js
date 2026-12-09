@@ -622,6 +622,21 @@
     });
   }
 
+  // ─── Loại file tải lên Drive (cây hợp đồng): JPG / RAW / cả hai ──────────────
+  cfg.driveKinds = ["jpg", "raw", "both"].includes(cfg.driveKinds) ? cfg.driveKinds : "jpg";
+  const KIND_LABEL = { jpg: "chỉ JPG", raw: "chỉ RAW", both: "cả JPG và RAW" };
+  function paintKinds() {
+    document.querySelectorAll("#driveKinds button").forEach((b) => b.classList.toggle("active", b.dataset.kind === cfg.driveKinds));
+  }
+  document.querySelectorAll("#driveKinds button").forEach((b) => {
+    b.onclick = () => {
+      if (cfg.driveKinds === b.dataset.kind) return;
+      cfg.driveKinds = b.dataset.kind; saveCfg(); paintKinds();
+      log(`Đồng bộ Drive: tải lên ${KIND_LABEL[cfg.driveKinds]} (file đã có trên Drive giữ nguyên).`);
+    };
+  });
+  paintKinds();
+
   // ─── Tốc độ & giờ đồng bộ ──────────────────────────────────────────────────
   cfg.net = Object.assign({ limitOn: false, limitMbps: 20, limitAllDay: false, limitFrom: "08:00", limitTo: "20:00", nightOn: false, bigMb: 100, nightFrom: "22:00", nightTo: "06:00" }, cfg.net || {});
   let netApplied = -1;

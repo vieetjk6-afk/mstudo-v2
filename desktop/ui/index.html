@@ -147,6 +147,15 @@
             </div>
             <p class="muted">Thư mục gốc trên máy chứa ảnh/video các hợp đồng (mỗi hợp đồng 1 thư mục con, tự tải lên Drive — cùng cây với thư mục MStudo trên Drive). Thư mục riêng khác: <b>liên kết</b> ở mục bên dưới. Không dùng Drive? Tắt “Đồng bộ ảnh lên Google Drive” ở trang <b>Album từ máy studio</b>.</p>
             <p class="muted">Thư mục gốc ảnh/video: <code id="driveDir" class="folder-path">chưa chọn</code></p>
+            <div class="net-row kinds-row">
+              <span>Tải lên Drive:</span>
+              <div class="seg" id="driveKinds">
+                <button data-kind="jpg">Chỉ JPG</button>
+                <button data-kind="raw">Chỉ RAW</button>
+                <button data-kind="both">Cả JPG và RAW</button>
+              </div>
+            </div>
+            <p class="hint">App tự phân loại theo đuôi file — JPG và RAW để chung một thư mục cũng được, không cần tách. Video và file khác luôn được tải. Album khách chọn chỉ lấy ảnh JPG; thư mục chỉ có RAW thì album dùng ảnh xem trước của RAW.</p>
             <p class="muted">Đồng bộ Drive gần nhất: <span id="stDrive">—</span></p>
             <p class="muted">Hợp đồng <b>đang thực hiện</b> được quét mỗi ~10 giây — bỏ ảnh vào thư mục là tự tải lên Drive ngay, khỏi chờ.</p>
 
@@ -426,11 +435,11 @@
   </main>
 
   <script src="tools-core.js"></script>
+  <script src="drive-core.js"></script>
   <script src="app.js"></script>
   <script src="tools.js"></script>
   <script src="pro-core.js"></script>
   <script src="pro.js"></script>
-  <script src="drive-core.js"></script>
   <script src="drive.js"></script>
 </body>
 </html>

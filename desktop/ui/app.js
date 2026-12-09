@@ -740,6 +740,8 @@ async function scanContract(c, manual = false) {
     try { entries = await invoke("list_dir", { path: localDir }); } catch { entries = []; }
     for (const e of entries) {
       if (e.is_dir || e.name.startsWith("~") || e.name.startsWith(".")) continue;
+      // Loại file tải lên (trang Google Drive): JPG / RAW / cả hai — phân loại theo đuôi.
+      if (!window.DriveCore.syncKindOk(e.name, cfg.driveKinds || "jpg")) continue;
       const key = node.path + "/" + e.name;
       const prev = man.uploaded[key];
       if (prev && prev.size === e.size && prev.mtime === e.mtime_ms) continue; // đã tải, không đổi

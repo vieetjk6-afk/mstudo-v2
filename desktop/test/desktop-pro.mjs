@@ -322,5 +322,16 @@ check("báo máy tắt chỉ một lần (ghi có điều kiện)", /\.is\("offl
 check("cron báo máy tắt có lịch", /"\/api\/cron\/studio-machine"/.test(rd("../../vercel.json")), true);
 check("app máy chính gửi tình trạng 5 phút/lần", /\/api\/desktop\/local\/status/.test(rd("../ui/pro.js")) && /setInterval\(reportStatus, 5 \* 60_000\)/.test(rd("../ui/pro.js")), true);
 
+// ─── JPG / RAW chung một thư mục: tự phân loại ────────────────────────────────
+check("phân loại file", ["a.JPG", "b.cr3", "b.xmp", "c.NEF", "d.heic", "e.mp4", "f.pdf", "g"].map(DC.fileClass), ["jpg", "raw", "raw", "raw", "jpg", "other", "other", "other"]);
+const KN = ["a.jpg", "a.cr3", "a.xmp", "v.mp4"];
+check("tải lên Drive: chỉ JPG / chỉ RAW / cả hai (video luôn tải)", ["jpg", "raw", "both"].map((m) => KN.filter((n) => DC.syncKindOk(n, m))), [["a.jpg", "v.mp4"], ["a.cr3", "a.xmp", "v.mp4"], KN]);
+check("đồng bộ hợp đồng lọc theo loại file", /syncKindOk\(e\.name, cfg\.driveKinds \|\| "jpg"\)/.test(rd("../ui/app.js")), true);
+const DW = await import(pathToFileURL(resolve(dir, "../../src/lib/drive-walk.ts")).href);
+const mix = [{ name: "IMG_1.JPG", mimeType: "image/jpeg" }, { name: "IMG_1.CR3", mimeType: "image/x-canon-cr3" }, { name: "IMG_2.NEF", mimeType: "application/octet-stream" }, { name: "clip.mp4", mimeType: "video/mp4" }];
+check("album: thư mục có JPG + RAW → chỉ JPG (và video)", DW.albumMedia(mix).map((f) => f.name), ["IMG_1.JPG", "clip.mp4"]);
+check("album: thư mục toàn RAW → giữ RAW", DW.albumMedia([mix[1], mix[2], mix[3]]).map((f) => f.name), ["IMG_1.CR3", "IMG_2.NEF", "clip.mp4"]);
+check("album từ Drive lọc RAW ở resolveSource", (rd("../../src/lib/drive-server.ts").match(/albumMedia\(/g) || []).length >= 3, true);
+
 console.log(fail === 0 ? "\nTất cả đạt." : `\n${fail} mục KHÔNG đạt.`);
 process.exit(fail === 0 ? 0 : 1);

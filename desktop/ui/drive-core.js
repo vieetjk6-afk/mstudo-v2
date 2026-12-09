@@ -112,6 +112,26 @@
     return { limitBps: limiting ? Math.round((mbps * 1e6) / 8) : 0, deferAbove: deferring ? bigMb * 1024 * 1024 : 0 };
   }
 
+  // ─── Loại file tải lên Drive: JPG / RAW / cả hai ─────────────────────────────
+  // Cùng danh sách đuôi với src-tauri/src/media.rs. Tự phân loại theo đuôi file —
+  // studio bỏ chung JPG + RAW một thư mục cũng được, khỏi tách riêng.
+  const RAW_EXTS = new Set(["3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff", "gpr", "iiq", "kdc", "mef", "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f"]);
+  const JPG_EXTS = new Set(["jpg", "jpeg", "heic", "heif", "hif", "png", "tif", "tiff", "webp"]);
+  const extOf = (n) => { const s = String(n || ""); const i = s.lastIndexOf("."); return i > 0 ? s.slice(i + 1).toLowerCase() : ""; };
+  /** "raw" (kèm .xmp đi theo RAW) | "jpg" (ảnh thường) | "other" (video, tài liệu…) */
+  function fileClass(name) {
+    const e = extOf(name);
+    if (RAW_EXTS.has(e) || e === "xmp") return "raw";
+    if (JPG_EXTS.has(e)) return "jpg";
+    return "other";
+  }
+  /** mode: "jpg" | "raw" | "both" — file này có được tải lên Drive không. Video / file khác luôn tải. */
+  function syncKindOk(name, mode) {
+    const c = fileClass(name);
+    if (c === "other" || mode === "both") return true;
+    return mode === "raw" ? c === "raw" : c === "jpg";
+  }
+
   // ─── Thư mục liên kết: kéo file mới từ Drive về máy ─────────────────────────
   /**
    * So cây Drive (driveTree: [{ rel, items }]) với cây trên máy (localTree:
@@ -190,5 +210,5 @@
     return space.free < Math.max(1, Number(minGb) || 0) * 1024 ** 3;
   }
 
-  root.DriveCore = { MANIFEST, skipName, linkMap, pairPlan, subDirs, parentRel, baseRel, fmtSize, kindOf, minutesOf, inWindow, netPolicy, pullPlan, cleanCandidates, verifyOnDrive, lowDisk };
+  root.DriveCore = { MANIFEST, skipName, linkMap, pairPlan, subDirs, parentRel, baseRel, fmtSize, kindOf, minutesOf, inWindow, netPolicy, fileClass, syncKindOk, pullPlan, cleanCandidates, verifyOnDrive, lowDisk };
 })(typeof globalThis !== "undefined" ? globalThis : window);

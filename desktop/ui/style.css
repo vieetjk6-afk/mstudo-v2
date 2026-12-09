@@ -328,3 +328,5 @@ label.check.inline { margin: 0 0 0 6px; font-weight: 600; color: var(--ink); }
 .clean-list li { margin: 2px 0; }
 .note.warn { color: var(--warn-ink); background: var(--warn-bg); border: 1px solid var(--warn-line); }
 .pair-pull { margin-top: 4px; font-size: 12.5px; }
+.kinds-row { margin: 10px 0 2px; }
+.kinds-row .seg { margin: 0; }
