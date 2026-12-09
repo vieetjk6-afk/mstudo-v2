@@ -349,6 +349,7 @@
         <div class="page hidden" id="page-local">
           <p class="lead">Khách xem và tải ảnh <b>thẳng từ máy này</b> qua đường truyền riêng của mstudo (Cloudflare) — không phải chờ tải lên Drive. Máy tắt thì album tự chuyển sang ảnh trên Drive.</p>
           <div class="local-grid">
+          <div class="local-col">
           <div class="card">
             <div class="row-between"><h2>Máy chính chứa ảnh</h2><span id="localBadge" class="badge">—</span></div>
             <div id="localMainBox" class="muted">Đang kiểm tra…</div>
@@ -360,23 +361,38 @@
             <ul id="localLog" class="log hidden" style="max-height:120px"></ul>
           </div>
           <div class="card">
-            <h2>Cài đặt</h2>
-            <label class="check"><input type="checkbox" id="localDriveSync" /> Đồng bộ ảnh lên Google Drive của studio</label>
-            <p class="hint" id="localDriveSyncHint" style="margin:2px 0 12px 26px"></p>
-            <label>Link album mặc định cho hợp đồng</label>
-            <div class="seg" id="localModeSeg">
-              <button data-mode="drive">Link Google Drive</button>
-              <button data-mode="local">Link máy studio</button>
-            </div>
-            <label style="margin-top:12px">Tên thư mục hợp đồng <span class="hint">— áp dụng cho hợp đồng mới, tự bỏ dấu</span></label>
+            <h2>Tên thư mục hợp đồng <span class="hint">— áp dụng cho hợp đồng mới, tự bỏ dấu</span></h2>
             <div class="folder-row">
               <input id="localFormat" type="text" maxlength="120" placeholder="Hop dong {ma} - {khach} - {sdt}" spellcheck="false" />
               <button id="localFormatSave" class="btn small">Lưu</button>
             </div>
             <p class="hint">Ô ghép: {ma} mã HĐ · {khach} tên khách · {sdt} · {ngay} 06-12-2026 · {nam} · {thang} · {tieude}. Để trống = tên mặc định.</p>
-            <label style="margin-top:12px">Bộ nhớ đệm ảnh nhỏ <span class="hint">— trên ổ máy này</span></label>
+          </div>
+          <div class="card">
+            <h2>Bộ nhớ đệm ảnh nhỏ <span class="hint">— trên ổ máy này</span></h2>
             <div class="row-between" style="margin:4px 0 0"><span id="localCacheInfo" class="muted">—</span><button id="localCacheClear" class="btn small">Dọn bộ nhớ đệm</button></div>
             <p class="hint">Ảnh nhỏ máy tạo sẵn để khách mở album nhanh. Dọn không mất ảnh gốc, không ảnh hưởng album hay ảnh trên Drive — khách xem lần sau máy tự tạo lại (lần đầu chậm hơn một chút).</p>
+          </div>
+          </div>
+          <div class="local-col">
+          <div class="card">
+            <h2>Cài đặt</h2>
+            <label class="check"><input type="checkbox" id="localDriveSync" /> Đồng bộ ảnh lên Google Drive của studio</label>
+            <p class="hint" id="localDriveSyncHint" style="margin:2px 0 12px 26px"></p>
+            <label>Loại ảnh</label>
+            <div class="seg" id="localKinds">
+              <button data-kind="jpg">Chỉ JPG</button>
+              <button data-kind="raw">Chỉ RAW</button>
+              <button data-kind="both">Cả JPG và RAW</button>
+            </div>
+            <p class="hint" style="margin:-4px 0 12px">File tải lên Drive (chung với trang Google Drive) — app tự phân loại theo đuôi file, JPG và RAW để chung thư mục cũng được. <b>Album khách xem luôn dùng ảnh JPG</b>; thư mục chỉ có RAW → “Xuất JPG từ RAW” trước.</p>
+            <label>Link album mặc định cho hợp đồng</label>
+            <div class="seg" id="localModeSeg">
+              <button data-mode="drive">Link Google Drive</button>
+              <button data-mode="local">Link máy studio</button>
+            </div>
+            <p class="hint" style="margin:-4px 0 0">Link máy studio: khách xem ảnh thẳng từ máy này, nhanh và không cần chờ tải lên. Link Google Drive: khách xem ảnh đã tải lên Drive. Từng hợp đồng đổi riêng được ở danh sách bên dưới.</p>
+          </div>
           </div>
           </div>
           <div class="card">
