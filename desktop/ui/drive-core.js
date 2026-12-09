@@ -38,9 +38,10 @@
    * Kế hoạch đồng bộ một thư mục liên kết.
    * tree: [{ rel: "" | "Ngay 1" | "Ngay 1/Sang", entries: [{ name, is_dir, size, mtime_ms }] }]
    * man: { folders: { rel: id }, uploaded: { "rel/name": { size, mtime, id } } }
+   * kinds: "jpg" | "raw" | "both" (tuỳ chọn loại file tải lên; bỏ trống = mọi file)
    * → { dirs: [rel cần tạo trên Drive, cha trước con], files: [{ rel, name, key, size, mtime }] }
    */
-  function pairPlan(tree, man, now, settleMs) {
+  function pairPlan(tree, man, now, settleMs, kinds) {
     const folders = (man && man.folders) || {};
     const uploaded = (man && man.uploaded) || {};
     const dirs = [], files = [];
@@ -49,6 +50,7 @@
       if (d.rel && !folders[d.rel]) dirs.push(d.rel);
       for (const e of d.entries || []) {
         if (e.is_dir || skipName(e.name)) continue;
+        if (kinds && !syncKindOk(e.name, kinds)) continue; // Chỉ JPG / Chỉ RAW / cả hai
         const key = (d.rel ? d.rel + "/" : "") + e.name;
         const prev = uploaded[key];
         if (prev && prev.size === e.size && prev.mtime === e.mtime_ms) continue;

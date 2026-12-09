@@ -446,7 +446,7 @@
       if (pp.mkdirs.length) tree = await walk(pr.local);
     }
     if (dirty) await invoke("write_file_b64", { path: manPath, contentsB64: textToB64(JSON.stringify(man, null, 2)) }).catch(() => {});
-    const plan = D.pairPlan(tree, man, Date.now(), SETTLE_MS);
+    const plan = D.pairPlan(tree, man, Date.now(), SETTLE_MS, cfg.driveKinds);
     for (const rel of plan.dirs) {
       const parent = D.parentRel(rel);
       const pid = parent ? man.folders[parent] : pr.driveId;
@@ -504,7 +504,7 @@
       }
       // Một lần: dựng thư mục con rồi tải hết, không ghi manifest vào thư mục của studio.
       const tree = await walk(dir);
-      const plan = D.pairPlan(tree, {}, Date.now(), 0);
+      const plan = D.pairPlan(tree, {}, Date.now(), 0, cfg.driveKinds);
       const folders = {};
       for (const rel of plan.dirs) {
         const parent = D.parentRel(rel);

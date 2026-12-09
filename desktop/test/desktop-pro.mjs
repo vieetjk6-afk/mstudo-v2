@@ -333,5 +333,14 @@ check("album: thư mục có JPG + RAW → chỉ JPG (và video)", DW.albumMedia
 check("album: thư mục toàn RAW → giữ RAW", DW.albumMedia([mix[1], mix[2], mix[3]]).map((f) => f.name), ["IMG_1.CR3", "IMG_2.NEF", "clip.mp4"]);
 check("album từ Drive lọc RAW ở resolveSource", (rd("../../src/lib/drive-server.ts").match(/albumMedia\(/g) || []).length >= 3, true);
 
+const ptree = [{ rel: "", entries: [{ name: "A.JPG", size: 5, mtime_ms: 1 }, { name: "A.CR3", size: 9, mtime_ms: 1 }, { name: "A.xmp", size: 1, mtime_ms: 1 }, { name: "v.mp4", size: 3, mtime_ms: 1 }] }];
+check("thư mục liên kết / tải thư mục lên theo loại file", ["jpg", "raw", "both", undefined].map((k) => DC.pairPlan(ptree, {}, 1e13, 0, k).files.map((f) => f.name)),
+  [["A.JPG", "v.mp4"], ["A.CR3", "A.xmp", "v.mp4"], ["A.JPG", "A.CR3", "A.xmp", "v.mp4"], ["A.JPG", "A.CR3", "A.xmp", "v.mp4"]]);
+check("thư mục liên kết dùng tuỳ chọn loại file", (djs.match(/pairPlan\(tree, .*cfg\.driveKinds\)/g) || []).length, 2);
+const mixLocal = P.publishFiles([{ dir: "JPG Goc", role: "selection", files: [
+  { name: "A.JPG", rel: "A.JPG", kind: "photo", size: 1, mtime_ms: 1, path: "x/A.JPG" }, { name: "A.CR3", rel: "A.CR3", kind: "raw", size: 1, mtime_ms: 1, path: "x/A.CR3" },
+  { name: "A.xmp", rel: "A.xmp", kind: "sidecar", size: 1, mtime_ms: 1, path: "x/A.xmp" }] }], { now: 1e13 });
+check("album lấy ảnh thẳng từ máy: JPG + RAW chung thư mục → chỉ JPG", mixLocal.map((f) => f.name), ["A.JPG"]);
+
 console.log(fail === 0 ? "\nTất cả đạt." : `\n${fail} mục KHÔNG đạt.`);
 process.exit(fail === 0 ? 0 : 1);
