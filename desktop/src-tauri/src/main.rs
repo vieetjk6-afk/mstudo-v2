@@ -4,6 +4,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adobe;
+mod autostart;
+mod drive;
 mod localsrv;
 mod media;
 
@@ -34,6 +36,18 @@ struct UploadProgress {
 /// liệu + thư mục ảnh/video). Mọi lệnh đọc/ghi/xóa file phải nằm trong đây — chốt
 /// chặn để dù webview bị lợi dụng cũng không đọc/ghi/xóa file ngoài vùng dữ liệu.
 static ROOTS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// Thư mục / file studio TỰ CHỌN qua hộp thoại của hệ điều hành trong phiên này
+/// (tải lên / tải về ở trang Google Drive). Chọn bằng tay = đồng ý cho app đọc
+/// ghi ở đó; set_roots không xoá danh sách này.
+static PICKED: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+fn grant(p: &str) {
+    if !p.is_empty() && !has_control_chars(p) {
+        let mut g = PICKED.lock().unwrap();
+        if !g.iter().any(|x| x == p) {
+            g.push(p.to_string());
+        }
+    }
+}
 
 fn norm_path(p: &str) -> String {
     let mut s = p.replace('/', "\\").to_lowercase();
@@ -64,7 +78,7 @@ fn path_allowed(path: &str) -> bool {
         return true;
     }
     let np = norm_path(path);
-    roots.iter().any(|r| under_root(&np, &norm_path(r)))
+    roots.iter().any(|r| under_root(&np, &norm_path(r))) || PICKED.lock().unwrap().iter().any(|r| under_root(&np, &norm_path(r)))
 }
 
 /// Client khai báo các thư mục gốc được phép (thư mục lưu + thư mục ảnh/video).
@@ -131,6 +145,32 @@ fn pick_folder(title: Option<String>) -> Option<String> {
         .set_title(title)
         .pick_folder()
         .map(|p| p.to_string_lossy().to_string())
+}
+
+/// Chọn file để tải lên Drive (nhiều file). Đường dẫn chọn được cấp quyền đọc.
+#[tauri::command]
+fn pick_files(title: Option<String>) -> Vec<String> {
+    let title = title.filter(|t| !t.is_empty() && !has_control_chars(t)).unwrap_or_else(|| "Chọn file tải lên Drive".to_string());
+    let files: Vec<String> = rfd::FileDialog::new()
+        .set_title(title)
+        .pick_files()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    for f in &files {
+        grant(f);
+    }
+    files
+}
+
+/// Chọn thư mục (tải cả thư mục lên Drive / nơi lưu file tải về). Được cấp quyền.
+#[tauri::command]
+fn pick_folder_grant(title: Option<String>) -> Option<String> {
+    let title = title.filter(|t| !t.is_empty() && !has_control_chars(t)).unwrap_or_else(|| "Chọn thư mục".to_string());
+    let p = rfd::FileDialog::new().set_title(title).pick_folder().map(|p| p.to_string_lossy().to_string())?;
+    grant(&p);
+    Some(p)
 }
 
 /// Hệ điều hành + dấu ngăn thư mục — giao diện dựng đường dẫn cho đúng máy.
@@ -747,6 +787,53 @@ async fn drive_upload(
     }
 }
 
+// ─── Trang Google Drive: duyệt / tạo thư mục / đổi tên / chuyển / tải về ─────
+
+#[tauri::command]
+async fn drive_list(access_token: String, folder_id: String, page: Option<String>) -> Result<drive::DriveList, String> {
+    drive::list(&access_token, &folder_id, page).await
+}
+
+#[tauri::command]
+async fn drive_meta(access_token: String, file_id: String) -> Result<drive::DriveMeta, String> {
+    drive::meta(&access_token, &file_id).await
+}
+
+#[tauri::command]
+async fn drive_mkdir(access_token: String, parent_id: String, name: String) -> Result<String, String> {
+    drive::mkdir(&access_token, &parent_id, &name).await
+}
+
+#[tauri::command]
+async fn drive_rename(access_token: String, file_id: String, name: String) -> Result<(), String> {
+    drive::rename(&access_token, &file_id, &name).await
+}
+
+#[tauri::command]
+async fn drive_move(access_token: String, file_id: String, from_id: String, to_id: String) -> Result<(), String> {
+    drive::move_to(&access_token, &file_id, &from_id, &to_id).await
+}
+
+/// Tải một file Drive về thư mục `dest_dir` (tên trùng → "a (1).jpg"). Phát
+/// "drive-download" {id, got} để giao diện vẽ tiến trình. Trả đường dẫn đã lưu.
+#[tauri::command]
+async fn drive_download(app: tauri::AppHandle, access_token: String, file_id: String, name: String, dest_dir: String) -> Result<String, String> {
+    if !path_allowed(&dest_dir) || !Path::new(&dest_dir).is_dir() {
+        return Err("bad_path".into());
+    }
+    let dest = drive::free_name(Path::new(&dest_dir), &name);
+    let id = file_id.clone();
+    let mut last = std::time::Instant::now();
+    drive::download(&access_token, &file_id, &dest, |got| {
+        if last.elapsed() >= Duration::from_millis(250) {
+            last = std::time::Instant::now();
+            let _ = app.emit("drive-download", serde_json::json!({ "id": id, "got": got }));
+        }
+    })
+    .await?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
 /// Đưa MỘT file trên Drive vào thùng rác (không xoá hẳn — studio còn khôi phục
 /// được 30 ngày). Dùng khi file trên máy đổi (sửa ảnh, chép lại bản đủ) và đã
 /// tải bản mới lên: không bỏ bản cũ thì Drive và album có hai ảnh trùng.
@@ -938,7 +1025,7 @@ fn run_media_jobs(
         );
     };
     std::thread::scope(|s| {
-        for _ in 0..workers.clamp(1, 8).min(total.max(1)) {
+        for _ in 0..workers.clamp(1, 10).min(total.max(1)) {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 if i >= total {
@@ -1134,7 +1221,10 @@ async fn local_prepare(app: tauri::AppHandle, task: String, jobs: Vec<MediaJob>)
     let cache = app_dir(&app)?.join("album-cache");
     tauri::async_runtime::spawn_blocking(move || {
         let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(120)).build().ok();
-        run_media_jobs(app, task, jobs, 3, |j, _| {
+        // Nhiều luồng hơn số ô giải mã: luồng đang chờ tải ảnh thu nhỏ lên Drive
+        // (mạng) không giữ ô giải mã, nên CPU vẫn chạy kín trong lúc chờ mạng.
+        let workers = localsrv::decode_slots() + 4;
+        run_media_jobs(app, task, jobs, workers, |j, _| {
             let fail = |e: String| MediaJobResult { src: j.src.clone(), status: "error", dest: String::new(), error: e, width: 0, height: 0 };
             let up = !j.dst_dir.is_empty();
             let bytes = match localsrv::prepare_variants(&cache, Path::new(&j.src), up) {
@@ -1301,6 +1391,19 @@ fn start_card_watch(app: &tauri::AppHandle) {
             known = now;
         }
     });
+}
+
+/// Khởi động cùng hệ thống: đang bật chưa.
+#[tauri::command]
+fn autostart_get() -> bool {
+    autostart::enabled()
+}
+
+/// Bật / tắt khởi động cùng hệ thống (chạy ẩn dưới khay khi đăng nhập máy).
+#[tauri::command]
+fn autostart_set(on: bool) -> Result<bool, String> {
+    autostart::set(on)?;
+    Ok(autostart::enabled())
 }
 
 /// Đưa cửa sổ chính hiện lên (từ khay hệ thống) và focus.
@@ -1476,6 +1579,11 @@ fn main() {
             focus_running_app(app);
         }))
         .setup(|app| {
+            // Cửa sổ tạo ẩn (tauri.conf.json "visible": false): mở bình thường thì
+            // hiện ngay; khởi động cùng máy (--hidden) thì nằm yên dưới khay.
+            if !autostart::launched_hidden() {
+                show_main(app.handle());
+            }
             setup_tray(app.handle())?;
             start_background_tick(app.handle());
             start_card_watch(app.handle());
@@ -1531,7 +1639,17 @@ fn main() {
             local_status,
             local_cache_info,
             local_cache_clear,
-            local_prepare
+            local_prepare,
+            autostart_get,
+            autostart_set,
+            pick_files,
+            pick_folder_grant,
+            drive_list,
+            drive_meta,
+            drive_mkdir,
+            drive_rename,
+            drive_move,
+            drive_download
         ])
         .run(tauri::generate_context!())
         .expect("Không khởi động được MStudo Desktop");

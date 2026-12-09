@@ -113,7 +113,7 @@
   }
 
   // ─── Menu trái ─────────────────────────────────────────────────────────────
-  const TITLES = { sync: "Đồng bộ & sao lưu", card: "Chép ảnh từ thẻ nhớ", filter: "Lọc ảnh theo tên", raw: "Xuất JPG từ RAW", adobe: "Tối ưu phần mềm Adobe", local: "Album từ máy studio" };
+  const TITLES = { sync: "Đồng bộ & sao lưu", drive: "Google Drive", card: "Chép ảnh từ thẻ nhớ", filter: "Lọc ảnh theo tên", raw: "Xuất JPG từ RAW", adobe: "Tối ưu phần mềm Adobe", local: "Album từ máy studio" };
   const entered = new Set();
   function go(page) {
     for (const p of Object.keys(TITLES)) $("page-" + p)?.classList.toggle("hidden", p !== page);
@@ -138,7 +138,7 @@
 
   /** Thư mục trên máy của hợp đồng + đích cho từng loại file. */
   async function contractFolders(c) {
-    if (!cfg.mediaDir) throw new Error("Chưa chọn thư mục gốc ảnh/video của hợp đồng (trang Đồng bộ & sao lưu).");
+    if (!cfg.mediaDir) throw new Error("Chưa chọn thư mục gốc ảnh/video của hợp đồng (trang Google Drive).");
     const plan = await getPlan(c.id, planKey(c), true);
     if (plan.skip) throw new Error(driveSkipReason(plan.skip));
     const base = join(cfg.mediaDir, ...(plan.pathSegments || []));

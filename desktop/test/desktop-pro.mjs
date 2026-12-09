@@ -197,5 +197,49 @@ check("Dừng giữa hai đợt cũng dừng hẳn", /localStop = true/.test(pjs
 check("dọn bộ nhớ đệm: không dọn khi đang chuẩn bị ảnh", /localCacheClear"\)\.onclick = async \(\) => \{\s*if \(localBusy\)/.test(pjs), true);
 check("dọn bộ nhớ đệm chỉ xoá thư mục thumbs", /fn clear_cache[\s\S]{0,300}cache\.join\("thumbs"\)/.test(rd("../src-tauri/src/localsrv.rs")), true);
 
+// ─── 1.4.9: đăng ảnh nhanh hơn · khởi động cùng máy · trang Google Drive ─────
+const lsrv = rd("../src-tauri/src/localsrv.rs");
+check("ảnh nhỏ: thu về 2048px một lần rồi lấy các cỡ nhỏ hơn", /img\.thumbnail\(THUMB_VIEW, THUMB_VIEW\)[\s\S]{0,200}drop\(_p\)/.test(lsrv), true);
+check("số ô giải mã theo số nhân CPU (2–6)", /saturating_sub\(1\)\.clamp\(2, 6\)/.test(lsrv), true);
+check("đợt sau xin phiên tải trước, đăng dần không chặn", /nextSessions = after\.length \? quiet\(askSessions\(after\)\)/.test(pjs) && /if \(publishing\) await publishing;/.test(pjs), true);
+check("đăng dần ~20 giây/lượt", /function livePublisher\(fn, everyMs = 20_000/.test(rd("../ui/pro-core.js")), true);
+const mainRs = rd("../src-tauri/src/main.rs");
+check("khởi động cùng máy: mở ẩn khi có --hidden", /if !autostart::launched_hidden\(\) \{\s*show_main/.test(mainRs) && /"visible": false/.test(rd("../src-tauri/tauri.conf.json")), true);
+
+await import(pathToFileURL(resolve(dir, "../ui/drive-core.js")).href);
+const DC = globalThis.DriveCore;
+const J = (...p) => p.filter(Boolean).join("\\");
+const lm = DC.linkMap(
+  [{ folderId: "F1", pathSegments: ["Cuoi", "Thang 12", "HD-07"], tree: [{ path: "Photo\\JPG Goc", id: "N1" }, { path: "Raw", id: "" }] }, { pathSegments: [] }],
+  "D:\\Anh",
+  { p1: { local: "E:\\KyYeu", driveId: "K1", folders: { "Lop 12A": "K2" } } },
+  J
+);
+check("liên kết: cây hợp đồng + thư mục tự liên kết", Object.fromEntries(lm), {
+  F1: "D:\\Anh\\Cuoi\\Thang 12\\HD-07", N1: "D:\\Anh\\Cuoi\\Thang 12\\HD-07\\Photo\\JPG Goc", K1: "E:\\KyYeu", K2: "E:\\KyYeu\\Lop 12A",
+});
+check("liên kết: chưa chọn thư mục gốc → chỉ thư mục tự liên kết", [...DC.linkMap([{ folderId: "F1", pathSegments: ["a"] }], "", {}, J).keys()], []);
+const tNow = now;
+const plan = DC.pairPlan([
+  { rel: "Ngay 1/Sang", entries: [{ name: "c.jpg", size: 3, mtime_ms: 1 }] },
+  { rel: "", entries: [
+    { name: "a.jpg", size: 10, mtime_ms: 100 }, { name: "b.jpg", size: 5, mtime_ms: 100 }, { name: "Ngay 1", is_dir: true },
+    { name: "mstudo-drive.json", size: 1, mtime_ms: 1 }, { name: "Thumbs.db", size: 1, mtime_ms: 1 }, { name: ".DS_Store", size: 1, mtime_ms: 1 },
+    { name: "~tam.psd", size: 1, mtime_ms: 1 }, { name: "x.mstudo-part", size: 1, mtime_ms: 1 }, { name: "moi.jpg", size: 1, mtime_ms: tNow - 5_000 },
+  ] },
+  { rel: "Ngay 1", entries: [{ name: "Sang", is_dir: true }] },
+], { folders: { "Ngay 1": "D1" }, uploaded: { "a.jpg": { size: 10, mtime: 100, id: "x" }, "b.jpg": { size: 4, mtime: 100, id: "y" } } }, tNow, 60_000);
+check("đồng bộ liên kết: thư mục cần tạo (cha trước con)", plan.dirs, ["Ngay 1/Sang"]);
+check("đồng bộ liên kết: chỉ file mới/đã sửa, bỏ file hệ thống + đang chép dở", plan.files.map((f) => f.key), ["b.jpg", "Ngay 1/Sang/c.jpg"]);
+check("thư mục con bỏ thư mục ẩn", DC.subDirs([{ name: "A", is_dir: true }, { name: ".git", is_dir: true }, { name: "f", is_dir: false }]), ["A"]);
+check("đường dẫn tương đối", [DC.parentRel("a/b/c"), DC.baseRel("a/b/c"), DC.parentRel("a"), DC.baseRel("a")], ["a/b", "c", "", "a"]);
+check("cỡ file", [DC.fmtSize(0), DC.fmtSize(512), DC.fmtSize(1536), DC.fmtSize(25 * 1024 ** 2), DC.fmtSize(3.2 * 1024 ** 3)], ["", "512 B", "1.5 KB", "25 MB", "3.2 GB"]);
+check("loại file", [{ folder: true }, { mime: "image/jpeg" }, { mime: "video/mp4" }, { mime: "application/pdf" }, { mime: "x/y" }].map(DC.kindOf), ["folder", "image", "video", "pdf", "file"]);
+const djs = rd("../ui/drive.js");
+check("Drive: chỉ gọi lệnh Rust có kiểm tra ID", /fn valid_id/.test(rd("../src-tauri/src/drive.rs")) && !/googleapis/.test(djs), true);
+check("Drive: thư mục liên kết đi cùng lượt đồng bộ", /driveSyncRun\(list, manual, extra\)/.test(rd("../ui/app.js")) && /window\.drivePairJobs = /.test(djs), true);
+check("Drive: thư mục liên kết được cấp quyền đọc", /window\.driveRoots = /.test(djs) && /window\.driveRoots \? window\.driveRoots\(\)/.test(rd("../ui/app.js")), true);
+check("token Drive kèm thư mục gốc khi hỏi ?root=1", /searchParams\.get\("root"\) === "1"[\s\S]{0,120}ensureStudioRootFolder/.test(rd("../../src/app/api/desktop/drive/token/route.ts")), true);
+
 console.log(fail === 0 ? "\nTất cả đạt." : `\n${fail} mục KHÔNG đạt.`);
 process.exit(fail === 0 ? 0 : 1);

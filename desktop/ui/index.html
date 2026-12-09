@@ -61,6 +61,7 @@
       <nav class="side-nav" id="sideNav">
         <div class="side-group">Đồng bộ</div>
         <button class="side-item active" data-page="sync"><span class="ico">⟳</span> Đồng bộ &amp; sao lưu</button>
+        <button class="side-item" data-page="drive"><span class="ico">☁</span> Google Drive</button>
         <div class="side-group">Công cụ ảnh</div>
         <button class="side-item" data-page="card"><span class="ico">▣</span> Chép ảnh từ thẻ nhớ</button>
         <button class="side-item" data-page="filter"><span class="ico">☰</span> Lọc ảnh theo tên</button>
@@ -113,41 +114,13 @@
         <ul id="log" class="log"></ul>
       </div>
       <div class="card">
-        <div class="row-between"><h2>Ảnh / Video lên Google Drive</h2>
-          <div class="row-gap">
-            <button id="btnPickMediaDir" class="btn small">Chọn thư mục gốc…</button>
-            <button id="btnDriveSync" class="btn small primary">Đồng bộ Drive ngay</button>
-          </div>
-        </div>
-        <div class="drive-conn row-between">
-          <span>Google Drive của studio: <b id="driveConn">đang kiểm tra…</b></span>
-          <button id="btnDriveConnect" class="btn small hidden">Kết nối Google Drive</button>
-        </div>
-        <p class="muted">Chọn thư mục gốc trên máy để chứa ảnh/video các hợp đồng (mỗi hợp đồng 1 thư mục con, tự tải lên Drive). Không dùng Drive? Tắt “Đồng bộ ảnh lên Google Drive” ở trang <b>Album từ máy studio</b>.</p>
-        <p class="muted">Thư mục gốc ảnh/video: <code id="driveDir" class="folder-path">chưa chọn</code></p>
-        <p class="muted">Đồng bộ Drive gần nhất: <span id="stDrive">—</span></p>
-        <p class="muted">Hợp đồng <b>đang thực hiện</b> được quét mỗi ~10 giây — bỏ ảnh vào thư mục là tự tải lên Drive ngay, khỏi chờ.</p>
-
-        <!-- Tiến trình đồng bộ (giống app Google Drive: ảnh đang tải, số ảnh, %, thời gian dự kiến) -->
-        <div id="syncStatus" class="sync-status hidden">
-          <img id="syncThumb" class="sync-thumb hidden" alt="" />
-          <div class="sync-info">
-            <div class="sync-head">
-              <span id="syncTitle">Đang đồng bộ…</span>
-              <span id="syncPct" class="sync-pct">0%</span>
-            </div>
-            <div class="sync-bar"><div id="syncBarFill" class="sync-bar-fill"></div></div>
-            <div id="syncFile" class="sync-file"></div>
-            <div id="syncMeta" class="muted"></div>
-          </div>
-        </div>
-      </div>
-      <div class="card">
         <div class="row-between">
           <h2>Ứng dụng</h2>
           <button id="btnCheckUpdate" class="btn small">↻ Kiểm tra cập nhật</button>
         </div>
         <p class="muted" id="appVer"></p>
+        <label class="check"><input type="checkbox" id="autoStart" /> Khởi động cùng máy tính</label>
+        <p class="hint" id="autoStartHint" style="margin:2px 0 10px 26px">Mở máy là app tự chạy ẩn dưới khay hệ thống — đồng bộ Drive và album khách không bị gián đoạn khi quên mở app.</p>
         <p class="muted">Bấm dấu <b>×</b> để thu nhỏ xuống <b>khay hệ thống</b> — app vẫn chạy ngầm và tiếp tục đồng bộ. Chuột phải vào biểu tượng khay để <b>Mở</b>, <b>Đồng bộ ngay</b> hoặc <b>Thoát</b> hẳn.</p>
       </div>
       <div class="card">
@@ -155,6 +128,70 @@
         <p class="muted" id="deviceInfo"></p>
         <button id="btnDisconnect" class="btn danger small">Ngắt kết nối thiết bị này</button>
       </div>
+        </div>
+
+        <!-- ═══ Trang: Google Drive (đồng bộ + liên kết + quản lý file) ═══ -->
+        <div class="page hidden" id="page-drive">
+          <p class="lead">Drive của studio ngay trong app: đồng bộ ảnh hợp đồng, liên kết thư mục trên máy với thư mục Drive, tạo thư mục, tải file lên / về, đổi tên, xoá.</p>
+          <div id="drivePlanLock" class="note hidden">Google Drive của studio chỉ có ở <b>gói Studio</b>. Gói của bạn dùng ảnh thẳng từ máy — trang <b>Album từ máy studio</b>.</div>
+          <div class="card">
+            <div class="row-between"><h2>Đồng bộ ổ cứng ↔ Drive</h2>
+              <div class="row-gap">
+                <button id="btnPickMediaDir" class="btn small">Chọn thư mục gốc…</button>
+                <button id="btnDriveSync" class="btn small primary">Đồng bộ Drive ngay</button>
+              </div>
+            </div>
+            <div class="drive-conn row-between">
+              <span>Google Drive của studio: <b id="driveConn">đang kiểm tra…</b></span>
+              <button id="btnDriveConnect" class="btn small hidden">Kết nối Google Drive</button>
+            </div>
+            <p class="muted">Thư mục gốc trên máy chứa ảnh/video các hợp đồng (mỗi hợp đồng 1 thư mục con, tự tải lên Drive — cùng cây với thư mục MStudo trên Drive). Thư mục riêng khác: <b>liên kết</b> ở mục bên dưới. Không dùng Drive? Tắt “Đồng bộ ảnh lên Google Drive” ở trang <b>Album từ máy studio</b>.</p>
+            <p class="muted">Thư mục gốc ảnh/video: <code id="driveDir" class="folder-path">chưa chọn</code></p>
+            <p class="muted">Đồng bộ Drive gần nhất: <span id="stDrive">—</span></p>
+            <p class="muted">Hợp đồng <b>đang thực hiện</b> được quét mỗi ~10 giây — bỏ ảnh vào thư mục là tự tải lên Drive ngay, khỏi chờ.</p>
+
+            <!-- Tiến trình đồng bộ (giống app Google Drive: ảnh đang tải, số ảnh, %, thời gian dự kiến) -->
+            <div id="syncStatus" class="sync-status hidden">
+              <img id="syncThumb" class="sync-thumb hidden" alt="" />
+              <div class="sync-info">
+                <div class="sync-head">
+                  <span id="syncTitle">Đang đồng bộ…</span>
+                  <span id="syncPct" class="sync-pct">0%</span>
+                </div>
+                <div class="sync-bar"><div id="syncBarFill" class="sync-bar-fill"></div></div>
+                <div id="syncFile" class="sync-file"></div>
+                <div id="syncMeta" class="muted"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="drivePairsCard">
+            <div class="row-between"><h2>Thư mục liên kết</h2></div>
+            <p class="muted">Thư mục trên máy được liên kết với một thư mục trên Drive: file mới / đã sửa tự tải lên cùng lượt đồng bộ Drive (máy → Drive; xoá trên máy không xoá trên Drive). Mở thư mục Drive bên dưới rồi bấm <b>Liên kết thư mục trên máy</b>.</p>
+            <div id="drivePairs" class="item-list"></div>
+          </div>
+
+          <div class="card" id="driveFilesCard">
+            <div class="row-between"><h2>Tệp trên Drive</h2>
+              <div class="row-gap">
+                <button id="drvRefresh" class="btn small" title="Tải lại">↻</button>
+                <button id="drvMkdir" class="btn small">＋ Thư mục mới</button>
+                <button id="drvUpFiles" class="btn small primary">⇪ Tải file lên</button>
+                <button id="drvUpDir" class="btn small">⇪ Tải thư mục lên</button>
+              </div>
+            </div>
+            <div class="drv-crumbs" id="drvCrumbs"></div>
+            <div class="drv-bar">
+              <span id="drvLinked" class="muted"></span>
+              <span class="row-gap">
+                <button id="drvPaste" class="btn small hidden">Dán vào đây</button>
+                <button id="drvLink" class="btn small">↔ Liên kết thư mục trên máy</button>
+              </span>
+            </div>
+            <div id="drvJob" class="sync-status hidden"><div class="sync-info"><div class="sync-head"><span id="drvJobTitle"></span><span id="drvJobPct" class="sync-pct"></span></div><div class="sync-bar"><div id="drvJobFill" class="sync-bar-fill"></div></div><div id="drvJobMeta" class="muted"></div></div></div>
+            <div id="drvList" class="drv-list"><p class="muted">Đang tải…</p></div>
+            <p class="hint">App chỉ thấy thư mục và file do mstudo tạo hoặc tải lên (quyền Drive “chỉ file của app”). File bạn tự tải lên bằng trang web Google Drive không hiện ở đây.</p>
+          </div>
         </div>
 
         <!-- ═══ Trang: Chép ảnh từ thẻ nhớ ═══ -->
@@ -353,5 +390,7 @@
   <script src="tools.js"></script>
   <script src="pro-core.js"></script>
   <script src="pro.js"></script>
+  <script src="drive-core.js"></script>
+  <script src="drive.js"></script>
 </body>
 </html>
