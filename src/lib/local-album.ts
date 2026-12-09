@@ -341,8 +341,10 @@ export async function thumbUploadSessions(
   };
   const sessions: (string | null)[] = [];
   const list = names.slice(0, MAX_SESSIONS);
-  for (let i = 0; i < list.length; i += 10) {
-    sessions.push(...(await Promise.all(list.slice(i, i + 10).map((n, k) => one(n, i + k).catch(() => null)))));
+  // 25 phiên cùng lúc: một đợt 50 ảnh xong trong ~2 lượt gọi Drive thay vì 5 —
+  // app chờ ít hơn giữa hai đợt (vẫn dưới hạn mức gọi Drive mỗi người dùng).
+  for (let i = 0; i < list.length; i += 25) {
+    sessions.push(...(await Promise.all(list.slice(i, i + 25).map((n, k) => one(n, i + k).catch(() => null)))));
   }
   return { sessions };
 }

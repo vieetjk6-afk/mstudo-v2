@@ -32,6 +32,21 @@ export function isPhotoFile(f: { name?: string | null; mimeType?: string | null 
   return PHOTO_EXT_RE.test(f.name ?? "");
 }
 
+/** Đuôi RAW máy ảnh (khớp media.rs của MStudo Desktop). */
+const RAW_EXT_RE = /\.(3fr|arw|cr2|cr3|crw|dcr|dng|erf|fff|gpr|iiq|kdc|mef|mos|mrw|nef|nrw|orf|pef|raf|raw|rw2|rwl|sr2|srf|srw|x3f)$/i;
+export const isRawName = (name: string | null | undefined) => RAW_EXT_RE.test(name ?? "");
+
+/**
+ * Ảnh dùng cho ALBUM từ một thư mục: thư mục có cả JPG lẫn RAW (máy chụp RAW+JPG,
+ * studio bỏ chung một chỗ) → chỉ lấy JPG (và video), bỏ RAW — khách chọn trên
+ * bản JPG, khỏi mỗi ảnh hiện hai lần. Thư mục toàn RAW thì giữ nguyên (Drive vẫn
+ * có ảnh xem trước của RAW).
+ */
+export function albumMedia<T extends { name?: string | null; mimeType?: string | null }>(files: T[]): T[] {
+  const hasPhoto = files.some((f) => !isRawName(f.name) && !(f.mimeType ?? "").startsWith("video/"));
+  return hasPhoto ? files.filter((f) => !isRawName(f.name)) : files;
+}
+
 export interface PhotoWalk<T extends DriveNode = DriveNode> {
   files: T[];
   /** Số thư mục con gặp được — để nói rõ cho người dùng đã quét những gì. */

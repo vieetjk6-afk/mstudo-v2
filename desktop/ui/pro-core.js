@@ -353,7 +353,7 @@
    * đa mỗi `everyMs` một lần — album 2.600 ảnh không phải gọi máy chủ 50 lần.
    * Lượt cuối (đủ ảnh) do nơi gọi tự đăng. Trả kết quả của `fn` (ghi chú tiến trình).
    */
-  function livePublisher(fn, everyMs = 60_000, now = Date.now) {
+  function livePublisher(fn, everyMs = 20_000, now = Date.now) {
     let last = 0, note;
     const run = async (known, left) => {
       if (last && now() - last < everyMs) return note;

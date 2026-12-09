@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.4.8"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.4.9"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -21,7 +21,7 @@ const saveCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
 // bị giới hạn trong đây). Gọi lúc khởi động + mỗi khi đổi thư mục.
 // Công cụ ảnh (tools.js) góp thêm thư mục của nó qua window.toolRoots().
 const syncRoots = () => invoke("set_roots", {
-  paths: [cfg.dir, cfg.mediaDir, ...(window.toolRoots ? window.toolRoots() : []), ...(window.localRoots ? window.localRoots() : [])].filter(Boolean),
+  paths: [cfg.dir, cfg.mediaDir, ...(window.toolRoots ? window.toolRoots() : []), ...(window.localRoots ? window.localRoots() : []), ...(window.driveRoots ? window.driveRoots() : [])].filter(Boolean),
 }).catch(() => {});
 
 // Đồng bộ hợp đồng mỗi ~5 phút (5 nhịp Rust, xem __mstudoTick): mỗi lần gọi là
@@ -297,6 +297,19 @@ window.openWebApp = openWebApp; // để menu khay (Rust) gọi được
 $("btnOpenWeb").onclick = openWebApp;
 // Kiểm tra cập nhật thủ công (phòng khi app chưa tự báo).
 $("btnCheckUpdate").onclick = () => checkUpdate(true);
+
+// Khởi động cùng máy tính (Windows: Run trong registry của tài khoản · macOS: LaunchAgent).
+(async () => {
+  const box = $("autoStart");
+  try { box.checked = !!(await invoke("autostart_get")); } catch { box.disabled = true; $("autoStartHint").textContent = "Máy này không hỗ trợ tự khởi động."; return; }
+  box.onchange = async () => {
+    const want = box.checked;
+    box.disabled = true;
+    try { box.checked = !!(await invoke("autostart_set", { on: want })); }
+    catch (e) { box.checked = !want; say("Không đổi được khởi động cùng máy: " + (e?.message || e)); }
+    finally { box.disabled = false; }
+  };
+})();
 $("appVer").textContent = "Phiên bản " + APP_VERSION;
 
 // Giao diện Tự động / Sáng / Tối (theme.js áp dụng; lưu riêng, không cần đăng nhập).
@@ -727,6 +740,8 @@ async function scanContract(c, manual = false) {
     try { entries = await invoke("list_dir", { path: localDir }); } catch { entries = []; }
     for (const e of entries) {
       if (e.is_dir || e.name.startsWith("~") || e.name.startsWith(".")) continue;
+      // Loại file tải lên (trang Google Drive): JPG / RAW / cả hai — phân loại theo đuôi.
+      if (!window.DriveCore.syncKindOk(e.name, cfg.driveKinds || "jpg")) continue;
       const key = node.path + "/" + e.name;
       const prev = man.uploaded[key];
       if (prev && prev.size === e.size && prev.mtime === e.mtime_ms) continue; // đã tải, không đổi
@@ -740,9 +755,11 @@ async function scanContract(c, manual = false) {
 }
 
 // Lõi đồng bộ: quét danh sách hợp đồng → gom việc → tải lần lượt kèm tiến trình.
-async function driveSyncRun(contracts, manual = false) {
-  if (manual) log(`Đồng bộ Drive: ${contracts.length} hợp đồng đã ký cần quét.`);
-  const jobs = [];
+let driveDeferLogged = false;
+// extra: việc đã quét sẵn của thư mục liên kết (drive.js · scanPair) — cùng dạng.
+async function driveSyncRun(contracts, manual = false, extra = []) {
+  if (manual && contracts.length) log(`Đồng bộ Drive: ${contracts.length} hợp đồng đã ký cần quét.`);
+  const jobs = [...extra];
   for (const c of contracts) {
     try { jobs.push(await scanContract(c, manual)); }
     catch (e) {
@@ -757,7 +774,18 @@ async function driveSyncRun(contracts, manual = false) {
     }
   }
   const files = [];
-  for (const j of jobs) for (const p of j.pending) files.push({ job: j, ...p });
+  let deferred = 0, deferredBytes = 0;
+  for (const j of jobs) for (const p of j.pending) {
+    // Cài đặt “File lớn chỉ tải lên trong khung giờ” (trang Google Drive): ngoài giờ
+    // thì để file lớn lại cho lượt trong khung giờ — manifest chưa ghi nên không mất.
+    if (window.deferBig && window.deferBig(p.size || 0)) { deferred++; deferredBytes += p.size || 0; continue; }
+    files.push({ job: j, ...p });
+  }
+  if (deferred && (manual || !driveDeferLogged)) {
+    log(`Hoãn ${deferred} file lớn (${fmtBytes(deferredBytes)}) tới khung giờ tải file lớn (${cfg.net?.nightFrom || ""}–${cfg.net?.nightTo || ""}).`);
+    driveDeferLogged = true;
+  }
+  if (!deferred) driveDeferLogged = false;
   if (!files.length) return 0;
 
   dsync.active = true; dsync.total = files.length; dsync.done = 0;
@@ -915,35 +943,41 @@ async function refreshDriveList(full) {
 async function runDriveSync(manual = false, fresh = false) {
   if (busy("drive") || !cfg.token) return;
   if (!manual && !netReady()) return;
+  const hasPairs = Object.keys(cfg.drivePairs || {}).length > 0;
   if (!cfg.mediaDir) {
     // Cảnh báo cả ở vòng TỰ ĐỘNG (một lần), không chỉ khi bấm tay. Studio bỏ qua
     // bước chọn thư mục gốc rồi dùng desktop như app studio sẽ không bao giờ có
     // thư mục trên máy — mà trước đây tuyệt đối không có dòng nào nói ra.
     if (manual || !mediaDirWarned) {
-      log("Chưa chọn THƯ MỤC GỐC ảnh/video trên máy — thư mục hợp đồng sẽ không được tạo. Bấm “Chọn thư mục gốc” ở Bảng điều khiển.", "warn");
+      log("Chưa chọn THƯ MỤC GỐC ảnh/video trên máy — thư mục hợp đồng sẽ không được tạo. Bấm “Chọn thư mục gốc” ở trang Google Drive.", "warn");
       mediaDirWarned = true;
     }
-    return;
+    if (!hasPairs) return; // vẫn đồng bộ thư mục liên kết (nếu có)
   }
   busyOn("drive");
   try {
     let token;
     try { token = await getDriveToken(manual); } catch { token = null; }
     if (!token) {
-      if (manual || !driveWarned) { log("Chưa kết nối Google Drive của studio — bấm “Kết nối Google Drive” ngay bên dưới (mục Ảnh / Video lên Google Drive).", "warn"); driveWarned = true; }
+      if (manual || !driveWarned) { log("Chưa kết nối Google Drive của studio — bấm “Kết nối Google Drive” ngay bên dưới (trang Google Drive).", "warn"); driveWarned = true; }
       return;
     }
     driveWarned = false;
     // ?drive=1: hợp đồng khách đã ký HOẶC studio đã duyệt/đang thực hiện/hoàn thành
     // (không chỉ hợp đồng khách e-ký) → mới tạo đủ thư mục trên máy.
-    if (manual || fresh || Date.now() - _driveList.at >= DRIVE_LIST_TTL_MS) {
-      await refreshDriveList(manual || Date.now() - _driveList.fullAt >= DRIVE_LIST_FULL_MS);
+    let list = [];
+    if (cfg.mediaDir) {
+      if (manual || fresh || Date.now() - _driveList.at >= DRIVE_LIST_TTL_MS) {
+        await refreshDriveList(manual || Date.now() - _driveList.fullAt >= DRIVE_LIST_FULL_MS);
+      }
+      // Vòng tự động bỏ qua hợp đồng đã hoàn thành lâu (bấm tay thì quét hết).
+      const cutoff = Date.now() - OLD_DONE_MS;
+      list = manual ? _driveList.list
+        : _driveList.list.filter((c) => c.status !== "completed" || Date.parse(c.updated_at) > cutoff);
     }
-    // Vòng tự động bỏ qua hợp đồng đã hoàn thành lâu (bấm tay thì quét hết).
-    const cutoff = Date.now() - OLD_DONE_MS;
-    const list = manual ? _driveList.list
-      : _driveList.list.filter((c) => c.status !== "completed" || Date.parse(c.updated_at) > cutoff);
-    const uploaded = await driveSyncRun(list, manual);
+    // Thư mục liên kết (trang Google Drive) đi cùng lượt — chung thanh tiến trình.
+    const extra = hasPairs && window.drivePairJobs ? await window.drivePairJobs(manual) : [];
+    const uploaded = await driveSyncRun(list, manual, extra);
     cfg.lastDriveSync = new Date().toISOString(); saveCfg();
     if (manual) log(uploaded ? `Đã tải ${uploaded} file lên Drive.` : "Không có file mới để tải lên Drive.");
     refreshStats();

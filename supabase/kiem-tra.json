@@ -62,6 +62,7 @@
     "migrations/yeu_cau_sua_anh.sql",
     "migrations/dong_bo_album_gom.sql",
     "migrations/album_may_studio.sql",
+    "migrations/may_studio_trang_thai.sql",
     "migrations/phan_quyen_vai_tro_hop_dong.sql"
   ],
   "muc": [
@@ -1109,6 +1110,17 @@
       "cot": [
         "album_local.pending",
         "album_local.pending_at"
+      ]
+    },
+    {
+      "file": "migrations/may_studio_trang_thai.sql",
+      "mo_ta": "Tình trạng máy studio trên web + báo chủ studio khi máy chủ ảnh tắt quá lâu (MStudo Desktop 1.4.9, chạy SAU album_may_studio)",
+      "bang": [],
+      "cot": [
+        "studio_local.offline_alert_hours",
+        "studio_local.offline_alerted_at",
+        "studio_local.status",
+        "studio_local.status_at"
       ]
     }
   ]

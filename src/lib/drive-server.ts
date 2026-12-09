@@ -1,8 +1,8 @@
 import "server-only";
 import { extractFileId, extractFolderId } from "@/lib/drive";
-import { FOLDER_MIME, walkPhotos, type PhotoWalk, type WalkOptions } from "./drive-walk";
+import { FOLDER_MIME, albumMedia, walkPhotos, type PhotoWalk, type WalkOptions } from "./drive-walk";
 
-export { isPhotoFile, walkPhotos, FOLDER_MIME } from "./drive-walk";
+export { isPhotoFile, walkPhotos, FOLDER_MIME, albumMedia, isRawName } from "./drive-walk";
 export type { PhotoWalk, WalkOptions, DriveNode } from "./drive-walk";
 
 export interface DriveFile {
@@ -163,7 +163,7 @@ export async function resolveSource(
       getFileMeta(folderId),
       listFolderImages(folderId),
     ]);
-    return { folderName: meta?.name ?? null, files };
+    return { folderName: meta?.name ?? null, files: albumMedia(files) };
   }
 
   // kind === "file" — but the link may actually point to a folder (e.g. an
@@ -174,7 +174,7 @@ export async function resolveSource(
   const meta = await getFileMeta(fileId);
   if (meta) {
     if (meta.mimeType === FOLDER_MIME) {
-      return { folderName: meta.name, files: await listFolderImages(fileId) };
+      return { folderName: meta.name, files: albumMedia(await listFolderImages(fileId)) };
     }
     if (meta.mimeType.startsWith("image/") || meta.mimeType.startsWith("video/"))
       return { folderName: null, files: [meta] };
@@ -184,7 +184,7 @@ export async function resolveSource(
   // Metadata unavailable (e.g. restricted key): try listing as a folder first,
   // then fall back to treating it as a single image file.
   try {
-    const asFolder = await listFolderImages(fileId);
+    const asFolder = albumMedia(await listFolderImages(fileId));
     if (asFolder.length > 0) return { folderName: null, files: asFolder };
   } catch {
     /* not a folder */

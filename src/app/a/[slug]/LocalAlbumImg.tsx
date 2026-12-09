@@ -142,6 +142,23 @@ function LocalProvider({ local, children }: { local: LocalAlbumView | null; chil
     };
   }, [local]);
 
+  // Máy studio không trả lời → báo studio (một lần mỗi lần mở trang). Máy chủ chỉ
+  // báo khi máy chính thật sự im quá 15 phút, mỗi đợt tắt một lần.
+  useEffect(() => {
+    if (!local || state !== "offline") return;
+    const m = window.location.pathname.match(/^\/(?:a|album)\/([^/?#]+)/);
+    if (!m) return;
+    const key = "mstudo-offline-sent:" + m[1];
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      /* chế độ riêng tư */
+    }
+    const url = `/api/a/${m[1]}/local-offline`;
+    if (!(navigator.sendBeacon && navigator.sendBeacon(url))) void fetch(url, { method: "POST", keepalive: true }).catch(() => {});
+  }, [local, state]);
+
   const img = useMemo<AlbumImg>(() => {
     if (!local) return DRIVE_IMG;
     const on = state !== "offline";

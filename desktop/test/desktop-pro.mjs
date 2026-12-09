@@ -197,5 +197,150 @@ check("Dừng giữa hai đợt cũng dừng hẳn", /localStop = true/.test(pjs
 check("dọn bộ nhớ đệm: không dọn khi đang chuẩn bị ảnh", /localCacheClear"\)\.onclick = async \(\) => \{\s*if \(localBusy\)/.test(pjs), true);
 check("dọn bộ nhớ đệm chỉ xoá thư mục thumbs", /fn clear_cache[\s\S]{0,300}cache\.join\("thumbs"\)/.test(rd("../src-tauri/src/localsrv.rs")), true);
 
+// ─── 1.4.9: đăng ảnh nhanh hơn · khởi động cùng máy · trang Google Drive ─────
+const lsrv = rd("../src-tauri/src/localsrv.rs");
+check("ảnh nhỏ: thu về 2048px một lần rồi lấy các cỡ nhỏ hơn", /img\.thumbnail\(THUMB_VIEW, THUMB_VIEW\)[\s\S]{0,200}drop\(_p\)/.test(lsrv), true);
+check("số ô giải mã theo số nhân CPU (2–6)", /saturating_sub\(1\)\.clamp\(2, 6\)/.test(lsrv), true);
+check("đợt sau xin phiên tải trước, đăng dần không chặn", /nextSessions = after\.length \? quiet\(askSessions\(after\)\)/.test(pjs) && /if \(publishing\) await publishing;/.test(pjs), true);
+check("đăng dần ~20 giây/lượt", /function livePublisher\(fn, everyMs = 20_000/.test(rd("../ui/pro-core.js")), true);
+const mainRs = rd("../src-tauri/src/main.rs");
+check("khởi động cùng máy: mở ẩn khi có --hidden", /if !autostart::launched_hidden\(\) \{\s*show_main/.test(mainRs) && /"visible": false/.test(rd("../src-tauri/tauri.conf.json")), true);
+
+await import(pathToFileURL(resolve(dir, "../ui/drive-core.js")).href);
+const DC = globalThis.DriveCore;
+const J = (...p) => p.filter(Boolean).join("\\");
+const lm = DC.linkMap(
+  [{ folderId: "F1", pathSegments: ["Cuoi", "Thang 12", "HD-07"], tree: [{ path: "Photo\\JPG Goc", id: "N1" }, { path: "Raw", id: "" }] }, { pathSegments: [] }],
+  "D:\\Anh",
+  { p1: { local: "E:\\KyYeu", driveId: "K1", folders: { "Lop 12A": "K2" } } },
+  J
+);
+check("liên kết: cây hợp đồng + thư mục tự liên kết", Object.fromEntries(lm), {
+  F1: "D:\\Anh\\Cuoi\\Thang 12\\HD-07", N1: "D:\\Anh\\Cuoi\\Thang 12\\HD-07\\Photo\\JPG Goc", K1: "E:\\KyYeu", K2: "E:\\KyYeu\\Lop 12A",
+});
+check("liên kết: chưa chọn thư mục gốc → chỉ thư mục tự liên kết", [...DC.linkMap([{ folderId: "F1", pathSegments: ["a"] }], "", {}, J).keys()], []);
+const tNow = now;
+const plan = DC.pairPlan([
+  { rel: "Ngay 1/Sang", entries: [{ name: "c.jpg", size: 3, mtime_ms: 1 }] },
+  { rel: "", entries: [
+    { name: "a.jpg", size: 10, mtime_ms: 100 }, { name: "b.jpg", size: 5, mtime_ms: 100 }, { name: "Ngay 1", is_dir: true },
+    { name: "mstudo-drive.json", size: 1, mtime_ms: 1 }, { name: "Thumbs.db", size: 1, mtime_ms: 1 }, { name: ".DS_Store", size: 1, mtime_ms: 1 },
+    { name: "~tam.psd", size: 1, mtime_ms: 1 }, { name: "x.mstudo-part", size: 1, mtime_ms: 1 }, { name: "moi.jpg", size: 1, mtime_ms: tNow - 5_000 },
+  ] },
+  { rel: "Ngay 1", entries: [{ name: "Sang", is_dir: true }] },
+], { folders: { "Ngay 1": "D1" }, uploaded: { "a.jpg": { size: 10, mtime: 100, id: "x" }, "b.jpg": { size: 4, mtime: 100, id: "y" } } }, tNow, 60_000);
+check("đồng bộ liên kết: thư mục cần tạo (cha trước con)", plan.dirs, ["Ngay 1/Sang"]);
+check("đồng bộ liên kết: chỉ file mới/đã sửa, bỏ file hệ thống + đang chép dở", plan.files.map((f) => f.key), ["b.jpg", "Ngay 1/Sang/c.jpg"]);
+check("thư mục con bỏ thư mục ẩn", DC.subDirs([{ name: "A", is_dir: true }, { name: ".git", is_dir: true }, { name: "f", is_dir: false }]), ["A"]);
+check("đường dẫn tương đối", [DC.parentRel("a/b/c"), DC.baseRel("a/b/c"), DC.parentRel("a"), DC.baseRel("a")], ["a/b", "c", "", "a"]);
+check("cỡ file", [DC.fmtSize(0), DC.fmtSize(512), DC.fmtSize(1536), DC.fmtSize(25 * 1024 ** 2), DC.fmtSize(3.2 * 1024 ** 3)], ["", "512 B", "1.5 KB", "25 MB", "3.2 GB"]);
+check("loại file", [{ folder: true }, { mime: "image/jpeg" }, { mime: "video/mp4" }, { mime: "application/pdf" }, { mime: "x/y" }].map(DC.kindOf), ["folder", "image", "video", "pdf", "file"]);
+const djs = rd("../ui/drive.js");
+check("Drive: chỉ gọi lệnh Rust có kiểm tra ID", /fn valid_id/.test(rd("../src-tauri/src/drive.rs")) && !/googleapis/.test(djs), true);
+check("Drive: thư mục liên kết đi cùng lượt đồng bộ", /driveSyncRun\(list, manual, extra\)/.test(rd("../ui/app.js")) && /window\.drivePairJobs = /.test(djs), true);
+check("Drive: thư mục liên kết được cấp quyền đọc", /window\.driveRoots = /.test(djs) && /window\.driveRoots \? window\.driveRoots\(\)/.test(rd("../ui/app.js")), true);
+check("token Drive kèm thư mục gốc khi hỏi ?root=1", /searchParams\.get\("root"\) === "1"[\s\S]{0,120}ensureStudioRootFolder/.test(rd("../../src/app/api/desktop/drive/token/route.ts")), true);
+
+// ─── Tiếp tục khi rớt mạng · giới hạn tốc độ · giờ tải file lớn ────────────────
+const at = (h, m) => new Date(2026, 0, 5, h, m);
+check("khung giờ trong ngày", [DC.inWindow(at(9, 0), "08:00", "20:00"), DC.inWindow(at(21, 0), "08:00", "20:00"), DC.inWindow(at(20, 0), "08:00", "20:00")], [true, false, false]);
+check("khung giờ qua đêm", [DC.inWindow(at(23, 0), "22:00", "06:00"), DC.inWindow(at(3, 0), "22:00", "06:00"), DC.inWindow(at(12, 0), "22:00", "06:00")], [true, true, false]);
+check("khung giờ sai/trùng = cả ngày", [DC.inWindow(at(12, 0), "x", "06:00"), DC.inWindow(at(12, 0), "07:00", "07:00")], [true, true]);
+const NET = { limitOn: true, limitMbps: 16, limitAllDay: false, limitFrom: "08:00", limitTo: "20:00", nightOn: true, bigMb: 100, nightFrom: "22:00", nightTo: "06:00" };
+check("giới hạn tốc độ trong giờ làm", DC.netPolicy(NET, at(10, 0)), { limitBps: 2_000_000, deferAbove: 100 * 1024 * 1024 });
+check("đêm: không giới hạn, file lớn được tải", DC.netPolicy(NET, at(23, 0)), { limitBps: 0, deferAbove: 0 });
+check("tắt cả hai = không giới hạn gì", DC.netPolicy({ ...NET, limitOn: false, nightOn: false }, at(10, 0)), { limitBps: 0, deferAbove: 0 });
+check("giới hạn cả ngày", DC.netPolicy({ ...NET, limitAllDay: true, nightOn: false }, at(23, 0)).limitBps, 2_000_000);
+const driveRs = rd("../src-tauri/src/drive.rs");
+check("tải lên lớn: lưu phiên resumable + dò lại vị trí", /upload-sessions\.json/.test(mainRs) && /bytes \*\//.test(mainRs), true);
+check("tải về: nối tiếp file .mstudo-part bằng Range", /mstudo-part/.test(driveRs) && /bytes=\{have\}-/.test(driveRs), true);
+check("tải lên đi qua bộ giới hạn tốc độ", /uplimit::wait\(/.test(mainRs) && /fn set_upload_limit/.test(mainRs), true);
+check("hàng đợi Drive lưu qua lần mở app", /drvQueues/.test(djs) && /resumeQueue/.test(djs), true);
+check("đồng bộ tự động hoãn file lớn ngoài giờ", /window\.deferBig\(p\.size/.test(rd("../ui/app.js")) && /window\.deferBig = /.test(djs), true);
+check("ảnh thu nhỏ: ghi lại sau mỗi đợt (mất điện không làm lại)", /thumbs\[key\] = known; saveThumbs\(thumbs\)/.test(rd("../ui/pro.js")), true);
+
+// ─── Khách chọn xong → gom ảnh cho thợ chỉnh ──────────────────────────────────
+await import(pathToFileURL(resolve(dir, "../ui/tools-core.js")).href);
+const TC = globalThis.ToolsCore;
+check("gom ảnh: bỏ thư mục trùng / nằm trong thư mục khác", TC.outerRoots(["D:/HD", "D:\\HD\\Photo", "d:/hd/", "E:/X", null, "D:/HD2"]), ["D:/HD", "E:/X", "D:/HD2"]);
+check("gom ảnh: không gom lại bản trong “Khach Chon”", [TC.inPickDir("D:\\HD\\Khach Chon\\a.jpg"), TC.inPickDir("D:/HD/khach chon/a.jpg"), TC.inPickDir("D:/HD/Khach Chon 2/a.jpg")], [true, true, false]);
+const PA = [{ id: "a", doneAt: "t1" }, { id: "b", doneAt: "t2" }, { id: "c", doneAt: "t3" }];
+check("báo khách chọn xong: chỉ album mới / chọn lại", TC.picksFresh(PA, { a: "t1", b: "t0" }, false).map((a) => a.id), ["b", "c"]);
+check("báo khách chọn xong: lần đầu không báo dồn", TC.picksFresh(PA, {}, true), []);
+check("API album chọn xong kèm hợp đồng", /searchParams\.get\("done"\) === "1"[\s\S]{0,600}selection_done_at[\s\S]{0,900}selection_album_id/.test(rd("../../src/app/api/desktop/albums/route.ts")), true);
+check("album trên máy bỏ thư mục Khach Chon", /inPickDir\(f\.path\)/.test(rd("../ui/pro.js")), true);
+
+// ─── Ổ cứng: cảnh báo + dọn an toàn ───────────────────────────────────────────
+const NOW = Date.parse("2026-12-09");
+check("dọn: chỉ HĐ hoàn thành quá hạn, ngày hỏng thì giữ", DC.cleanCandidates([
+  { id: 1, status: "completed", event_date: "2026-03-01" }, { id: 2, status: "completed", event_date: "2026-11-01" },
+  { id: 3, status: "in_progress", event_date: "2025-01-01" }, { id: 4, status: "completed", event_date: "x" },
+  { id: 5, status: "completed", updated_at: "2025-05-05T00:00:00Z" },
+], NOW, 6).map((c) => c.id), [1, 5]);
+const V = DC.verifyOnDrive([
+  { name: "a.jpg", size: 10, mtime_ms: 1 }, { name: "b.jpg", size: 20, mtime_ms: 1 }, { name: "c.jpg", size: 30, mtime_ms: 1 },
+  { name: "d.jpg", size: 40, mtime_ms: 2 }, { name: "Sub", is_dir: true }, { name: "mstudo-drive.json", size: 5 }, { name: "z.jpg", size: 0 },
+], [{ id: "A", name: "khac-ten.jpg", size: 10 }, { id: "B", name: "b.jpg", size: 20 }, { id: "C", name: "c.jpg", size: 31 }, { id: "D", name: "d.jpg", size: 40 }],
+{ "P/a.jpg": { id: "A", size: 10, mtime: 1 }, "P/d.jpg": { id: "D", size: 40, mtime: 1 } }, "P");
+check("dọn: chỉ file có thật trên Drive (id hoặc tên + cỡ)", [V.ok.map((f) => f.name), V.keep.map((f) => f.name)], [["a.jpg", "b.jpg", "d.jpg"], ["c.jpg"]]);
+check("ổ sắp đầy", [DC.lowDisk({ free: 20 * 1024 ** 3, total: 1e13 }, 50), DC.lowDisk({ free: 200 * 1024 ** 3, total: 1e13 }, 50), DC.lowDisk({ free: 60 * 1024 ** 3, total: 1024 ** 4 }, 100), DC.lowDisk(null, 50)], [true, false, true, false]);
+check("dọn: bỏ thư mục loại trừ + album lấy ảnh từ máy, gõ XOA mới xoá", /node\.excluded \|\| !node\.id/.test(djs) && /linkMode === "local"/.test(djs) && /x\[oó\]a/.test(djs), true);
+check("lệnh dung lượng ổ có kiểm tra đường dẫn", /fn disk_space\(path: String\)[\s\S]{0,120}path_allowed/.test(mainRs), true);
+
+// ─── Thư mục liên kết: kéo file mới từ Drive về máy ───────────────────────────
+const PP = DC.pullPlan([
+  { rel: "", items: [{ id: "K2", name: "Lop B", folder: true }, { id: "Fb", name: "bia.jpg", size: 100 }, { id: "Fm", name: "moi.jpg", size: 300 },
+    { id: "Fk", name: "khac.jpg", size: 9 }, { id: "Fu", name: "da-tai-len.jpg", size: 5 }, { id: "Fp", name: "da-xoa.jpg", size: 5 }, { id: "Fq", name: "dang-tai.jpg", size: 5 },
+    { id: "Fd", name: "Ghi chu", mime: "application/vnd.google-apps.document", size: 0 }, { id: "Fx", name: "a:b.jpg", size: 1 }] },
+  { rel: "Lop B", items: [{ id: "K3", name: "Sau", folder: true }] },
+  { rel: "Lop B/Sau", items: [{ id: "Fy", name: "y.jpg", size: 50 }] },
+], [{ rel: "", entries: [{ name: "bia.jpg", size: 100, mtime_ms: 7 }, { name: "khac.jpg", size: 10, mtime_ms: 7 }] }],
+{ folders: { "Lop B": "K2" }, uploaded: { "x.jpg": { id: "Fu", size: 5, mtime: 1 } }, pulled: { Fp: 1 } }, ["Fq"]);
+check("kéo về: thư mục Drive mới ghi vào manifest", PP.map, { "Lop B/Sau": "K3" });
+check("kéo về: file có sẵn cùng cỡ → ghi nhận, không tải lại", PP.adopt, [{ key: "bia.jpg", id: "Fb", size: 100, mtime: 7 }]);
+check("kéo về: chỉ file mới (bỏ đã tải lên / đã xoá / đang tải / Google Docs / tên lỗi / trùng tên khác cỡ)", PP.get.map((g) => g.key), ["moi.jpg", "Lop B/Sau/y.jpg"]);
+check("kéo về: tạo thư mục trên máy cha trước con", PP.mkdirs, ["Lop B", "Lop B/Sau"]);
+check("kéo về: tải qua hàng đợi lưu lại + ghi nhận để không tải ngược lên", /pull: true/.test(djs) && /addAdopt\(/.test(djs) && /man\.pulled\[a\.id\] = 1/.test(djs), true);
+
+// ─── Tình trạng máy studio trên web + báo khi máy tắt lâu ─────────────────────
+const SM = await import(pathToFileURL(resolve(dir, "../../src/lib/studio-machine-core.ts")).href);
+const cs = SM.cleanStatus({ version: "1.4.9", tunnel: "connected", served: 12.7, uptimeS: -5, albums: "3", syncAt: "2026-12-09T01:00:00Z", queue: 4, diskFree: 9e12, diskTotal: 1e12, evil: "<x>" });
+check("tình trạng máy: làm sạch dữ liệu app gửi", cs, { version: "1.4.9", tunnel: "connected", served: 12, uptimeS: 0, albums: 3, syncAt: "2026-12-09T01:00:00.000Z", queue: 4, diskFree: 1e12, diskTotal: 1e12 });
+check("tình trạng máy: giá trị lạ → mặc định", SM.cleanStatus({ version: "1.4.9; drop", tunnel: "x", syncAt: "nope" }), { version: null, tunnel: "off", served: 0, uptimeS: 0, albums: 0, syncAt: null, queue: 0, diskFree: null, diskTotal: null });
+const T0 = Date.parse("2026-12-09T10:00:00Z"), ago = (m) => new Date(T0 - m * 60_000).toISOString();
+check("máy bật / tắt theo lần gửi cuối", [SM.isOnline(ago(5), T0), SM.isOnline(ago(13), T0), SM.isOnline(null, T0)], [true, false, false]);
+const R = (o) => ({ device_id: "d", status_at: ago(150), offline_alerted_at: null, offline_alert_hours: 2, ...o });
+check("báo máy tắt: quá số giờ cài, mỗi đợt một lần", [
+  SM.shouldAlertOffline(R({}), T0), SM.shouldAlertOffline(R({ status_at: ago(60) }), T0), SM.shouldAlertOffline(R({ offline_alerted_at: ago(10) }), T0),
+  SM.shouldAlertOffline(R({ offline_alert_hours: 0 }), T0), SM.shouldAlertOffline(R({ status_at: null }), T0), SM.shouldAlertOffline(R({ device_id: null }), T0),
+], [true, false, false, false, false, false]);
+check("báo máy tắt: khách mở album thì báo sau 15 phút", [SM.shouldAlertOffline(R({ status_at: ago(20) }), T0, true), SM.shouldAlertOffline(R({ status_at: ago(8) }), T0, true)], [true, false]);
+check("khoảng máy tắt", [SM.offlineFor(30_000), SM.offlineFor(45 * 60_000), SM.offlineFor(200 * 60_000), SM.offlineFor(3 * 86_400_000)], ["1 phút", "45 phút", "3 giờ 20 phút", "3 ngày"]);
+const stRoute = rd("../../src/app/api/desktop/local/status/route.ts");
+check("chỉ máy chính được gửi tình trạng", /auth\.via !== "device"/.test(stRoute) && /row\.device_id !== auth\.deviceId/.test(stRoute), true);
+check("báo máy tắt chỉ một lần (ghi có điều kiện)", /\.is\("offline_alerted_at", null\)[\s\S]{0,80}\.select\(/.test(rd("../../src/lib/studio-machine.ts")), true);
+check("cron báo máy tắt có lịch", /"\/api\/cron\/studio-machine"/.test(rd("../../vercel.json")), true);
+check("app máy chính gửi tình trạng 5 phút/lần", /\/api\/desktop\/local\/status/.test(rd("../ui/pro.js")) && /setInterval\(reportStatus, 5 \* 60_000\)/.test(rd("../ui/pro.js")), true);
+
+// ─── JPG / RAW chung một thư mục: tự phân loại ────────────────────────────────
+check("phân loại file", ["a.JPG", "b.cr3", "b.xmp", "c.NEF", "d.heic", "e.mp4", "f.pdf", "g"].map(DC.fileClass), ["jpg", "raw", "raw", "raw", "jpg", "other", "other", "other"]);
+const KN = ["a.jpg", "a.cr3", "a.xmp", "v.mp4"];
+check("tải lên Drive: chỉ JPG / chỉ RAW / cả hai (video luôn tải)", ["jpg", "raw", "both"].map((m) => KN.filter((n) => DC.syncKindOk(n, m))), [["a.jpg", "v.mp4"], ["a.cr3", "a.xmp", "v.mp4"], KN]);
+check("đồng bộ hợp đồng lọc theo loại file", /syncKindOk\(e\.name, cfg\.driveKinds \|\| "jpg"\)/.test(rd("../ui/app.js")), true);
+const DW = await import(pathToFileURL(resolve(dir, "../../src/lib/drive-walk.ts")).href);
+const mix = [{ name: "IMG_1.JPG", mimeType: "image/jpeg" }, { name: "IMG_1.CR3", mimeType: "image/x-canon-cr3" }, { name: "IMG_2.NEF", mimeType: "application/octet-stream" }, { name: "clip.mp4", mimeType: "video/mp4" }];
+check("album: thư mục có JPG + RAW → chỉ JPG (và video)", DW.albumMedia(mix).map((f) => f.name), ["IMG_1.JPG", "clip.mp4"]);
+check("album: thư mục toàn RAW → giữ RAW", DW.albumMedia([mix[1], mix[2], mix[3]]).map((f) => f.name), ["IMG_1.CR3", "IMG_2.NEF", "clip.mp4"]);
+check("album từ Drive lọc RAW ở resolveSource", (rd("../../src/lib/drive-server.ts").match(/albumMedia\(/g) || []).length >= 3, true);
+
+const ptree = [{ rel: "", entries: [{ name: "A.JPG", size: 5, mtime_ms: 1 }, { name: "A.CR3", size: 9, mtime_ms: 1 }, { name: "A.xmp", size: 1, mtime_ms: 1 }, { name: "v.mp4", size: 3, mtime_ms: 1 }] }];
+check("thư mục liên kết / tải thư mục lên theo loại file", ["jpg", "raw", "both", undefined].map((k) => DC.pairPlan(ptree, {}, 1e13, 0, k).files.map((f) => f.name)),
+  [["A.JPG", "v.mp4"], ["A.CR3", "A.xmp", "v.mp4"], ["A.JPG", "A.CR3", "A.xmp", "v.mp4"], ["A.JPG", "A.CR3", "A.xmp", "v.mp4"]]);
+check("thư mục liên kết dùng tuỳ chọn loại file", (djs.match(/pairPlan\(tree, .*cfg\.driveKinds\)/g) || []).length, 2);
+const mixLocal = P.publishFiles([{ dir: "JPG Goc", role: "selection", files: [
+  { name: "A.JPG", rel: "A.JPG", kind: "photo", size: 1, mtime_ms: 1, path: "x/A.JPG" }, { name: "A.CR3", rel: "A.CR3", kind: "raw", size: 1, mtime_ms: 1, path: "x/A.CR3" },
+  { name: "A.xmp", rel: "A.xmp", kind: "sidecar", size: 1, mtime_ms: 1, path: "x/A.xmp" }] }], { now: 1e13 });
+check("album lấy ảnh thẳng từ máy: JPG + RAW chung thư mục → chỉ JPG", mixLocal.map((f) => f.name), ["A.JPG"]);
+
 console.log(fail === 0 ? "\nTất cả đạt." : `\n${fail} mục KHÔNG đạt.`);
 process.exit(fail === 0 ? 0 : 1);

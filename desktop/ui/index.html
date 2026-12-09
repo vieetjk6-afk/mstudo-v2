@@ -61,9 +61,10 @@
       <nav class="side-nav" id="sideNav">
         <div class="side-group">Đồng bộ</div>
         <button class="side-item active" data-page="sync"><span class="ico">⟳</span> Đồng bộ &amp; sao lưu</button>
+        <button class="side-item" data-page="drive"><span class="ico">☁</span> Google Drive<span class="badge warn hidden" id="diskBadge">ổ đầy</span></button>
         <div class="side-group">Công cụ ảnh</div>
         <button class="side-item" data-page="card"><span class="ico">▣</span> Chép ảnh từ thẻ nhớ</button>
-        <button class="side-item" data-page="filter"><span class="ico">☰</span> Lọc ảnh theo tên</button>
+        <button class="side-item" data-page="filter"><span class="ico">☰</span> Lọc ảnh theo tên<span class="badge hot hidden" id="picksBadge"></span></button>
         <button class="side-item" data-page="raw"><span class="ico">◩</span> Xuất JPG từ RAW</button>
         <div class="side-group">Studio</div>
         <button class="side-item" data-page="local"><span class="ico">⇪</span> Album từ máy studio</button>
@@ -113,41 +114,13 @@
         <ul id="log" class="log"></ul>
       </div>
       <div class="card">
-        <div class="row-between"><h2>Ảnh / Video lên Google Drive</h2>
-          <div class="row-gap">
-            <button id="btnPickMediaDir" class="btn small">Chọn thư mục gốc…</button>
-            <button id="btnDriveSync" class="btn small primary">Đồng bộ Drive ngay</button>
-          </div>
-        </div>
-        <div class="drive-conn row-between">
-          <span>Google Drive của studio: <b id="driveConn">đang kiểm tra…</b></span>
-          <button id="btnDriveConnect" class="btn small hidden">Kết nối Google Drive</button>
-        </div>
-        <p class="muted">Chọn thư mục gốc trên máy để chứa ảnh/video các hợp đồng (mỗi hợp đồng 1 thư mục con, tự tải lên Drive). Không dùng Drive? Tắt “Đồng bộ ảnh lên Google Drive” ở trang <b>Album từ máy studio</b>.</p>
-        <p class="muted">Thư mục gốc ảnh/video: <code id="driveDir" class="folder-path">chưa chọn</code></p>
-        <p class="muted">Đồng bộ Drive gần nhất: <span id="stDrive">—</span></p>
-        <p class="muted">Hợp đồng <b>đang thực hiện</b> được quét mỗi ~10 giây — bỏ ảnh vào thư mục là tự tải lên Drive ngay, khỏi chờ.</p>
-
-        <!-- Tiến trình đồng bộ (giống app Google Drive: ảnh đang tải, số ảnh, %, thời gian dự kiến) -->
-        <div id="syncStatus" class="sync-status hidden">
-          <img id="syncThumb" class="sync-thumb hidden" alt="" />
-          <div class="sync-info">
-            <div class="sync-head">
-              <span id="syncTitle">Đang đồng bộ…</span>
-              <span id="syncPct" class="sync-pct">0%</span>
-            </div>
-            <div class="sync-bar"><div id="syncBarFill" class="sync-bar-fill"></div></div>
-            <div id="syncFile" class="sync-file"></div>
-            <div id="syncMeta" class="muted"></div>
-          </div>
-        </div>
-      </div>
-      <div class="card">
         <div class="row-between">
           <h2>Ứng dụng</h2>
           <button id="btnCheckUpdate" class="btn small">↻ Kiểm tra cập nhật</button>
         </div>
         <p class="muted" id="appVer"></p>
+        <label class="check"><input type="checkbox" id="autoStart" /> Khởi động cùng máy tính</label>
+        <p class="hint" id="autoStartHint" style="margin:2px 0 10px 26px">Mở máy là app tự chạy ẩn dưới khay hệ thống — đồng bộ Drive và album khách không bị gián đoạn khi quên mở app.</p>
         <p class="muted">Bấm dấu <b>×</b> để thu nhỏ xuống <b>khay hệ thống</b> — app vẫn chạy ngầm và tiếp tục đồng bộ. Chuột phải vào biểu tượng khay để <b>Mở</b>, <b>Đồng bộ ngay</b> hoặc <b>Thoát</b> hẳn.</p>
       </div>
       <div class="card">
@@ -155,6 +128,114 @@
         <p class="muted" id="deviceInfo"></p>
         <button id="btnDisconnect" class="btn danger small">Ngắt kết nối thiết bị này</button>
       </div>
+        </div>
+
+        <!-- ═══ Trang: Google Drive (đồng bộ + liên kết + quản lý file) ═══ -->
+        <div class="page hidden" id="page-drive">
+          <p class="lead">Drive của studio ngay trong app: đồng bộ ảnh hợp đồng, liên kết thư mục trên máy với thư mục Drive, tạo thư mục, tải file lên / về, đổi tên, xoá.</p>
+          <div id="drivePlanLock" class="note hidden">Google Drive của studio chỉ có ở <b>gói Studio</b>. Gói của bạn dùng ảnh thẳng từ máy — trang <b>Album từ máy studio</b>.</div>
+          <div class="card">
+            <div class="row-between"><h2>Đồng bộ ổ cứng ↔ Drive</h2>
+              <div class="row-gap">
+                <button id="btnPickMediaDir" class="btn small">Chọn thư mục gốc…</button>
+                <button id="btnDriveSync" class="btn small primary">Đồng bộ Drive ngay</button>
+              </div>
+            </div>
+            <div class="drive-conn row-between">
+              <span>Google Drive của studio: <b id="driveConn">đang kiểm tra…</b></span>
+              <button id="btnDriveConnect" class="btn small hidden">Kết nối Google Drive</button>
+            </div>
+            <p class="muted">Thư mục gốc trên máy chứa ảnh/video các hợp đồng (mỗi hợp đồng 1 thư mục con, tự tải lên Drive — cùng cây với thư mục MStudo trên Drive). Thư mục riêng khác: <b>liên kết</b> ở mục bên dưới. Không dùng Drive? Tắt “Đồng bộ ảnh lên Google Drive” ở trang <b>Album từ máy studio</b>.</p>
+            <p class="muted">Thư mục gốc ảnh/video: <code id="driveDir" class="folder-path">chưa chọn</code></p>
+            <div class="net-row kinds-row">
+              <span>Tải lên Drive:</span>
+              <div class="seg" id="driveKinds">
+                <button data-kind="jpg">Chỉ JPG</button>
+                <button data-kind="raw">Chỉ RAW</button>
+                <button data-kind="both">Cả JPG và RAW</button>
+              </div>
+            </div>
+            <p class="hint">Áp dụng cho thư mục hợp đồng, thư mục liên kết và “Tải thư mục lên”. App tự phân loại theo đuôi file — JPG và RAW để chung một thư mục cũng được, không cần tách. Video và file khác luôn được tải. Album khách chọn (lấy từ Drive hay thẳng từ máy) chỉ dùng ảnh JPG.</p>
+            <p class="muted">Đồng bộ Drive gần nhất: <span id="stDrive">—</span></p>
+            <p class="muted">Hợp đồng <b>đang thực hiện</b> được quét mỗi ~10 giây — bỏ ảnh vào thư mục là tự tải lên Drive ngay, khỏi chờ.</p>
+
+            <!-- Tiến trình đồng bộ (giống app Google Drive: ảnh đang tải, số ảnh, %, thời gian dự kiến) -->
+            <div id="syncStatus" class="sync-status hidden">
+              <img id="syncThumb" class="sync-thumb hidden" alt="" />
+              <div class="sync-info">
+                <div class="sync-head">
+                  <span id="syncTitle">Đang đồng bộ…</span>
+                  <span id="syncPct" class="sync-pct">0%</span>
+                </div>
+                <div class="sync-bar"><div id="syncBarFill" class="sync-bar-fill"></div></div>
+                <div id="syncFile" class="sync-file"></div>
+                <div id="syncMeta" class="muted"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="driveNetCard">
+            <div class="row-between"><h2>Tốc độ &amp; giờ đồng bộ</h2><span id="netNow" class="muted"></span></div>
+            <label class="check"><input type="checkbox" id="netLimitOn" /> Giới hạn tốc độ tải lên Drive</label>
+            <div class="net-row">
+              <input id="netLimitMbps" type="number" min="1" max="1000" step="1" /> <span>Mbps</span>
+              <label class="check inline"><input type="checkbox" id="netLimitAllDay" /> cả ngày</label>
+              <span class="net-time">từ <input id="netLimitFrom" type="time" /> đến <input id="netLimitTo" type="time" /></span>
+            </div>
+            <p class="hint">Để mạng studio còn chỗ cho việc khác trong giờ làm. Ví dụ mạng 100 Mbps → đặt 20–40 Mbps. Không ảnh hưởng tốc độ khách xem album.</p>
+            <label class="check" style="margin-top:12px"><input type="checkbox" id="netNightOn" /> File lớn chỉ tải lên trong khung giờ</label>
+            <div class="net-row">
+              <span>File lớn hơn</span> <input id="netBigMb" type="number" min="1" max="100000" step="1" /> <span>MB</span>
+              <span class="net-time">từ <input id="netNightFrom" type="time" /> đến <input id="netNightTo" type="time" /></span>
+            </div>
+            <p class="hint">Video, file RAW lớn đợi tới giờ này mới tải lên (ví dụ 22:00 → 06:00). Ảnh nhỏ vẫn tải ngay. Máy phải bật (và app chạy) trong khung giờ.</p>
+          </div>
+
+          <div class="card" id="diskCard">
+            <div class="row-between"><h2>Ổ cứng</h2><span id="diskNow" class="muted"></span></div>
+            <div id="diskWarn" class="note hidden"></div>
+            <div class="net-row" style="margin-top:4px">
+              <label class="check inline"><input type="checkbox" id="diskWarnOn" /> Cảnh báo khi ổ chứa ảnh còn dưới</label>
+              <input id="diskMinGb" type="number" min="1" max="100000" step="1" /> <span>GB</span>
+            </div>
+            <div id="cleanBox">
+              <h3 class="sub-h">Dọn ảnh hợp đồng cũ trên máy</h3>
+              <div class="net-row">
+                <span>Hợp đồng <b>đã hoàn thành</b> quá</span> <input id="cleanMonths" type="number" min="1" max="120" step="1" /> <span>tháng</span>
+              </div>
+              <p class="hint">Chỉ xoá bản trên máy của những file đã kiểm tra là <b>có trên Google Drive</b> (đúng tên, đúng dung lượng). Luôn giữ: thư mục không tải lên Drive (Raw, Video gốc…), file chưa lên Drive, hợp đồng có album đang lấy ảnh từ máy, thư mục riêng. Thư mục hợp đồng vẫn giữ nguyên.</p>
+              <div class="row-gap"><button id="cleanScan" class="btn small">Tìm file có thể dọn</button><button id="cleanRun" class="btn small danger" disabled>Xoá trên máy…</button></div>
+              <div id="cleanResult" class="result hidden"></div>
+            </div>
+          </div>
+
+          <div class="card" id="drivePairsCard">
+            <div class="row-between"><h2>Thư mục liên kết</h2></div>
+            <p class="muted">Thư mục trên máy được liên kết với một thư mục trên Drive: file mới / đã sửa tự tải lên cùng lượt đồng bộ Drive (máy → Drive; xoá trên máy không xoá trên Drive). Bật <b>Kéo file mới từ Drive về máy</b> để file người khác thêm vào thư mục Drive cũng tự tải về (file đã xoá trên máy không kéo lại). Mở thư mục Drive bên dưới rồi bấm <b>Liên kết thư mục trên máy</b>.</p>
+            <div id="drivePairs" class="item-list"></div>
+          </div>
+
+          <div class="card" id="driveFilesCard">
+            <div class="row-between"><h2>Tệp trên Drive</h2>
+              <div class="row-gap">
+                <button id="drvRefresh" class="btn small" title="Tải lại">↻</button>
+                <button id="drvMkdir" class="btn small">＋ Thư mục mới</button>
+                <button id="drvUpFiles" class="btn small primary">⇪ Tải file lên</button>
+                <button id="drvUpDir" class="btn small">⇪ Tải thư mục lên</button>
+              </div>
+            </div>
+            <div class="drv-crumbs" id="drvCrumbs"></div>
+            <div class="drv-bar">
+              <span id="drvLinked" class="muted"></span>
+              <span class="row-gap">
+                <button id="drvPaste" class="btn small hidden">Dán vào đây</button>
+                <button id="drvLink" class="btn small">↔ Liên kết thư mục trên máy</button>
+              </span>
+            </div>
+            <div id="drvJob" class="sync-status hidden"><div class="sync-info"><div class="sync-head"><span id="drvJobTitle"></span><span id="drvJobPct" class="sync-pct"></span></div><div class="sync-bar"><div id="drvJobFill" class="sync-bar-fill"></div></div><div id="drvJobMeta" class="muted"></div></div></div>
+            <div id="drvList" class="drv-list"><p class="muted">Đang tải…</p></div>
+            <p class="hint">App chỉ thấy thư mục và file do mstudo tạo hoặc tải lên (quyền Drive “chỉ file của app”). File bạn tự tải lên bằng trang web Google Drive không hiện ở đây.</p>
+          </div>
         </div>
 
         <!-- ═══ Trang: Chép ảnh từ thẻ nhớ ═══ -->
@@ -192,6 +273,11 @@
         <!-- ═══ Trang: Lọc ảnh theo tên ═══ -->
         <div class="page hidden" id="page-filter">
           <p class="lead">Lấy danh sách ảnh khách chọn (từ album mstudo hoặc dán tên) rồi <b>chép</b> đúng những ảnh đó từ thư mục trên máy sang thư mục mới. Ảnh gốc không bị di chuyển.</p>
+          <div class="card hidden" id="picksCard">
+            <div class="row-between"><h2>Khách đã chọn xong</h2><label class="check inline"><input type="checkbox" id="picksNotify" /> Hiện thông báo khi khách chọn xong</label></div>
+            <p class="hint">Bấm <b>Gom ảnh</b>: app lấy tên ảnh khách chọn, tìm JPG + RAW (kèm .xmp) trong thư mục ảnh của hợp đồng / album trên máy rồi chép vào thư mục con <b>Khach Chon</b> cho thợ chỉnh. Ảnh gốc giữ nguyên.</p>
+            <div id="picksList" class="picks-list"></div>
+          </div>
           <div class="card">
             <h2>1. Danh sách ảnh khách chọn</h2>
             <div class="seg" id="filterMode">
@@ -349,9 +435,11 @@
   </main>
 
   <script src="tools-core.js"></script>
+  <script src="drive-core.js"></script>
   <script src="app.js"></script>
   <script src="tools.js"></script>
   <script src="pro-core.js"></script>
   <script src="pro.js"></script>
+  <script src="drive.js"></script>
 </body>
 </html>

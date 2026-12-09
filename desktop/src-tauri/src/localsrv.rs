@@ -175,12 +175,17 @@ fn thumbable(name: &str) -> bool {
 
 // ─── Ảnh thu nhỏ ───────────────────────────────────────────────────────────
 
-/// Giới hạn số ảnh giải mã cùng lúc (ảnh 45MP giải mã ~135MB RAM).
+/// Giới hạn số ảnh giải mã cùng lúc (ảnh 45MP giải mã ~135MB RAM): theo số
+/// nhân CPU (chừa một nhân cho máy chạy việc khác), tối thiểu 2, tối đa 6.
 struct Sem {
     n: Mutex<usize>,
     cv: Condvar,
 }
-static DECODE: LazyLock<Sem> = LazyLock::new(|| Sem { n: Mutex::new(3), cv: Condvar::new() });
+pub fn decode_slots() -> usize {
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    cores.saturating_sub(1).clamp(2, 6)
+}
+static DECODE: LazyLock<Sem> = LazyLock::new(|| Sem { n: Mutex::new(decode_slots()), cv: Condvar::new() });
 struct Permit;
 fn acquire() -> Permit {
     let mut n = DECODE.n.lock().unwrap();
@@ -323,6 +328,10 @@ pub fn prepare_variants(cache: &Path, path: &Path, fallback: bool) -> Result<Opt
     }
     let _p = acquire();
     let img = decode_oriented(path)?;
+    // Thu về 2048px MỘT lần rồi lấy ảnh 1280/480 từ bản đó: thu nhỏ từ ảnh gốc
+    // 24–45MP mỗi cỡ một lần tốn gấp ba (đo: ~0,84s → ~0,64s mỗi ảnh 24MP).
+    let img = if img.width() > THUMB_VIEW || img.height() > THUMB_VIEW { img.thumbnail(THUMB_VIEW, THUMB_VIEW) } else { img };
+    drop(_p);
     if !view.exists() {
         write_cache(&view, &encode_jpeg(&img, THUMB_VIEW, quality_for(THUMB_VIEW))?);
     }

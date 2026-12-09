@@ -24,6 +24,7 @@ export const CRONS: CronDef[] = [
   { name: "cleanup-wedding-photos", label: "Dọn ảnh thiệp cưới mồ côi", intervalHours: 168 },
   { name: "cleanup-faces", label: "Chuyển vector khuôn mặt từ database sang kho file", intervalHours: 24 },
   { name: "cleanup-local-thumbs", label: "Dọn ảnh thu nhỏ của hợp đồng đã xoá (album từ máy studio)", intervalHours: 168 },
+  { name: "studio-machine", label: "Báo studio khi máy chủ ảnh tắt quá lâu", intervalHours: 24 },
 ];
 
 /** Trần gói Supabase Free (docs/supabase-usage.md). */

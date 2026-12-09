@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Quyền mặc định cho cửa sổ chính",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-request-user-attention"]
 }

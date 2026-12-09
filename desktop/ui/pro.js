@@ -569,7 +569,7 @@
     : `${EMPTY}: hợp đồng không có thư mục chọn ảnh / giao khách — bấm “Thư mục…” để chọn.`;
   const PUB_ERR = {
     not_main_device: "Máy này không còn là máy chính.",
-    drive_not_connected: "Chưa kết nối Google Drive của studio — kết nối ở trang Đồng bộ & sao lưu, hoặc tắt “Đồng bộ ảnh lên Google Drive của studio”.",
+    drive_not_connected: "Chưa kết nối Google Drive của studio — kết nối ở trang Google Drive, hoặc tắt “Đồng bộ ảnh lên Google Drive của studio”.",
     manual_album_mode: "Hợp đồng này đang ở chế độ “Nhập link ảnh riêng” trên mstudo — không lấy ảnh từ máy được.",
   };
 
@@ -600,16 +600,25 @@
       update(p) { localUI.update(prog.map(p), prog.t0); },
       hide() { /* ẩn khi xong cả album */ },
     };
+    // Phiên tải ảnh thu nhỏ của đợt SAU xin trước trong lúc máy đang xử lý đợt này
+    // (máy chủ mất 1–2 giây mỗi đợt) — CPU không phải ngồi chờ mạng giữa hai đợt.
+    const BATCH = 50;
+    const askSessions = async (part) => {
+      if (!thumbMode) return part.map(() => "");
+      const r = await post("/api/desktop/local/upload-sessions", { ...target, names: part.map((f) => f.name), sections: part.map((f) => f.section || null), roles: part.map((f) => f.role) });
+      if (r.status >= 400) throw new Error(r.j?.error === "mstudo_drive_not_connected" ? "Drive của mstudo chưa kết nối — báo quản trị mstudo." : "Không tạo được phiên tải ảnh thu nhỏ: " + (r.j?.error || r.status));
+      return r.j.sessions || [];
+    };
+    const quiet = (p) => { p.catch(() => {}); return p; }; // lỗi đọc ở lượt await, không báo "unhandled"
+    let nextSessions = quiet(askSessions(need.slice(0, BATCH)));
+    let publishing = null; // lượt đăng dần đang chạy (không chặn đợt kế tiếp)
     try {
-      for (let i = 0; i < need.length; i += 50) {
+      for (let i = 0; i < need.length; i += BATCH) {
         if (localStop) throw new Error("Đã dừng.");
-        const part = need.slice(i, i + 50);
-        let sessions = part.map(() => "");
-        if (thumbMode) {
-          const r = await post("/api/desktop/local/upload-sessions", { ...target, names: part.map((f) => f.name), sections: part.map((f) => f.section || null), roles: part.map((f) => f.role) });
-          if (r.status >= 400) throw new Error(r.j?.error === "mstudo_drive_not_connected" ? "Drive của mstudo chưa kết nối — báo quản trị mstudo." : "Không tạo được phiên tải ảnh thu nhỏ: " + (r.j?.error || r.status));
-          sessions = r.j.sessions || [];
-        }
+        const part = need.slice(i, i + BATCH);
+        const sessions = await nextSessions;
+        const after = need.slice(i + BATCH, i + 2 * BATCH);
+        nextSessions = after.length ? quiet(askSessions(after)) : Promise.resolve([]);
         const jobs = part.map((f, n) => ({ src: f.path, dst_dir: sessions[n] || "", name: f.name }));
         const res = await S.runTask("local-" + key, ui, title, "local_prepare", { jobs: thumbMode ? jobs.filter((x) => x.dst_dir) : jobs });
         prog.next(part.length, part.reduce((a, f) => a + (Number(f.size) || 0), 0));
@@ -617,17 +626,23 @@
           const f = part.find((x) => x.path === r.src);
           if (f && r.status !== "error" && (!thumbMode || r.dest)) known[f.local_id] = { id: thumbMode ? r.dest : "cache", size: f.size, mtime: f.mtime, ...(thumbMode && f.section ? { section: f.section } : {}) };
         }
+        // Lưu ngay sau mỗi đợt: tắt máy / mất điện giữa chừng thì lần đăng sau
+        // (tự đăng lại mỗi 4 phút, hoặc bấm tay) làm tiếp từ đợt chưa xong.
+        thumbs[key] = known; saveThumbs(thumbs);
         if (res.some((r) => r.error === "cancelled")) throw new Error("Đã dừng.");
         // Đăng dần: ảnh xong tới đâu lên album tới đó (lỗi lượt này thì thôi, lượt sau / cuối đăng lại).
-        if (onBatch && i + 50 < need.length) {
-          thumbs[key] = known; saveThumbs(thumbs);
-          try {
-            const note = await onBatch(known, need.length - (i + part.length));
-            if (typeof note === "string") { liveNote = note; setTitle(); }
-          } catch (e) { console.warn("đăng dần", e); }
+        // Chạy song song với đợt kế tiếp; lượt trước chưa xong thì bỏ qua lượt này.
+        if (onBatch && i + BATCH < need.length && !publishing) {
+          const left = need.length - (i + part.length);
+          publishing = Promise.resolve(onBatch({ ...known }, left))
+            .then((note) => { if (typeof note === "string") { liveNote = note; setTitle(); } })
+            .catch((e) => console.warn("đăng dần", e))
+            .finally(() => { publishing = null; });
         }
       }
     } finally {
+      // Lượt đăng dần còn chạy phải xong TRƯỚC lượt đăng cuối, kẻo nó ghi đè danh sách đủ.
+      if (publishing) await publishing;
       localBusy = false;
       localUI.hide();
       thumbs[key] = known; saveThumbs(thumbs);
@@ -641,6 +656,8 @@
     for (const sc of scans) {
       let files = [];
       try { files = await invoke("media_scan", { path: sc.abs, recursive: !!sc.sub, withMeta: false }); } catch { files = []; }
+      // Bản ảnh khách chọn đã gom cho thợ chỉnh (thư mục “Khach Chon”) — không đăng lại vào album.
+      files = files.filter((f) => !window.ToolsCore.inPickDir(f.path));
       // sub: thư mục tự chọn → thư mục con thành mục album (tên mục gốc = tên thư mục).
       out.push({ dir: sc.dir, role: sc.role, files, rootName: sc.sub ? String(sc.abs).split(/[\\/]/).filter(Boolean).pop() || "Ảnh" : null });
     }
@@ -677,7 +694,7 @@
     const custom = cfg.local.custom[c.id];
     const base = cfg.mediaDir ? join(cfg.mediaDir, ...(plan.pathSegments || [])) : null;
     if (!base && !(custom && (custom.selection || custom.delivery))) {
-      throw new Error("Chưa có thư mục ảnh — chọn thư mục gốc ở trang Đồng bộ & sao lưu, hoặc bấm “Thư mục…” để chọn riêng cho hợp đồng này.");
+      throw new Error("Chưa có thư mục ảnh — chọn thư mục gốc ở trang Google Drive, hoặc bấm “Thư mục…” để chọn riêng cho hợp đồng này.");
     }
     const thumbMode = plan.driveSync === false;
     const { scans, roots } = P.contractSources({ tree: plan.tree, thumbMode, base, custom, join });
@@ -713,7 +730,7 @@
       ];
     };
     const send = (list, pending) => post("/api/desktop/local/publish", { contractId: c.id, files: list, create: !!manual, thumbRoles, pending });
-    // Album lớn: ảnh xong tới đâu lên album tới đó (P.livePublisher: lượt đầu ngay, sau đó ~1 phút/lượt),
+    // Album lớn: ảnh xong tới đâu lên album tới đó (P.livePublisher: lượt đầu ngay, sau đó ~20 giây/lượt),
     // kèm số ảnh còn lại theo vai để trang khách báo "đang tải thêm N ảnh".
     const live = P.livePublisher(async (known, left) => {
       const list = listOf(known);
@@ -921,6 +938,24 @@
     if (prevTick) prevTick();
     localAuto();
   };
+
+  // Máy chính gửi tình trạng lên web mỗi 5 phút (trang MStudo Desktop › Máy studio;
+  // máy im quá lâu → máy chủ báo chủ studio).
+  async function reportStatus() {
+    if (!cfg.token || !cfg.local.secret) return;
+    const st = await invoke("local_status").catch(() => null);
+    const dp = cfg.mediaDir || cfg.dir;
+    const disk = dp ? await invoke("disk_space", { path: dp }).catch(() => null) : null;
+    let queue = 0;
+    try { queue = JSON.parse(localStorage.getItem("drvQueues") || "[]").reduce((a, q) => a + ((q && q.items) || []).length, 0); } catch { /* hỏng */ }
+    await post("/api/desktop/local/status", {
+      version: APP_VERSION, tunnel: st?.connected ? "connected" : st?.running ? "down" : "off",
+      served: st?.served || 0, uptimeS: st?.uptime_s || 0, albums: st?.albums || 0,
+      syncAt: cfg.lastDriveSync || null, queue, diskFree: disk?.free ?? null, diskTotal: disk?.total ?? null,
+    }).catch(() => {});
+  }
+  setTimeout(reportStatus, 30_000);
+  setInterval(reportStatus, 5 * 60_000);
 
   // Mở app: bật lại máy chủ ảnh + cloudflared nếu máy này là máy chính.
   if (cfg.local.secret && cfg.token) {
