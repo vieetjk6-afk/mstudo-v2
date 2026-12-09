@@ -235,7 +235,7 @@ table.kv td { padding: 5px 0; color: var(--ink); word-break: break-word; }
 .form-modal label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 4px; }
 .folder-pick { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .folder-pick .muted { font-size: 12px; word-break: break-all; }
-.rec-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex-shrink: 0; }
+.rec-actions { display: flex; flex-direction: column; gap: 6px; align-items: start; flex-shrink: 0; }
 .rec-actions .btn { white-space: nowrap; }
 
 /* ── 1.4.3: chọn giao diện + bố cục màn hình rộng ───────────────────────── */
@@ -273,8 +273,10 @@ code, .folder-path { color: var(--ink); }
 /* Màn hình rộng: các thẻ Album từ máy studio xếp 2 cột cho đỡ trống. */
 @media (min-width: 1500px) {
   .page { max-width: 1320px; }
-  #page-local .local-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-  #page-local .local-grid > .card { margin-bottom: 0; }
+  #page-local .local-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+  #page-local .local-col { display: flex; flex-direction: column; gap: 16px; }
+  #page-local .local-col > .card { margin-bottom: 0; }
+  #page-local .local-col > .card:last-child { flex: 1; }
 }
 .local-grid { margin-bottom: 16px; }
 .item .row-gap .select { width: auto; min-width: 170px; }

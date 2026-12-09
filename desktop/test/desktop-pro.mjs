@@ -337,6 +337,7 @@ const ptree = [{ rel: "", entries: [{ name: "A.JPG", size: 5, mtime_ms: 1 }, { n
 check("thư mục liên kết / tải thư mục lên theo loại file", ["jpg", "raw", "both", undefined].map((k) => DC.pairPlan(ptree, {}, 1e13, 0, k).files.map((f) => f.name)),
   [["A.JPG", "v.mp4"], ["A.CR3", "A.xmp", "v.mp4"], ["A.JPG", "A.CR3", "A.xmp", "v.mp4"], ["A.JPG", "A.CR3", "A.xmp", "v.mp4"]]);
 check("thư mục liên kết dùng tuỳ chọn loại file", (djs.match(/pairPlan\(tree, .*cfg\.driveKinds\)/g) || []).length, 2);
+check("trang Album từ máy studio có chọn loại ảnh (chung cfg.driveKinds)", /id="localKinds"/.test(rd("../ui/index.html")) && /#driveKinds button, #localKinds button/.test(djs), true);
 const mixLocal = P.publishFiles([{ dir: "JPG Goc", role: "selection", files: [
   { name: "A.JPG", rel: "A.JPG", kind: "photo", size: 1, mtime_ms: 1, path: "x/A.JPG" }, { name: "A.CR3", rel: "A.CR3", kind: "raw", size: 1, mtime_ms: 1, path: "x/A.CR3" },
   { name: "A.xmp", rel: "A.xmp", kind: "sidecar", size: 1, mtime_ms: 1, path: "x/A.xmp" }] }], { now: 1e13 });
