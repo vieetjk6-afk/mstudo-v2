@@ -1,5 +1,5 @@
 import "server-only";
-import { imageDims } from "./image";
+import { imageDims, vietqrFromImageUrl, vietqrPayload } from "./image";
 import type { PersonalSession } from "./config";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -177,35 +177,76 @@ type ImageAttachment = {
  * gửi được link. Tự đo kích thước rồi đưa buffer kèm metadata thì không cần
  * thư viện nào, cũng không đụng tới đĩa.
  *
- * Tải hỏng / quá nặng / không đọc được kích thước thì trả `error` để người gọi
- * còn nói được vì sao thiếu ảnh; khi đó tin vẫn gửi dạng văn bản (link ảnh đã
- * nằm sẵn trong nội dung).
+ * Tải hỏng / quá nặng / không đọc được kích thước thì trả `error` — người gọi
+ * (qrAttachment) khi đó tự vẽ mã QR thay thế.
  */
 async function fetchImageAttachment(
   url: string
 ): Promise<{ attachment: ImageAttachment } | { error: string }> {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 10_000);
+  // Ngắn thôi: tải hỏng còn tự vẽ QR được, không bắt người bấm chờ lâu.
+  const timer = setTimeout(() => ctl.abort(), 6_000);
   try {
-    const res = await fetch(url, { signal: ctl.signal, cache: "no-store" });
+    const res = await fetch(url, {
+      signal: ctl.signal,
+      cache: "no-store",
+      // Không có User-Agent, một số CDN trả 403 cho máy chủ.
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; mstudo/1.0)", Accept: "image/png,image/*" },
+    });
     if (!res.ok) return { error: `http_${res.status}` };
     const data = Buffer.from(await res.arrayBuffer());
-    if (!data.length) return { error: "empty" };
-    if (data.length > MAX_IMAGE_BYTES) return { error: "too_large" };
-    const dims = imageDims(data);
-    if (!dims) return { error: "unreadable_image" };
-    return {
-      attachment: {
-        data,
-        filename: `qr.${dims.ext}`,
-        metadata: { totalSize: data.length, width: dims.width, height: dims.height },
-      },
-    };
+    return packImage(data);
   } catch (e: any) {
     return { error: e?.name === "AbortError" ? "timeout" : e?.message || "fetch_failed" };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function packImage(data: Buffer): { attachment: ImageAttachment } | { error: string } {
+  if (!data.length) return { error: "empty" };
+  if (data.length > MAX_IMAGE_BYTES) return { error: "too_large" };
+  const dims = imageDims(data);
+  if (!dims) return { error: "unreadable_image" };
+  return {
+    attachment: {
+      data,
+      filename: `qr.${dims.ext}`,
+      metadata: { totalSize: data.length, width: dims.width, height: dims.height },
+    },
+  };
+}
+
+/**
+ * Tự vẽ mã VietQR thành PNG ngay trên máy chủ (xem vietqrPayload ở ./image).
+ * Dùng khi tải ảnh từ img.vietqr.io hỏng — trước đây là lúc tin rơi về dạng chỉ
+ * có link. Mã tự vẽ không có logo/chữ như ảnh VietQR nhưng app ngân hàng nào
+ * cũng quét được, đúng số tiền và nội dung.
+ */
+async function localQrAttachment(url: string): Promise<{ attachment: ImageAttachment } | { error: string }> {
+  const qr = vietqrFromImageUrl(url);
+  if (!qr) return { error: "not_vietqr" };
+  try {
+    const QRCode = (await import("qrcode")).default;
+    const png = await QRCode.toBuffer(vietqrPayload(qr), {
+      type: "png",
+      width: 720,
+      margin: 3,
+      errorCorrectionLevel: "M",
+    });
+    return packImage(png);
+  } catch (e: any) {
+    return { error: e?.message || "qr_render_failed" };
+  }
+}
+
+/** Ảnh VietQR đẹp (có logo, số tiền) nếu tải được; không thì tự vẽ mã QR. */
+async function qrAttachment(url: string): Promise<{ attachment: ImageAttachment } | { error: string }> {
+  const remote = await fetchImageAttachment(url);
+  if ("attachment" in remote) return remote;
+  const local = await localQrAttachment(url);
+  if ("attachment" in local) return local;
+  return { error: `${remote.error}+${local.error}` };
 }
 
 /**
@@ -246,7 +287,7 @@ export async function sendPersonalText(
 
   let imageError: string | undefined;
   if (imageUrl) {
-    const img = await fetchImageAttachment(imageUrl);
+    const img = await qrAttachment(imageUrl);
     if ("attachment" in img) {
       try {
         await api.sendMessage({ msg: text, attachments: [img.attachment] }, uid, ThreadType.User);

@@ -3,6 +3,7 @@ import type { TemplateProps } from "../../shared";
 import { alpha, contrast, ensureContrast, mix, safeHex } from "@/lib/wedding-palette";
 import PhotoViewer from "./PhotoViewer";
 import { Ambient, MapBox, MonthCalendar, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // BÌA TẠP CHÍ — thiệp cưới dựng như một số tạp chí đặc biệt
@@ -233,7 +234,7 @@ export default function TapChiTemplate({ inv, wishes, guest }: TemplateProps) {
                 </div>
               )}
               <div style={{ fontFamily: SANS, fontSize: 13, fontWeight: 700, letterSpacing: ".14em", textTransform: "uppercase", color: P.ink }}>Trân trọng kính mời</div>
-              <div style={{ fontFamily: HAND, fontSize: 36, color: P.ink, margin: "6px 0 2px" }}>{d.guest || "Bạn và Gia Đình"}</div>
+              <div style={{ ...GUEST_NAME, fontSize: 22, color: P.ink, margin: "6px 0 2px" }}>{d.guest || "Bạn và Gia Đình"}</div>
               <div style={{ fontFamily: SANS, fontSize: 11, fontWeight: 600, letterSpacing: ".1em", textTransform: "uppercase", color: P.muted, lineHeight: 1.7 }}>Đến dự buổi tiệc chung vui<br />cùng gia đình chúng tôi</div>
               <div style={{ fontFamily: PLAY, fontSize: 36, lineHeight: 1.12, color: P.ink, marginTop: 18 }}>
                 {d.groom}<div style={{ fontFamily: HAND, fontSize: 30, lineHeight: 1, margin: "4px 0" }}>&amp;</div>{d.bride}

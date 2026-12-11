@@ -1,6 +1,14 @@
 import type { WeddingBank, WeddingConfig, PublicWeddingInvitation } from "@/lib/types";
 import { mapOpenHref } from "@/lib/site-map";
 
+/**
+ * Font cho TÊN KHÁCH MỜI trên thiệp. Chữ viết tay (Great Vibes / Dancing Script)
+ * đẹp nhưng tên tiếng Việt có dấu đọc rất khó — khách mở thiệp phải nhận ra
+ * ngay tên mình — nên mọi mẫu dùng chung một kiểu chữ không chân, đậm vừa.
+ */
+export const GUEST_NAME_FONT = "var(--font-be-vietnam), system-ui, sans-serif";
+export const GUEST_NAME = { fontFamily: GUEST_NAME_FONT, fontWeight: 600, letterSpacing: ".01em" } as const;
+
 export type Wish = { guest_name: string; wish: string; created_at: string };
 
 export type TemplateProps = { inv: PublicWeddingInvitation; wishes: Wish[]; guest?: string };
@@ -49,13 +57,13 @@ const initialOf = (s?: string) => (s || "").trim().split(/\s+/).pop()?.charAt(0)
 
 /**
  * Khối "lời mời + TÊN KHÁCH MỜI" — nằm TRONG nội dung thiệp (cuộn theo trang,
- * không cố định). Đặt sau phần "Ngày trọng đại" của mỗi mẫu. Tên dùng font viết tay.
+ * không cố định). Đặt sau phần "Ngày trọng đại" của mỗi mẫu. Tên dùng font không chân cho dễ đọc (GUEST_NAME).
  */
 export function GuestBlock({ name, label, pal, dark }: { name: string; label: string; pal: FullPal; dark?: boolean }) {
   return (
     <section style={{ padding: "44px 20px", textAlign: "center", background: dark ? "rgba(255,255,255,.06)" : `${pal.accent}12`, borderTop: `1px solid ${pal.border}`, borderBottom: `1px solid ${pal.border}` }}>
       <p style={{ fontFamily: "var(--font-cormorant), serif", fontSize: 12.5, letterSpacing: ".24em", textTransform: "uppercase", color: pal.accent }}>{label}</p>
-      <p style={{ fontFamily: "var(--font-hand), cursive", fontSize: 46, lineHeight: 1.08, color: dark ? "#ffffff" : pal.text, margin: "6px 0 12px" }}>{name}</p>
+      <p style={{ ...GUEST_NAME, fontSize: 28, lineHeight: 1.3, color: dark ? "#ffffff" : pal.text, margin: "6px 0 12px" }}>{name}</p>
       <span style={{ display: "inline-block", width: 60, height: 1, background: pal.accent, opacity: 0.6 }} />
     </section>
   );

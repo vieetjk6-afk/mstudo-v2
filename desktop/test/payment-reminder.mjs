@@ -15,7 +15,7 @@
  * Nạp thẳng code thật ở src/lib/.
  */
 import { instalmentReminderMessage } from "../../src/lib/zalo/messages.ts";
-import { safeImageUrl, imageDims } from "../../src/lib/zalo/image.ts";
+import { safeImageUrl, imageDims, crc16, vietqrPayload, vietqrFromImageUrl } from "../../src/lib/zalo/image.ts";
 
 let fail = 0;
 const check = (name, got, want) => {
@@ -96,6 +96,28 @@ check("đọc đúng cỡ ảnh JPEG", imageDims(jpg), { width: 640, height: 480
 check("không phải ảnh → null (để lùi về gửi văn bản)", imageDims(Buffer.from("<html>không phải ảnh</html>")), null);
 check("buffer rỗng → null", imageDims(Buffer.alloc(0)), null);
 check("PNG cụt đầu → null", imageDims(png.subarray(0, 12)), null);
+
+
+// ── Tự dựng mã VietQR khi tải ảnh từ img.vietqr.io hỏng ──
+check("CRC-16/CCITT-FALSE chuẩn", crc16("123456789"), "29B1");
+check("đọc lại URL ảnh VietQR", vietqrFromImageUrl(QR), { bin: "970436", account: "0123456789", amount: 15000000, addInfo: "HD26 D2" });
+check("URL không phải VietQR → null", vietqrFromImageUrl("https://evil.example/image/970436-1-compact2.png"), null);
+check("URL VietQR sai dạng → null", vietqrFromImageUrl("https://img.vietqr.io/khac.png"), null);
+{
+  const p = vietqrPayload({ bin: "970422", account: "076767676", amount: 5000000, addInfo: "MS7WKAVV2T HD-09-2026-005" });
+  check(
+    "chuỗi VietQR đúng cấu trúc NAPAS",
+    p.slice(0, -4),
+    "000201010212" +
+      "3853" + "0010A000000727" + "0123" + "0006970422" + "0109076767676" + "0208QRIBFTTA" +
+      "5303704" + "54075000000" + "5802VN" + "6229" + "0825MS7WKAVV2T HD-09-2026-005" + "6304"
+  );
+  check("CRC cuối chuỗi khớp", p.slice(-4), crc16(p.slice(0, -4)));
+  const p0 = vietqrPayload({ bin: "970422", account: "076767676", amount: 0, addInfo: "" });
+  check("không số tiền → QR tĩnh (11), không trường 54/62", [p0.slice(6, 12), p0.includes("5406"), p0.includes("6229")], ["010211", false, false]);
+  const pv = vietqrPayload({ bin: "970422", account: "1", amount: 1, addInfo: "Đặt cọc  ảnh cưới" });
+  check("nội dung bỏ dấu, gộp khoảng trắng", pv.includes("Dat coc anh cuoi"), true);
+}
 
 console.log(fail === 0 ? "\nTẤT CẢ ĐỀU ĐÚNG" : `\n${fail} kiểm thử SAI`);
 process.exit(fail === 0 ? 0 : 1);

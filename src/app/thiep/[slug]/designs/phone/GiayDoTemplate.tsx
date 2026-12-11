@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // GIẤY DÓ & MỰC NHO — bố cục "tờ giấy dó, ngày cưới cỡ đại"
@@ -74,7 +75,7 @@ export default function GiayDoTemplate({ inv, wishes, guest }: TemplateProps) {
         {d.guest && (
           <div style={{ textAlign: "center" }}>
             <div style={lab}>{d.guestLabel}</div>
-            <div style={{ fontFamily: "var(--font-hand), cursive", fontSize: 42, lineHeight: 1.12, marginTop: 2 }}>{d.guest}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 26, lineHeight: 1.12, marginTop: 2 }}>{d.guest}</div>
           </div>
         )}
 

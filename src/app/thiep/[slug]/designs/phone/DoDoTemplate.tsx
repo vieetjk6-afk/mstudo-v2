@@ -5,6 +5,7 @@ import GiftBox from "./GiftBox";
 import { alpha, ensureContrast, mix, safeHex } from "@/lib/wedding-palette";
 import PhotoViewer from "./PhotoViewer";
 import { Ambient, Letters, MapBox, MonthCalendar, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData, type PhoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // ĐỎ ĐÔ — tối giản đỏ rượu vang trên nền kem
@@ -224,7 +225,7 @@ export default function DoDoTemplate({ inv, wishes, guest }: TemplateProps) {
         <Reveal anim="up">
           <WineCard>
             <div style={{ fontFamily: PLAY, fontSize: 21 }}>Trân trọng kính mời</div>
-            <div style={{ fontFamily: HAND, fontSize: 40, lineHeight: 1.25, color: "#fff", margin: "6px 0 2px", borderBottom: `1px solid ${GOLD}88`, display: "inline-block", padding: "0 10px" }}>
+            <div style={{ ...GUEST_NAME, fontSize: 25, lineHeight: 1.25, color: "#fff", margin: "6px 0 2px", borderBottom: `1px solid ${GOLD}88`, display: "inline-block", padding: "0 10px" }}>
               {d.guest || "Quý khách"}
             </div>
             <div style={{ fontFamily: CORM, fontSize: 16, opacity: 0.85, marginTop: 8 }}>đến chung vui cùng gia đình chúng tôi</div>

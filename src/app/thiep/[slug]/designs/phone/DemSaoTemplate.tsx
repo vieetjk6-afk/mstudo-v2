@@ -5,6 +5,7 @@ import GiftBox from "./GiftBox";
 import { mix, nightPalette } from "@/lib/wedding-palette";
 import PhotoViewer from "./PhotoViewer";
 import { Ambient, MapBox, MonthCalendar, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // ĐÊM SAO — trời sao xanh đêm, chữ viết tay bạc
@@ -158,7 +159,7 @@ export default function DemSaoTemplate({ inv, wishes, guest }: TemplateProps) {
         <Reveal anim="up">
           <Heading kicker="Thư mời" title="Trân Trọng Kính Mời" />
           <Glass style={{ marginTop: 16 }}>
-            <div style={{ fontFamily: HAND, fontSize: 40, color: INK, lineHeight: 1.2 }}>{d.guest || "Quý Khách"}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 25, color: INK, lineHeight: 1.2 }}>{d.guest || "Quý Khách"}</div>
             <div style={{ ...body, marginTop: 4 }}>tới dự bữa tiệc chung vui cùng gia đình chúng tôi</div>
             {d.pair[0] && <Slot src={d.pair[0]} height={190} radius={12} tint="rgba(255,255,255,.06)" fx="zoom develop" style={{ margin: "18px 0 6px" }} />}
             {d.startTime && <div style={{ ...body, marginTop: 14 }}>Vào lúc <span style={{ color: INK, fontSize: 21 }}>{d.startTime.replace(":", " giờ ")}</span></div>}

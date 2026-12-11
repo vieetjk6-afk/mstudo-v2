@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, Letters, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // SONG HỶ — bố cục "thẻ kem lồng trong nền đỏ"
@@ -66,7 +67,7 @@ export default function SongHyTemplate({ inv, wishes, guest }: TemplateProps) {
         {d.guest && (
           <div style={{ textAlign: "center" }}>
             <div style={{ fontSize: 11, letterSpacing: ".3em", textTransform: "uppercase", color: SAND }}>{d.guestLabel}</div>
-            <div style={{ fontFamily: HAND, fontSize: 42, lineHeight: 1.1, marginTop: 2 }}>{d.guest}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 26, lineHeight: 1.1, marginTop: 2 }}>{d.guest}</div>
           </div>
         )}
 

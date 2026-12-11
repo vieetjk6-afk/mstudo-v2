@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, Letters, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // SƠN MÀI — bố cục "hai cột, dải chữ dọc chạy suốt trang"
@@ -78,7 +79,7 @@ export default function SonMaiTemplate({ inv, wishes, guest }: TemplateProps) {
         {d.guest && (
           <div>
             <div style={{ fontSize: 10, letterSpacing: ".3em", textTransform: "uppercase", color: STEEL }}>{d.guestLabel}</div>
-            <div style={{ fontFamily: "var(--font-hand), cursive", fontSize: 40, lineHeight: 1.15, color: INK }}>{d.guest}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 25, lineHeight: 1.15, color: INK }}>{d.guest}</div>
           </div>
         )}
 
