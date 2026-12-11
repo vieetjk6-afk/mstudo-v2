@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, Letters, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // Y2K CHROME — bố cục "màn hình app": thẻ nổi trên nền gradient
@@ -69,7 +70,7 @@ export default function Y2kTemplate({ inv, wishes, guest }: TemplateProps) {
         {d.guest && (
           <div style={{ textAlign: "center" }}>
             <div style={lab}>{d.guestLabel}</div>
-            <div style={{ fontFamily: "var(--font-hand), cursive", fontSize: 40, lineHeight: 1.1 }}>{d.guest}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 25, lineHeight: 1.1 }}>{d.guest}</div>
           </div>
         )}
 

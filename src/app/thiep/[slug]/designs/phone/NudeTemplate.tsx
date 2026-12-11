@@ -4,6 +4,7 @@ import { alpha, contrast, ensureContrast, mix, safeHex } from "@/lib/wedding-pal
 import GiftBox from "./GiftBox";
 import PhotoViewer from "./PhotoViewer";
 import { Ambient, MapBox, MonthCalendar, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // NUDE NGỌT — hồng nude, thẻ NỔI MỀM (neumorphism), chữ tên khổng lồ chồng lớp
@@ -224,7 +225,7 @@ export default function NudeTemplate({ inv, wishes, guest }: TemplateProps) {
         <Reveal anim="up">
           <div style={{ ...soft(P), padding: "30px 18px", textAlign: "center" }}>
             <div style={{ fontFamily: PLAY, fontSize: 24, color: P.muted }}>Trân Trọng Kính Mời</div>
-            <div style={{ display: "inline-block", margin: "12px 0", ...soft(P, true, 999), padding: "6px 26px", fontFamily: HAND, fontSize: 34, color: GOLD }}>{d.guest || "Quý Khách"}</div>
+            <div style={{ display: "inline-block", margin: "12px 0", ...soft(P, true, 999), padding: "6px 26px", ...GUEST_NAME, fontSize: 21, color: GOLD }}>{d.guest || "Quý Khách"}</div>
             <div style={{ fontFamily: SANS, fontSize: 12, fontWeight: 700, letterSpacing: ".1em", textTransform: "uppercase", color: P.ink, lineHeight: 1.7 }}>Tới dự buổi tiệc mừng cưới<br />cùng gia đình</div>
             <div style={{ height: 1, background: alpha(P.ink, 0.15), margin: "20px 0" }} />
             {d.startTime && <div style={{ ...kicker, color: P.ink }}>Vào lúc {d.startTime} {d.date.weekday ? `· ${d.date.weekday}` : ""}</div>}

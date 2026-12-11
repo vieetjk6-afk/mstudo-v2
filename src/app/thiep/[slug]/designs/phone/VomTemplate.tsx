@@ -4,6 +4,7 @@ import { TEMPLATE_ALIASES, getTemplateMeta } from "../../templates";
 import { alpha, lightPalette } from "@/lib/wedding-palette";
 import PhotoViewer from "./PhotoViewer";
 import { Ambient, MapBox, MonthCalendar, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // KHUNG VÒM — một bố cục, MÀU TUỲ CHỌN
@@ -97,7 +98,7 @@ export default function VomTemplate({ inv, wishes, guest }: TemplateProps) {
         <Reveal anim="up">
           <div style={{ ...card, padding: "32px 20px 28px", textAlign: "center" }}>
             <div style={{ ...label, fontSize: 12.5, color: accent }}>Trân trọng kính mời</div>
-            <div style={{ display: "inline-block", margin: "12px 0 8px", border: `1px solid ${accent}`, borderRadius: 999, padding: "4px 20px", fontFamily: HAND, fontSize: 30, color: accent }}>{d.guest || "Bạn và Gia Đình"}</div>
+            <div style={{ display: "inline-block", margin: "12px 0 8px", border: `1px solid ${accent}`, borderRadius: 999, padding: "4px 20px", ...GUEST_NAME, fontSize: 19, color: accent }}>{d.guest || "Bạn và Gia Đình"}</div>
             <div style={{ ...label, letterSpacing: ".16em", lineHeight: 1.8 }}>tới dự bữa tiệc mừng lễ thành hôn<br />của chúng tôi</div>
             <div style={{ fontFamily: SERIF, fontSize: 36, lineHeight: 1.1, color: P.ink, margin: "18px 0" }}>
               {d.groom}<div style={{ fontFamily: HAND, fontSize: 26, color: accent }}>&amp;</div>{d.bride}

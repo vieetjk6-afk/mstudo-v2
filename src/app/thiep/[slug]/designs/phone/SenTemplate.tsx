@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, Letters, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // SEN & KEM — bố cục "ảnh bìa tràn màn hình"
@@ -62,7 +63,7 @@ export default function SenTemplate({ inv, wishes, guest }: TemplateProps) {
           <div style={{ textAlign: "center" }}>
             {rule}
             <div style={{ ...eyebrow, margin: "14px 0 2px" }}>{d.guestLabel}</div>
-            <div style={{ fontFamily: HAND, fontSize: 42, lineHeight: 1.1, color: INK }}>{d.guest}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 26, lineHeight: 1.1, color: INK }}>{d.guest}</div>
             <div style={{ marginTop: 14 }}>{rule}</div>
           </div>
         )}

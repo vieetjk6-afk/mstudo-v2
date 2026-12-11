@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // NEON TICKET — cả tấm thiệp LÀ một chiếc vé
@@ -97,7 +98,7 @@ export default function NeonTemplate({ inv, wishes, guest }: TemplateProps) {
         {d.guest && (
           <div style={{ textAlign: "center", border: "1px dashed rgba(255,45,149,.55)", borderRadius: 8, padding: "12px 10px" }}>
             <div style={{ ...lab, color: PINK }}>{d.guestLabel}</div>
-            <div style={{ fontFamily: "var(--font-hand), cursive", fontSize: 38, lineHeight: 1.1, color: "#fff" }}>{d.guest}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 24, lineHeight: 1.1, color: "#fff" }}>{d.guest}</div>
           </div>
         )}
 

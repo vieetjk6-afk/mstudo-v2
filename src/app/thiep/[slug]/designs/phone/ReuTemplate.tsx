@@ -4,6 +4,7 @@ import FitLine from "../../FitLine";
 import { alpha, contrast, ensureContrast, mix, safeHex } from "@/lib/wedding-palette";
 import PhotoViewer from "./PhotoViewer";
 import { Ambient, MapBox, MonthCalendar, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // XANH RÊU — ảnh tràn viền, trắng tinh và một màu xanh rêu đậm
@@ -113,7 +114,7 @@ export default function ReuTemplate({ inv, wishes, guest }: TemplateProps) {
         <Reveal anim="up">
           <div style={{ textAlign: "center" }}>
             <div style={kicker}>Trân trọng kính mời</div>
-            <div style={{ display: "inline-block", margin: "12px 0", border: `1px solid ${P.text}`, borderRadius: 999, padding: "5px 20px", fontFamily: CORM, fontSize: 20, fontWeight: 600, color: P.text }}>{d.guest || "Bạn và Gia Đình"}</div>
+            <div style={{ display: "inline-block", margin: "12px 0", border: `1px solid ${P.text}`, borderRadius: 999, padding: "5px 20px", ...GUEST_NAME, fontSize: 20, color: P.text }}>{d.guest || "Bạn và Gia Đình"}</div>
             <div style={{ ...kicker, fontSize: 10.5, letterSpacing: ".14em", lineHeight: 1.8 }}>Tới dự bữa tiệc chung vui<br />cùng gia đình chúng tôi</div>
             <div style={{ fontFamily: PLAY, fontSize: 42, lineHeight: 1.15, color: P.text, margin: "20px 0" }}>
               {d.groom}<div style={{ fontFamily: PLAY, fontSize: 26 }}>&amp;</div>{d.bride}

@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, Letters, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // THƯ MỜI NÂU — kiểu "thư mời tiệc cưới" quen thuộc của các mẫu LadiPage
@@ -106,7 +107,7 @@ export default function ThuMoiTemplate({ inv, wishes, guest }: TemplateProps) {
         {d.guest && (
           <div style={{ textAlign: "center" }}>
             <div style={caps}>{d.guestLabel}</div>
-            <div style={{ fontFamily: HAND, fontSize: 44, lineHeight: 1.15, color: accent }}>{d.guest}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 27, lineHeight: 1.15, color: accent }}>{d.guest}</div>
           </div>
         )}
 

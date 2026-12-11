@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, Letters, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // AURORA — bố cục "trục thời gian zig-zag"
@@ -68,7 +69,7 @@ export default function AuroraTemplate({ inv, wishes, guest }: TemplateProps) {
         {d.guest && (
           <div style={{ textAlign: "center" }}>
             <div style={lab}>{d.guestLabel}</div>
-            <div style={{ fontFamily: HAND, fontSize: 42, lineHeight: 1.12, color: DEEP }}>{d.guest}</div>
+            <div style={{ ...GUEST_NAME, fontSize: 26, lineHeight: 1.12, color: DEEP }}>{d.guest}</div>
           </div>
         )}
 

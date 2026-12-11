@@ -181,7 +181,7 @@ export function useZaloSend({
         if (canRemember && typeof res.saved === "boolean") {
           remember(res.saved ? String(res.name || payload.toName || "").trim() || "bạn Zalo" : "");
         }
-        if (res.imageError) setImgWarn("Đã gửi nhưng KHÔNG kèm được ảnh QR — khách bấm link QR trong tin.");
+        if (res.imageError) setImgWarn(`Đã gửi nhưng KHÔNG kèm được ảnh QR (${String(res.imageError).slice(0, 60)}) — khách bấm link QR trong tin.`);
         setTimeout(() => setState(null), 2500);
       } else if (res.error === "recipient_not_found" && !payload.toUid) {
         // Không tìm được theo SĐT (khách tắt tìm-bằng-SĐT / số không đăng ký

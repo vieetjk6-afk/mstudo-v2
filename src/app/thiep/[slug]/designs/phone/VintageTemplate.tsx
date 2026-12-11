@@ -2,6 +2,7 @@ import MusicPlayer from "../../MusicPlayer";
 import type { TemplateProps } from "../../shared";
 import FitLine from "../../FitLine";
 import { Ambient, MapBox, PhoneCountdown, PhoneShell, QuickRsvp, Reveal, Slot, initial, phoneData } from "./kit";
+import { GUEST_NAME } from "../../shared";
 
 // ════════════════════════════════════════════════════════════════════════════
 // HOA LÁ VINTAGE — bố cục "khung viền kép, đối xứng tuyệt đối"
@@ -86,7 +87,7 @@ export default function VintageTemplate({ inv, wishes, guest }: TemplateProps) {
             {d.guest && (
               <>
                 <Orn />
-                <div style={{ fontFamily: HAND, fontSize: 40, lineHeight: 1.12, color: DARK }}>{d.guest}</div>
+                <div style={{ ...GUEST_NAME, fontSize: 25, lineHeight: 1.12, color: DARK }}>{d.guest}</div>
               </>
             )}
 

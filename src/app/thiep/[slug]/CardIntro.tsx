@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { nightPalette, lightPalette } from "@/lib/wedding-palette";
 import { TEMPLATE_ALIASES, getTemplateMeta } from "./templates";
 import FitLine from "./FitLine";
+import { GUEST_NAME } from "./shared";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 
 /**
@@ -131,8 +132,8 @@ export default function CardIntro({
         {name ? label : "Thiệp cưới"}
       </div>
       <FitLine
-        text={name || couple || "Mời bạn"} size={name ? 38 : 30} min={14}
-        style={{ fontFamily: name ? "var(--font-hand), cursive" : serif, lineHeight: 1.12, marginTop: 6 }}
+        text={name || couple || "Mời bạn"} size={name ? 26 : 30} min={14}
+        style={name ? { ...GUEST_NAME, lineHeight: 1.3, marginTop: 8 } : { fontFamily: serif, lineHeight: 1.12, marginTop: 6 }}
       />
       {name && couple && (
         <FitLine text={couple} size={12.5} min={9} style={{ fontFamily: serif, letterSpacing: ".1em", color: a, marginTop: 8 }} />
