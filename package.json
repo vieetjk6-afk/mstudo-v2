@@ -46,6 +46,7 @@
     "test:wedding-plan-export": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/wedding-plan-export.mjs",
     "test:lunar": "node --experimental-strip-types desktop/test/lunar.mjs",
     "test:ui-version": "node --experimental-strip-types desktop/test/ui-version.mjs",
+    "test:nav-history": "node --experimental-strip-types desktop/test/nav-history.mjs",
     "test:nav-pins": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/nav-pins.mjs",
     "test:wedding-palette": "node --experimental-strip-types desktop/test/wedding-palette.mjs",
     "test:missing-column": "node --experimental-strip-types desktop/test/missing-column.mjs",

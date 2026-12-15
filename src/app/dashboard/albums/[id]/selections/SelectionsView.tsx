@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import {
   ArrowLeft,
   Copy,
@@ -46,12 +46,13 @@ function SelectionsViewV1({
 
   return (
     <div className="animate-fade-in">
-      <Link
+      <BackLink
         href={`/dashboard/albums/${album.id}`}
+        text={t("back")}
         className="mb-4 inline-flex items-center gap-1 text-sm text-accent-muted hover:text-accent"
       >
-        <ArrowLeft size={15} /> {t("back")}
-      </Link>
+        <ArrowLeft size={15} />
+      </BackLink>
       <div className="mb-8 flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-light text-accent">
           {t("customerSelections")} — {album.title}

@@ -5,6 +5,7 @@ import DateInput from "@/components/DateInput";
 import { fmtDate, fmtDateLunar, fmtDateTime } from "@/lib/date";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { intakeViewHref } from "@/lib/notifications";
 import { cleanIntakeLocation, intakeDirections } from "@/lib/intake-text";
 import {
@@ -366,14 +367,14 @@ function ContractEditorV1(props: ContractEditorProps) {
           Đúng hàng đầu của bản thiết kế: mã hợp đồng chữ đơn cách, pill trạng
           thái chấm tròn, tên HĐ 21px/750, nhóm nút dồn về phải. */}
       <div className="mb-3.5 flex flex-wrap items-center gap-3">
-        <Link
+        <BackLink
           href="/dashboard/studio/contracts"
-          aria-label="Về danh sách hợp đồng"
+          label="Về danh sách hợp đồng"
           className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px]"
           style={{ border: "1px solid var(--bd)", background: "var(--sf)" }}
         >
           <ArrowLeft size={18} />
-        </Link>
+        </BackLink>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="text-[11.5px] font-bold" style={{ color: "var(--tx3)", fontFamily: "ui-monospace, monospace" }}>

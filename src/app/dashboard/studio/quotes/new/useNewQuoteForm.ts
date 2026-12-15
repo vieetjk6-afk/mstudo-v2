@@ -10,6 +10,7 @@ import { depositRatio } from "@/lib/quote-deposit";
 import { fmtDate } from "@/lib/date";
 import { makeListLabel } from "@/lib/pricelist-label";
 import type { QuickDraft } from "@/lib/contract-quick";
+import { willReplace } from "@/lib/nav-history";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Phần LOGIC dùng chung của màn Tạo báo giá — bản cũ (NewQuoteForm) và giao
@@ -288,7 +289,9 @@ export function useNewQuoteForm({ ownerId, branchId = null, services = [], price
       if (fromBooking) {
         await supabase.from("studio_bookings").update({ status: "handled" }).eq("id", fromBooking.id).in("status", ["new", "pending", "accepted"]);
       }
-      router.push(`/dashboard/studio/quotes/${quote.id}${mode === "send" ? "?send=1" : ""}`);
+      // replace: form tạo mới không nằm lại trong lịch sử (xem @/lib/nav-history).
+      willReplace();
+      router.replace(`/dashboard/studio/quotes/${quote.id}${mode === "send" ? "?send=1" : ""}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Lỗi không xác định");
       setSaving(null);

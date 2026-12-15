@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Copy, ExternalLink, FileText, Heart, HeartOff, ListChecks,
   MessageSquareText, Radio, Trash2, Unplug, Users,
@@ -119,9 +120,9 @@ export default function SelectionsV2(props: SelectionsProps) {
 
   return (
     <Stack>
-      <Link href={`/dashboard/albums/${album.id}`} className="inline-flex w-fit max-w-full items-center gap-1.5 truncate text-[13px] font-medium" style={{ color: "var(--tx3)" }}>
-        <ArrowLeft size={15} className="flex-none" /> <span className="truncate">{album.title}</span>
-      </Link>
+      <BackLink href={`/dashboard/albums/${album.id}`} text={album.title} textClassName="truncate" className="inline-flex w-fit max-w-full items-center gap-1.5 truncate text-[13px] font-medium" style={{ color: "var(--tx3)" }}>
+        <ArrowLeft size={15} className="flex-none" />
+      </BackLink>
 
       <PageHead
         title="Lựa chọn của khách"

@@ -50,6 +50,7 @@ import { normalizeAlbumMode, type AlbumMode } from "@/lib/album-mode";
 import { depositByPercent } from "@/lib/quote-deposit";
 import { syncPlanToTotal } from "@/lib/contract-lines";
 import { PHONE_HINT, keyDigits, passcodeValid, randomPasscode, withPasscodeHint } from "@/lib/portal-key";
+import { willReplace } from "@/lib/nav-history";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    LOGIC CHUNG của màn chi tiết hợp đồng — bản cũ (ContractEditor) và bản mới
@@ -2068,7 +2069,9 @@ export function useContractEditor(props: ContractEditorProps) {
       toast(`Lỗi: ${error.message}`);
       return;
     }
-    router.push("/dashboard/studio/contracts");
+    // replace: hợp đồng đã xoá thì bấm back không được quay về trang của nó.
+    willReplace();
+    router.replace("/dashboard/studio/contracts");
   }
 
   const openRequests = requests.filter((r) => r.status === "open");

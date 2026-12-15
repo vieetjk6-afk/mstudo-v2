@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { fmtDateTime, fmtDate } from "@/lib/date";
 import DateInput from "@/components/DateInput";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { ArrowLeft, Copy, ExternalLink, Plus, Trash2, Lock, LockOpen, Send, FileSignature, X, Check, Save, Tag, CloudOff, Printer } from "lucide-react";
 import { vnd, QUOTE_STATUS_LABEL, type QuoteStatus } from "@/lib/types";
 import { quoteExpiryLabel, isQuoteExpired } from "@/lib/quote-expiry";
@@ -33,7 +34,7 @@ function QuoteEditorV1(props: QuoteEditorProps) {
     <div className="space-y-6" data-testid="quote-edit-page">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Link href="/dashboard/studio/quotes" aria-label="Quay lại danh sách báo giá" className="btn-ghost px-2 py-1.5"><ArrowLeft size={14} /></Link>
+          <BackLink href="/dashboard/studio/quotes" label="Về danh sách báo giá" className="btn-ghost px-2 py-1.5"><ArrowLeft size={14} /></BackLink>
           <div>
             <h1 className="font-serif text-2xl font-medium">{quote.title}</h1>
             <p className="text-xs" style={{ color: "var(--text3)" }}>

@@ -32,6 +32,7 @@ import { draftTotal, missingFields, type QuickDraft } from "@/lib/contract-quick
 import { crewClashes, type DayContract, type DayCrewRow } from "@/lib/contract-conflicts";
 import { isMissingColumn, withoutColumn } from "@/lib/missing-column";
 import { keyDigits, passcodeValid, randomPasscode } from "@/lib/portal-key";
+import { willReplace } from "@/lib/nav-history";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Phần LOGIC dùng chung của màn Tạo hợp đồng — bản cũ (NewContractForm) và
@@ -937,7 +938,10 @@ export function useNewContractForm({
       // Vẫn mở màn chi tiết sau một nhịp để họ đọc được thông báo rồi tự đi tiếp
       // — hợp đồng đã tồn tại, giữ họ lại ở form chỉ khiến họ bấm Lưu lần nữa
       // và tạo ra hợp đồng trùng.
-      setTimeout(() => router.push(`/dashboard/studio/contracts/${data.id}`), 2500);
+      setTimeout(() => {
+        willReplace();
+        router.replace(`/dashboard/studio/contracts/${data.id}`);
+      }, 2500);
       return;
     }
 
@@ -969,7 +973,10 @@ export function useNewContractForm({
     // "Tạo & gửi khách ký" mở thẳng tab Gửi khách & ký ở màn chi tiết; "Lưu
     // nháp" mở tab Thông tin. Hợp đồng vẫn ở trạng thái nháp cho tới khi studio
     // bấm gửi thật — không tự đánh dấu "đã gửi" thay người dùng.
-    router.push(`/dashboard/studio/contracts/${data.id}${mode === "send" ? "?tab=send" : ""}`);
+    // replace: form tạo mới không nằm lại trong lịch sử — "← Quay lại" ở màn
+    // chi tiết về trang trước form (danh sách, lịch…), không về form trống.
+    willReplace();
+    router.replace(`/dashboard/studio/contracts/${data.id}${mode === "send" ? "?tab=send" : ""}`);
   }
 
   return {

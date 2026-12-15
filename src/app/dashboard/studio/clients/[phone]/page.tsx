@@ -1,4 +1,5 @@
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/fetch-all-rows";
@@ -97,9 +98,9 @@ export default async function ClientDetail(props: { params: Promise<{ phone: str
 
   return (
     <div className="page-in">
-      <Link href="/dashboard/studio/clients" className="mb-5 inline-flex items-center gap-1.5 text-sm" style={{ color: "var(--text3)" }}>
-        <ArrowLeft size={15} /> Khách hàng
-      </Link>
+      <BackLink href="/dashboard/studio/clients" text="Khách hàng" className="mb-5 inline-flex items-center gap-1.5 text-sm" style={{ color: "var(--text3)" }}>
+        <ArrowLeft size={15} />
+      </BackLink>
       <h1 className="font-serif text-3xl font-medium">{name}</h1>
       <p className="mt-1 text-sm" style={{ color: "var(--text2)" }}>
         {phone || "—"}{email ? ` · ${email}` : ""}{source ? ` · ${LEAD_SOURCE_LABEL[source] || source}` : ""}

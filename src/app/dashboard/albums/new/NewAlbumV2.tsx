@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { ArrowLeft, ArrowRight, FolderOpen, Plus, Send, Zap } from "lucide-react";
 import { Field, PageHead, Stack, btn, inputCls } from "@/components/v2/kit";
 import { useNewAlbum } from "./useNewAlbum";
@@ -16,9 +17,9 @@ export default function NewAlbumV2() {
   const { title, setTitle, loading, error, create } = useNewAlbum();
   return (
     <Stack className="mx-auto w-full max-w-[640px]">
-      <Link href="/dashboard/albums" className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium" style={{ color: "var(--tx3)" }}>
-        <ArrowLeft size={15} /> Thư viện album
-      </Link>
+      <BackLink href="/dashboard/albums" text="Thư viện album" className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium" style={{ color: "var(--tx3)" }}>
+        <ArrowLeft size={15} />
+      </BackLink>
 
       <PageHead title="Album mới" desc="Đặt tên trước, thêm ảnh và gửi khách ở bước sau." />
 

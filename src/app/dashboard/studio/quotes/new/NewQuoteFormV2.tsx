@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import {
   ArrowLeft,
   CircleAlert,
@@ -166,9 +167,9 @@ export default function NewQuoteFormV2(props: NewQuoteFormProps) {
               ))}
             </ol>
             <div className="mt-1.5 border-t px-1 pt-1.5" style={{ borderColor: "var(--bd2)" }}>
-              <Link href="/dashboard/studio/quotes" className={btn("ghost", "sm", "w-full justify-start")}>
-                <ArrowLeft size={15} /> Về danh sách báo giá
-              </Link>
+              <BackLink href="/dashboard/studio/quotes" text="Về danh sách báo giá" className={btn("ghost", "sm", "w-full justify-start")}>
+                <ArrowLeft size={15} />
+              </BackLink>
             </div>
           </div>
         </nav>
