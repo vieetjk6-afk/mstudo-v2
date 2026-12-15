@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import EditRequestsCard from "./EditRequestsCard";
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import {
   ArrowLeft,
   RefreshCw,
@@ -120,14 +121,14 @@ function AlbumEditorV1({
           Đúng hàng đầu của bản thiết kế; nút phụ dồn phải, nút chính là link
           gửi khách. Vẫn wrap được vì trên điện thoại hàng này dài hơn màn. */}
       <div className="mb-3.5 flex flex-wrap items-center gap-3">
-        <Link
+        <BackLink
           href="/dashboard/albums"
-          aria-label="Về thư viện album"
+          label="Về thư viện album"
           className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px]"
           style={{ border: "1px solid var(--bd)", background: "var(--sf)" }}
         >
           <ArrowLeft size={18} />
-        </Link>
+        </BackLink>
         <div className="min-w-0">
           <h1 className="truncate text-[19px] font-bold" style={{ letterSpacing: "-.4px" }}>{form.title}</h1>
           <p className="mt-px truncate text-[11.5px]" style={{ color: "var(--tx3)" }}>

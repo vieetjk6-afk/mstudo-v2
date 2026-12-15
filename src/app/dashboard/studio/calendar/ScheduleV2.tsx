@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useViewMemory } from "@/lib/use-view-memory";
 import Link from "next/link";
 import { AlertCircle, CalendarClock, CalendarDays, Check, DoorOpen, FileText, Plus, Trash2, UsersRound } from "lucide-react";
 import { Avatar, Badge, Callout, Card, Empty, Field, Progress, btn, inputCls } from "@/components/v2/kit";
@@ -49,6 +50,12 @@ export default function ScheduleV2(props: SchedulePageProps) {
   useEffect(() => {
     if (window.innerWidth < 640) setView("list");
   }, []);
+  // Bấm vào hợp đồng rồi "← Quay lại" → về đúng tuần/tháng/chế độ đang xem.
+  useViewMemory("cal-schedule", { view, month, week: weekStart }, (v) => {
+    if (v.view) setView(v.view);
+    if (v.month) setMonth(v.month);
+    if (v.week) s.setWeekAnchor(v.week);
+  });
 
   const byMonth = view !== "week";
   const monthDays = useMemo(() => {

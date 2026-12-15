@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLang } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
+import { willReplace } from "@/lib/nav-history";
 
 /* Phần LOGIC dùng chung của trang "Album mới" chỉ cần tên (bản cũ page.tsx và
    bản mới NewAlbumV2): tạo album nháp rồi mở trang album để thêm ảnh. */
@@ -54,7 +55,9 @@ export function useNewAlbum() {
       setLoading(false);
       return;
     }
-    router.push(`/dashboard/albums/${data.id}`);
+    // replace: form tạo mới không nằm lại trong lịch sử (xem @/lib/nav-history).
+    willReplace();
+    router.replace(`/dashboard/albums/${data.id}`);
   }
 
   return { t, title, setTitle, loading, error, create };

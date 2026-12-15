@@ -20,6 +20,7 @@ import {
 import { activeBulkDiscount, safeDeposit } from "@/lib/quote-lines";
 import { depositRatio } from "@/lib/quote-deposit";
 import { quoteExpiryFrom } from "@/lib/quote-expiry";
+import { willReplace } from "@/lib/nav-history";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Phần LOGIC dùng chung của màn Sửa báo giá — bản cũ (QuoteEditor) và giao
@@ -344,7 +345,9 @@ export function useQuoteEditor({
       setErr(`Lỗi: ${error.message}`);
       return;
     }
-    router.push("/dashboard/studio/quotes");
+    // replace: báo giá đã xoá thì bấm back không được quay về trang của nó.
+    willReplace();
+    router.replace("/dashboard/studio/quotes");
   }
 
   async function convertToContract() {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import {
   ArrowLeft,
   CalendarClock,
@@ -151,9 +152,9 @@ export default function QuoteEditorV2(props: QuoteEditorProps) {
   const header = (
     <section className="v2-card" data-testid="quote-edit-page">
       <div className="flex flex-wrap items-start gap-3 px-5 pb-4 pt-4">
-        <Link href="/dashboard/studio/quotes" aria-label="Quay lại danh sách báo giá" className={iconBtn("-ml-1.5 mt-0.5")}>
+        <BackLink href="/dashboard/studio/quotes" label="Về danh sách báo giá" className={iconBtn("-ml-1.5 mt-0.5")}>
           <ArrowLeft size={18} />
-        </Link>
+        </BackLink>
         <div className="min-w-0 flex-1 basis-[240px]">
           <h2 className="text-[19px] font-bold leading-snug" style={{ letterSpacing: "-.3px" }}>{quote.title || "Báo giá chưa đặt tên"}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--tx3)" }}>

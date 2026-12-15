@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft, CalendarDays, ChevronRight, CircleDollarSign, FilePlus, FileText, Info, Mail, MessageCircle, Phone,
@@ -72,9 +73,9 @@ export default function ClientDetailV2({
 
   return (
     <Stack>
-      <Link href="/dashboard/studio/clients" className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium" style={{ color: "var(--tx3)" }}>
-        <ArrowLeft size={15} /> Khách hàng
-      </Link>
+      <BackLink href="/dashboard/studio/clients" text="Khách hàng" className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium" style={{ color: "var(--tx3)" }}>
+        <ArrowLeft size={15} />
+      </BackLink>
 
       {/* ── Thẻ đầu: ai, liên hệ thế nào ─────────────────────────────── */}
       <div className="v2-card v2-card-pad flex flex-col gap-4 md:flex-row md:items-center">

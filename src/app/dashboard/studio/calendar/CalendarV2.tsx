@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useViewMemory } from "@/lib/use-view-memory";
 import {
   AlertTriangle, Bell, BellOff, CalendarDays, ChevronRight, CalendarPlus, Camera, Check, Copy, FileText, Link2, MapPin, Phone,
   Plus, RefreshCw, Trash2, Users,
@@ -83,6 +84,12 @@ export default function CalendarV2({ ownerId, initialEvents, contracts, loadedRa
   useEffect(() => {
     if (window.innerWidth < 640) setView("list");
   }, []);
+  // Bấm vào hợp đồng rồi "← Quay lại" → về đúng tháng/chế độ đang xem.
+  useViewMemory("cal-shoot", { view, anchor, selected }, (v) => {
+    if (v.view) setView(v.view);
+    if (v.anchor) setAnchor(v.anchor);
+    if (v.selected) setSelected(v.selected);
+  });
 
   const year = Number(anchor.slice(0, 4));
   const month = Number(anchor.slice(5, 7)) - 1;

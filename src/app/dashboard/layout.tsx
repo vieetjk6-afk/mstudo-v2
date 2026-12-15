@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionUser, getProfileById, needsMfa } from "@/lib/auth-guards";
 import DashboardChrome from "@/components/DashboardChrome";
 import NavProgress from "@/components/NavProgress";
+import NavHistoryTracker from "@/components/NavHistoryTracker";
 import TrialExpiredBanner from "@/components/TrialExpiredBanner";
 import AnnouncementPopup from "@/components/AnnouncementPopup";
 import ProductTour from "@/components/ProductTour";
@@ -212,6 +213,8 @@ on conflict (id) do update set role='admin', is_active=true;`}
             thừa hưởng token màu. Xem @/lib/studio-shell-paths. */}
         <NavProgress tier={tier} color={ui.active ? accentHex(accent) : undefined} />
       </Suspense>
+      {/* Nhớ trang trước để nút "← Quay lại" về đúng chỗ — @/lib/nav-history. */}
+      <NavHistoryTracker />
       {expiredTrialPlan && <TrialExpiredBanner expiredPlan={expiredTrialPlan} />}
       <DashboardChrome
         profile={chromeProfile(profile as Profile)}

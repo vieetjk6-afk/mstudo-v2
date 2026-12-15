@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import dynamic from "next/dynamic";
 import {
   ArrowLeft,
@@ -270,9 +271,9 @@ export default function ContractDetailV2(props: ContractEditorProps) {
       {/* ── Thẻ đầu ── */}
       <header ref={headRef} className="v2-card overflow-hidden">
         <div className="flex items-start gap-3 p-4 sm:gap-4 sm:p-5">
-          <Link href="/dashboard/studio/contracts" aria-label="Về danh sách hợp đồng" title="Về danh sách hợp đồng" className={iconBtn("-ml-1.5 -mt-0.5 hidden sm:inline-flex")}>
+          <BackLink href="/dashboard/studio/contracts" label="Về danh sách hợp đồng" className={iconBtn("-ml-1.5 -mt-0.5 hidden sm:inline-flex")}>
             <ArrowLeft size={18} />
-          </Link>
+          </BackLink>
           <span className="hidden sm:inline-flex">
             <Avatar name={clientName} size={48} />
           </span>

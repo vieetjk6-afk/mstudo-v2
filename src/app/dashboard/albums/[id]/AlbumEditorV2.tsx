@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import EditRequestsCard from "./EditRequestsCard";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import dynamic from "next/dynamic";
 import {
   ArrowLeft, ArrowLeftRight, CheckCircle2, ExternalLink, FileText, Filter, FolderOpen, Heart, Images, ListChecks, Lock,
@@ -160,9 +161,9 @@ export default function AlbumEditorV2({
 
   return (
     <Stack>
-      <Link href="/dashboard/albums" className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium" style={{ color: "var(--tx3)" }}>
-        <ArrowLeft size={15} /> Thư viện album
-      </Link>
+      <BackLink href="/dashboard/albums" text="Thư viện album" className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium" style={{ color: "var(--tx3)" }}>
+        <ArrowLeft size={15} />
+      </BackLink>
 
       {/* ── Thẻ đầu: album nào, đang ở đâu, việc tiếp theo ───────────────── */}
       <div className="v2-card overflow-hidden">

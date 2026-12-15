@@ -12,6 +12,7 @@ import { storageUntil } from "@/lib/storage-lifecycle";
 import type { AlbumPrintInfo } from "./AlbumPrintPanel";
 import type { AlbumCollageInfo } from "./AlbumCollageCard";
 import type { Album, AlbumSource, Photo, SourceKind, AlbumPhase, SourceStage } from "@/lib/types";
+import { willReplace } from "@/lib/nav-history";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Phần LOGIC dùng chung của màn album (bản cũ AlbumEditor và bản mới
@@ -185,7 +186,9 @@ export function useAlbumEditor({
       flash(error.message);
       return;
     }
-    router.push("/dashboard");
+    // replace: album đã xoá thì bấm back không được quay về trang của nó.
+    willReplace();
+    router.replace("/dashboard");
     router.refresh();
   }
 

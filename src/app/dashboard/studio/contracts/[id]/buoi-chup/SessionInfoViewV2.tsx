@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { ArrowLeft, Check, ClipboardList, Copy, ExternalLink, MapPin, Navigation, Phone, Send, Share2, UserPlus, Users } from "lucide-react";
 import ZaloSendButton from "@/components/ZaloSendButton";
 import { Avatar, Badge, Callout, Empty, Section, btn, iconBtn } from "@/components/v2/kit";
@@ -53,9 +54,9 @@ export default function SessionInfoViewV2({ contract, formUrl, crew, studioName,
       {/* ── Thẻ đầu ── */}
       <header className="v2-card overflow-hidden">
         <div className="flex items-start gap-3 p-4 sm:gap-4 sm:p-5">
-          <Link href={back} aria-label="Về hợp đồng" title="Về hợp đồng" className={iconBtn("-ml-1.5 -mt-0.5")}>
+          <BackLink href={back} label="Về hợp đồng" className={iconBtn("-ml-1.5 -mt-0.5")}>
             <ArrowLeft size={18} />
-          </Link>
+          </BackLink>
           <span className="hidden h-12 w-12 flex-none items-center justify-center rounded-[14px] sm:flex" style={{ background: "var(--tlS)", color: "var(--tl)" }}>
             <ClipboardList size={22} />
           </span>

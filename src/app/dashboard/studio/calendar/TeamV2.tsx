@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useViewMemory } from "@/lib/use-view-memory";
 import Link from "next/link";
 import { ChevronDown, Clock, Factory, Lock, Plus, Trash2, UserRound, Users } from "lucide-react";
 import { Avatar, Badge, Card, Empty, Field, btn, iconBtn, inputCls } from "@/components/v2/kit";
@@ -51,6 +52,12 @@ export default function TeamV2({ assignments, members, schedule, shifts, crewRol
   useEffect(() => {
     if (window.innerWidth < 640) setView("list");
   }, []);
+  // Bấm vào hợp đồng rồi "← Quay lại" → về đúng tháng/chế độ đang xem.
+  useViewMemory("cal-team", { view, anchor, selected }, (v) => {
+    if (v.view) setView(v.view);
+    if (v.anchor) setAnchor(v.anchor);
+    if (v.selected) setSelected(v.selected);
+  });
 
   const year = Number(anchor.slice(0, 4));
   const month = Number(anchor.slice(5, 7)) - 1;

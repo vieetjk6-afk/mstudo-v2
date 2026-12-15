@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { ArrowLeft, ClipboardList, Copy, Link as LinkIcon, MapPin, Navigation, Phone, Send, Share2, UserPlus } from "lucide-react";
 import { Panel, EmptyState } from "@/components/studio/ui";
 import ZaloSendButton from "@/components/ZaloSendButton";
@@ -30,13 +30,14 @@ function SessionInfoViewV1({
 
   return (
     <div className="page-in max-w-[860px]">
-      <Link
+      <BackLink
         href={`/dashboard/studio/contracts/${contract.id}?tab=send`}
+        text="Về hợp đồng"
         className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-semibold"
         style={{ color: "var(--tx2)" }}
       >
-        <ArrowLeft size={15} /> Về hợp đồng
-      </Link>
+        <ArrowLeft size={15} />
+      </BackLink>
 
       <Panel className="mb-3.5 p-4">
         <div className="flex items-start gap-3">
