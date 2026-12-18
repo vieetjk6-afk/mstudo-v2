@@ -16,7 +16,7 @@ export default function GoogleCalendarConnect(props: Props) {
 }
 
 function GoogleCalendarConnectV1({ connected: initialConnected, gcalStatus, gcalMsg }: Props) {
-  const { connected, disconnecting, disconnect } = useGcalConnection(initialConnected);
+  const { connected, disconnecting, disconnect, syncMsg } = useGcalConnection(initialConnected, gcalStatus);
 
   return (
     <div className="page-in">
@@ -32,6 +32,11 @@ function GoogleCalendarConnectV1({ connected: initialConnected, gcalStatus, gcal
       {gcalStatus === "connected" && (
         <div className="mb-6 flex items-center gap-3 rounded-xl px-4 py-3 text-sm" style={{ background: "color-mix(in srgb,#3fb98a 12%,transparent)", border: "1px solid color-mix(in srgb,#3fb98a 30%,transparent)", color: "#3fb98a" }}>
           <Check size={16} /> Đã kết nối Google Calendar thành công!
+        </div>
+      )}
+      {syncMsg && (
+        <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "var(--surface2, rgba(127,127,127,.08))", color: "var(--text2)" }}>
+          {syncMsg}
         </div>
       )}
       {gcalStatus === "error" && (

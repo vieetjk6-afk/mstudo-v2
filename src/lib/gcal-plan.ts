@@ -30,3 +30,45 @@ export function gcalPlan(ct: { status?: string | null; event_date?: string | nul
   }
   return { action: "upsert" };
 }
+
+/**
+ * Giờ bắt đầu/kết thúc gửi lên Google Lịch cho một ngày (+ giờ nếu có).
+ *
+ * Hai lỗi cũ làm lịch "không lên":
+ *  • Sự kiện CẢ NGÀY gửi `end.date` = `start.date`. Ngày kết thúc của Google là
+ *    LOẠI TRỪ, nên khoảng đó rỗng và Google trả 400 "The specified time range is
+ *    empty" — mọi hợp đồng/ghi chú KHÔNG ghi giờ (phần lớn lịch cũ) đều trượt.
+ *    Kết thúc phải là NGÀY HÔM SAU.
+ *  • Có giờ thì trước đây dựng `new Date("…T08:00:00")` — hiểu theo giờ MÁY CHỦ
+ *    (UTC trên Vercel) rồi `toISOString()` gắn "Z", nên `timeZone` bị bỏ qua và
+ *    lịch 8h sáng hiện thành 15h. Giờ gửi dạng "giờ treo" (không Z, không lệch)
+ *    kèm `timeZone` — đúng cách Google hướng dẫn, không phụ thuộc giờ máy chủ.
+ */
+export const GCAL_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
+export type GCalTimes =
+  | { start: { date: string }; end: { date: string } }
+  | { start: { dateTime: string; timeZone: string }; end: { dateTime: string; timeZone: string } };
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** "YYYY-MM-DDTHH:MM:SS" (không múi giờ) của một Date đọc theo UTC. */
+function floating(d: Date): string {
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:00`;
+}
+
+export function gcalEventTimes(date: string, time: string | null | undefined, durationMin = 120): GCalTimes {
+  const mt = (time || "").match(/(\d{1,2}):(\d{2})/);
+  // Tính hoàn toàn trên trục UTC như một "đồng hồ treo" — không bao giờ chạm múi giờ máy.
+  const day = new Date(`${date}T00:00:00Z`);
+  if (!mt) {
+    const next = new Date(day.getTime() + 86_400_000).toISOString().slice(0, 10);
+    return { start: { date }, end: { date: next } };
+  }
+  const start = new Date(day.getTime() + (+mt[1] * 60 + +mt[2]) * 60_000);
+  const end = new Date(start.getTime() + Math.max(1, durationMin) * 60_000);
+  return {
+    start: { dateTime: floating(start), timeZone: GCAL_TIME_ZONE },
+    end: { dateTime: floating(end), timeZone: GCAL_TIME_ZONE },
+  };
+}

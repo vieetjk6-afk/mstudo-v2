@@ -12,7 +12,7 @@ import { GCAL_FEATURES, GCAL_STEPS, useGcalConnection, type GcalProps } from "./
    ═══════════════════════════════════════════════════════════════════════════ */
 
 export default function GoogleCalendarV2({ connected: initialConnected, gcalStatus, gcalMsg }: GcalProps) {
-  const { connected, disconnecting, disconnect } = useGcalConnection(initialConnected);
+  const { connected, disconnecting, disconnect, syncMsg } = useGcalConnection(initialConnected, gcalStatus);
 
   return (
     <div className="mx-auto w-full max-w-[920px]">
@@ -22,6 +22,9 @@ export default function GoogleCalendarV2({ connected: initialConnected, gcalStat
         {/* Kết quả quay về từ Google */}
         {gcalStatus === "connected" && (
           <Callout tone="green" icon={CheckCircle2}>Đã kết nối Google Calendar thành công!</Callout>
+        )}
+        {syncMsg && (
+          <Callout tone="gray" icon={RefreshCw}>{syncMsg}</Callout>
         )}
         {gcalStatus === "error" && (
           <Callout tone="red" icon={CircleAlert}>

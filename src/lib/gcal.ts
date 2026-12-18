@@ -5,6 +5,7 @@
 import { google } from "googleapis";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAIN_HOST } from "@/lib/hosts";
+import { gcalEventTimes } from "@/lib/gcal-plan";
 
 const CLIENT_ID     = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID!;
 const CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET!;
@@ -180,26 +181,12 @@ function buildEvent(input: GCalEventInput) {
   const { summary, description, location, date, time, duration = 120, sourceUrl } = input;
   // `source` là trường chính thức của Google cho "sự kiện này đến từ đâu".
   const source = sourceUrl ? { title: "Hợp đồng mStudo", url: sourceUrl } : undefined;
-  if (time) {
-    const [h, m] = time.split(":").map(Number);
-    const start = new Date(`${date}T${String(h).padStart(2, "0")}:${String(m || 0).padStart(2, "0")}:00`);
-    const end = new Date(start.getTime() + duration * 60_000);
-    return {
-      summary,
-      description: description || undefined,
-      location: location || undefined,
-      start: { dateTime: start.toISOString(), timeZone: "Asia/Ho_Chi_Minh" },
-      end:   { dateTime: end.toISOString(),   timeZone: "Asia/Ho_Chi_Minh" },
-      source,
-    };
-  }
-  // All-day
+  // Giờ bắt đầu/kết thúc (cả ngày lẫn có giờ) — luật nằm ở gcal-plan.ts, có kiểm thử.
   return {
     summary,
     description: description || undefined,
     location: location || undefined,
-    start: { date },
-    end:   { date },
+    ...gcalEventTimes(date, time, duration),
     source,
   };
 }

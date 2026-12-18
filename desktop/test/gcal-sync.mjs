@@ -12,7 +12,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { gcalPlan, GCAL_CONTRACT_STATUSES } from "../../src/lib/gcal-plan.ts";
+import { gcalPlan, gcalEventTimes, GCAL_CONTRACT_STATUSES } from "../../src/lib/gcal-plan.ts";
 
 const SRC = resolve(import.meta.dirname, "../../src");
 
@@ -45,6 +45,27 @@ check(
 );
 
 check("đúng bốn trạng thái được lên lịch", [...GCAL_CONTRACT_STATUSES], ["approved", "in_progress", "post_production", "completed"]);
+
+/* ── 1b. Giờ gửi lên Google ─────────────────────────────────────────────── */
+
+// Lịch KHÔNG ghi giờ (phần lớn lịch cũ): ngày kết thúc của Google là loại trừ,
+// gửi end = start thì Google báo "time range is empty" và sự kiện không lên.
+check("cả ngày → kết thúc là ngày hôm sau", gcalEventTimes("2025-03-10", null), { start: { date: "2025-03-10" }, end: { date: "2025-03-11" } });
+check("cả ngày cuối tháng/năm", gcalEventTimes("2025-12-31", ""), { start: { date: "2025-12-31" }, end: { date: "2026-01-01" } });
+
+// Có giờ: gửi giờ treo + timeZone, KHÔNG đổi sang UTC (8h sáng phải là 8h sáng).
+check("có giờ → giữ đúng giờ địa phương", gcalEventTimes("2025-03-10", "08:30", 180), {
+  start: { dateTime: "2025-03-10T08:30:00", timeZone: "Asia/Ho_Chi_Minh" },
+  end: { dateTime: "2025-03-10T11:30:00", timeZone: "Asia/Ho_Chi_Minh" },
+});
+check("ca tối lăn sang hôm sau", gcalEventTimes("2025-03-10", "23:00", 120).end, { dateTime: "2025-03-11T01:00:00", timeZone: "Asia/Ho_Chi_Minh" });
+check("giờ dạng 8:05:00 vẫn đọc được", gcalEventTimes("2025-03-10", "8:05:00", 60).start, { dateTime: "2025-03-10T08:05:00", timeZone: "Asia/Ho_Chi_Minh" });
+
+// Nút "đồng bộ lịch cũ" phải ưu tiên mục CHƯA lên Google, không thì hết giờ là
+// lần bấm sau lại kẹt ở những lịch mới nhất — lịch cũ không bao giờ tới lượt.
+const backfill = readFileSync(resolve(SRC, "app/api/gcal/backfill/route.ts"), "utf8");
+check("đồng bộ lịch cũ: mục chưa có trên Google đi trước", /missingFirst\(cts\)/.test(backfill) && /missingFirst\(evs\)/.test(backfill), true);
+check("đồng bộ lịch cũ: đọc qua giới hạn 1000 dòng", (backfill.match(/fetchAllRows</g) ?? []).length, 2);
 
 /* ── 2. Mọi đường KHÔNG có phiên đăng nhập đều phải tự đồng bộ ───────────── */
 
