@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +45,15 @@ export async function GET(_req: Request, props: { params: Promise<{ token: strin
   const { data: owner } = await db.from("profiles").select("id, full_name").eq("calendar_token", params.token).maybeSingle();
   if (!owner) return new Response("Not found", { status: 404 });
 
-  const [{ data: contracts }, { data: events }] = await Promise.all([
-    db.from("studio_contracts").select("id, title, client_name, event_date, event_time, location, status").eq("owner_id", owner.id).not("event_date", "is", null).in("status", ["approved", "in_progress", "post_production", "completed"]),
-    db.from("studio_events").select("id, title, event_date, event_time, note, contract:studio_contracts(title, event_date)").eq("owner_id", owner.id),
+  // fetchAllRows: `.select()` trơn lặng lẽ cắt ở 1000 dòng — studio nhiều ghi
+  // chú thì phần bị cắt biến khỏi lịch đăng ký mà không báo gì.
+  const [contracts, events] = await Promise.all([
+    fetchAllRows<unknown>((from, to) =>
+      db.from("studio_contracts").select("id, title, client_name, event_date, event_time, location, status").eq("owner_id", owner.id).not("event_date", "is", null).in("status", ["approved", "in_progress", "post_production", "completed"]).order("id").range(from, to),
+    ),
+    fetchAllRows<unknown>((from, to) =>
+      db.from("studio_events").select("id, title, event_date, event_time, note, contract:studio_contracts(title, event_date)").eq("owner_id", owner.id).not("event_date", "is", null).order("id").range(from, to),
+    ),
   ]);
 
   const now = new Date();
@@ -57,10 +64,10 @@ export async function GET(_req: Request, props: { params: Promise<{ token: strin
     "CALSCALE:GREGORIAN",
     `X-WR-CALNAME:${esc((owner.full_name || "Studio") + " — Lịch chụp")}`,
   ];
-  for (const c of (contracts ?? []) as Array<{ id: string; title: string; client_name: string | null; event_date: string; event_time: string | null; location: string | null }>) {
+  for (const c of contracts as Array<{ id: string; title: string; client_name: string | null; event_date: string; event_time: string | null; location: string | null }>) {
     body.push(vevent(`c-${c.id}`, c.event_date, c.event_time, c.title + (c.client_name ? ` · ${c.client_name}` : ""), c.location, null, now));
   }
-  for (const e of (events ?? []) as Array<{ id: string; title: string; event_date: string; event_time: string | null; note: string | null; contract: { title: string; event_date: string | null } | { title: string; event_date: string | null }[] | null }>) {
+  for (const e of events as Array<{ id: string; title: string; event_date: string; event_time: string | null; note: string | null; contract: { title: string; event_date: string | null } | { title: string; event_date: string | null }[] | null }>) {
     // Mốc khác ngày hợp đồng chính → ghi rõ "{Tên mốc} — [Tên hợp đồng chính]".
     const cc = Array.isArray(e.contract) ? e.contract[0] : e.contract;
     const summary = cc && cc.event_date && cc.event_date !== e.event_date ? `${e.title} — [${cc.title}]` : e.title;
