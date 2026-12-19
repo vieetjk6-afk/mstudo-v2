@@ -4,7 +4,9 @@ import { isUiV2 } from "@/lib/ui-server";
 import PlanLockedV2 from "./PlanLockedV2";
 import type { CalendarTab } from "./tabs";
 import { mainUrl } from "@/lib/hosts";
+import { after } from "next/server";
 import { gcalHealth } from "@/lib/gcal";
+import { reconcileGCal } from "@/lib/gcal-sync";
 import { todayVN } from "@/lib/date";
 import { loadShootRange, shiftMonths, WINDOW_MONTHS } from "./shoot-data";
 import { loadCrewRoles } from "@/lib/crew-roles";
@@ -18,6 +20,11 @@ import CalendarView, { type ContractMarker, type EventRow } from "./CalendarView
    (studio_events). Trước đây đây chính là toàn bộ màn /calendar; giờ là tab 1
    trong ba góc nhìn — xem CalendarTabs.tsx.
    ═══════════════════════════════════════════════════════════════════════════ */
+
+// Lần bù lịch gần nhất của từng studio (bộ nhớ instance) — mở màn Lịch liên tục
+// không mỗi lần một lượt quét.
+const reconciledAt = new Map<string, number>();
+const RECONCILE_EVERY_MS = 10 * 60 * 1000;
 
 export default async function ShootTab({ tabs }: { tabs?: readonly CalendarTab[] } = {}) {
   const profile = await requireStudio("booking");
@@ -47,6 +54,21 @@ export default async function ShootTab({ tabs }: { tabs?: readonly CalendarTab[]
     loadCrewRoles(supabase, profile.id as string),
     gcalHealth(profile.id),
   ]);
+
+  // Lưới an toàn: hợp đồng tạo/duyệt bằng đường không tự đồng bộ (báo giá →
+  // hợp đồng, đặt lịch, đợt chụp…) thì mở Lịch là được bù lên Google — chạy SAU
+  // khi trả trang, không làm chậm màn hình. Xem reconcileGCal.
+  if (gcal.ok && Date.now() - (reconciledAt.get(profile.id) ?? 0) > RECONCILE_EVERY_MS) {
+    reconciledAt.set(profile.id, Date.now());
+    const ownerId = profile.id as string;
+    after(async () => {
+      try {
+        await reconcileGCal(ownerId, { onlyMissing: true, deadline: Date.now() + 45_000 });
+      } catch {
+        /* lượt sau / cron đêm bù tiếp */
+      }
+    });
+  }
 
   // Read-only calendar feed (owner sets it once; staff just see the URL).
   let calToken = profile.calendar_token as string | null;

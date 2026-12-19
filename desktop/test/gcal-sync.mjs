@@ -63,9 +63,25 @@ check("giờ dạng 8:05:00 vẫn đọc được", gcalEventTimes("2025-03-10",
 
 // Nút "đồng bộ lịch cũ" phải ưu tiên mục CHƯA lên Google, không thì hết giờ là
 // lần bấm sau lại kẹt ở những lịch mới nhất — lịch cũ không bao giờ tới lượt.
+const syncSrc = readFileSync(resolve(SRC, "lib/gcal-sync.ts"), "utf8");
+const reconcile = syncSrc.split("export async function reconcileGCal")[1] ?? "";
+check("bù lịch: mục chưa có trên Google đi trước", /missingFirst\(cts\)/.test(reconcile) && /missingFirst\(evs\)/.test(reconcile), true);
+check("bù lịch: đọc qua giới hạn 1000 dòng", (reconcile.match(/fetchAllRows</g) ?? []).length, 3);
+check("bù lịch: gỡ hợp đồng đã huỷ còn nằm trên Google", /deleteGCalEvent\(/.test(reconcile), true);
+
+// Nhiều đường tạo/duyệt hợp đồng KHÔNG gọi đồng bộ (báo giá → HĐ, đặt lịch,
+// đợt chụp…) — đó là lý do "vẫn thiếu lịch". Lưới an toàn phải được gọi ở cả
+// ba chỗ: nút bấm tay, lúc mở màn Lịch, và cron hằng đêm.
 const backfill = readFileSync(resolve(SRC, "app/api/gcal/backfill/route.ts"), "utf8");
-check("đồng bộ lịch cũ: mục chưa có trên Google đi trước", /missingFirst\(cts\)/.test(backfill) && /missingFirst\(evs\)/.test(backfill), true);
-check("đồng bộ lịch cũ: đọc qua giới hạn 1000 dòng", (backfill.match(/fetchAllRows</g) ?? []).length, 2);
+check("nút đồng bộ lịch cũ → reconcileGCal", /reconcileGCal\(/.test(backfill), true);
+check("nút đồng bộ dùng Google của CHỦ studio (requireStudio)", /requireStudio\(/.test(backfill) && !/requireUser\(/.test(backfill), true);
+check("mở màn Lịch → tự bù lịch thiếu", /reconcileGCal\(/.test(readFileSync(resolve(SRC, "app/dashboard/studio/calendar/ShootTab.tsx"), "utf8")), true);
+check("cron đêm → tự bù lịch thiếu", /reconcileGCal\(/.test(readFileSync(resolve(SRC, "app/api/cron/gcal/route.ts"), "utf8")), true);
+const vercel = JSON.parse(readFileSync(resolve(SRC, "../vercel.json"), "utf8"));
+check("cron gcal có trong vercel.json", vercel.crons.some((c) => c.path === "/api/cron/gcal"), true);
+
+// Sự kiện bị xoá tay trên Google: update lên id cũ phải làm nó hiện lại.
+check("sự kiện gửi lên luôn ở trạng thái confirmed", /status:\s*"confirmed"/.test(readFileSync(resolve(SRC, "lib/gcal.ts"), "utf8")), true);
 
 /* ── 2. Mọi đường KHÔNG có phiên đăng nhập đều phải tự đồng bộ ───────────── */
 

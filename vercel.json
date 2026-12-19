@@ -55,6 +55,10 @@
       "schedule": "10 1 * * *"
     },
     {
+      "path": "/api/cron/gcal",
+      "schedule": "40 19 * * *"
+    },
+    {
       "path": "/api/cron/backup",
       "schedule": "15 20 * * *"
     }
