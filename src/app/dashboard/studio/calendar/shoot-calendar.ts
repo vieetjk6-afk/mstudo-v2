@@ -221,7 +221,7 @@ export function useShootCalendar({
     try {
       const r = await fetch("/api/gcal/backfill", { method: "POST" });
       const j = (await r.json().catch(() => ({}))) as {
-        ok?: boolean; reason?: string; contracts?: number; events?: number; failed?: number; done?: boolean; firstError?: string | null;
+        ok?: boolean; reason?: string; contracts?: number; events?: number; removed?: number; failed?: number; done?: boolean; firstError?: string | null;
       };
       if (!r.ok || !j.ok) {
         setGcalMsg(`Không đồng bộ được: ${j.reason ?? "lỗi không rõ"}`);
@@ -229,6 +229,7 @@ export function useShootCalendar({
       }
       setGcalMsg(
         `Đã đẩy ${j.contracts ?? 0} hợp đồng và ${j.events ?? 0} ghi chú lên Google Lịch` +
+          (j.removed ? ` · gỡ ${j.removed} lịch đã huỷ` : "") +
           (j.failed ? ` · ${j.failed} mục lỗi (${j.firstError ?? ""})` : "") +
           (j.done === false ? " · còn dở, bấm lại để chạy tiếp" : "."),
       );

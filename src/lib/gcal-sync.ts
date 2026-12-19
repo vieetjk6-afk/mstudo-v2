@@ -1,7 +1,8 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { upsertGCalEvent, deleteGCalEvent, contractToGCal, studioEventToGCal } from "@/lib/gcal";
-import { gcalPlan } from "@/lib/gcal-plan";
+import { gcalPlan, GCAL_CONTRACT_STATUSES } from "@/lib/gcal-plan";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { SHOOT_TYPE_LABEL } from "@/lib/types";
 import type { ShootType } from "@/lib/types";
 
@@ -231,4 +232,139 @@ async function hasGoogleCalendar(ownerId: string): Promise<boolean> {
     // lặng bỏ qua lịch của studio đã kết nối.
     return true;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BÙ LỊCH CÒN THIẾU — lưới an toàn cho MỌI đường ghi hợp đồng.
+
+   Vì sao cần: đồng bộ "theo sự kiện" chỉ chạy ở những đường đã nhớ gọi
+   syncContractCalendar. Còn rất nhiều đường tạo/duyệt hợp đồng khác (báo giá →
+   hợp đồng, đặt lịch, đợt chụp theo khung giờ, cổng nhân viên, app máy tính…) —
+   lịch tạo ở đó không bao giờ lên Google, và người dùng thấy "thiếu lịch" mà
+   không có lỗi nào. Thay vì vá từng đường (và quên đường thứ n+1), hàm này dò
+   thẳng DB: hợp đồng đã chốt CHƯA có gcal_event_id thì đẩy lên; hợp đồng đã huỷ /
+   lùi về nháp / bỏ ngày mà CÒN gcal_event_id thì gỡ xuống.
+
+   Gọi từ: nút "Đồng bộ toàn bộ lịch cũ", lúc mở màn Lịch, và cron hằng đêm.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+export type ReconcileResult = {
+  contracts: number;
+  events: number;
+  removed: number;
+  failed: number;
+  /** false = hết giờ giữa chừng, gọi lại để chạy tiếp. */
+  done: boolean;
+  firstError: string | null;
+  notConnected?: boolean;
+};
+
+type ContractRow = {
+  id: string; title: string | null; client_name: string | null; shoot_type: string | null;
+  event_date: string; event_time: string | null; location: string | null; gcal_event_id: string | null;
+};
+type EventRow = {
+  id: string; title: string | null; event_date: string; event_time: string | null;
+  note: string | null; contract_id: string | null; gcal_event_id: string | null;
+};
+
+/** Số lượt gọi Google chạy cùng lúc — đủ nhanh, vẫn xa hạn mức của Google. */
+const CONCURRENCY = 4;
+
+/** Mục CHƯA có trên Google đi trước: hết giờ giữa chừng thì lần sau vẫn tiến thêm. */
+export function missingFirst<T extends { gcal_event_id: string | null }>(rows: T[]): T[] {
+  return [...rows.filter((r) => !r.gcal_event_id), ...rows.filter((r) => r.gcal_event_id)];
+}
+
+/**
+ * @param onlyMissing true = chỉ đẩy mục chưa có trên Google (rẻ, dùng cho cron và
+ *   lúc mở màn Lịch); false = đẩy lại TẤT CẢ (nút bấm tay — sửa luôn giờ/tiêu đề).
+ * @param deadline mốc Date.now() phải dừng.
+ */
+export async function reconcileGCal(
+  ownerId: string,
+  { onlyMissing, deadline }: { onlyMissing: boolean; deadline: number },
+): Promise<ReconcileResult> {
+  const out: ReconcileResult = { contracts: 0, events: 0, removed: 0, failed: 0, done: true, firstError: null };
+  if (!(await hasGoogleCalendar(ownerId))) return { ...out, notConnected: true };
+
+  const db = createAdminClient();
+  const outOfTime = () => Date.now() > deadline;
+
+  let notConnected = false;
+  async function runAll<T>(rows: T[], work: (row: T) => Promise<void>) {
+    let i = 0;
+    const lane = async () => {
+      while (i < rows.length && !notConnected) {
+        if (outOfTime()) { out.done = false; return; }
+        const row = rows[i++];
+        try {
+          await work(row);
+        } catch (e) {
+          out.failed++;
+          out.firstError ??= (e as Error)?.message || String(e);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, lane));
+  }
+
+  // ── 1. Gỡ: hợp đồng KHÔNG còn được lên lịch mà vẫn còn sự kiện trên Google ──
+  const stale = await fetchAllRows<{ id: string; status: string | null; event_date: string | null; gcal_event_id: string }>((a, b) =>
+    db
+      .from("studio_contracts")
+      .select("id, status, event_date, gcal_event_id")
+      .eq("owner_id", ownerId)
+      .not("gcal_event_id", "is", null)
+      .or(`event_date.is.null,status.not.in.(${GCAL_CONTRACT_STATUSES.join(",")})`)
+      .order("id")
+      .range(a, b),
+  );
+  await runAll(stale, async (ct) => {
+    if (gcalPlan(ct).action !== "drop") return;
+    await deleteGCalEvent(ownerId, ct.gcal_event_id);
+    await db.from("studio_contracts").update({ gcal_event_id: null }).eq("id", ct.id);
+    out.removed++;
+  });
+
+  // ── 2. Đẩy: hợp đồng đã chốt, có ngày chụp ───────────────────────────────
+  if (out.done) {
+    const cts = await fetchAllRows<ContractRow>((a, b) => {
+      let q = db
+        .from("studio_contracts")
+        .select("id, title, client_name, shoot_type, event_date, event_time, location, gcal_event_id")
+        .eq("owner_id", ownerId)
+        .not("event_date", "is", null)
+        .in("status", GCAL_CONTRACT_STATUSES);
+      if (onlyMissing) q = q.is("gcal_event_id", null);
+      return q.order("event_date", { ascending: false }).order("id").range(a, b);
+    });
+    await runAll(missingFirst(cts), async (ct) => {
+      const gid = await upsertGCalEvent(ownerId, contractToGCal(ct, SHOOT_TYPE_LABEL[ct.shoot_type as ShootType] ?? ""), ct.gcal_event_id);
+      if (!gid) { notConnected = true; return; }
+      if (gid !== ct.gcal_event_id) await db.from("studio_contracts").update({ gcal_event_id: gid }).eq("id", ct.id);
+      out.contracts++;
+    });
+  }
+
+  // ── 3. Đẩy: mốc lịch / ghi chú ───────────────────────────────────────────
+  if (out.done && !notConnected) {
+    const evs = await fetchAllRows<EventRow>((a, b) => {
+      let q = db
+        .from("studio_events")
+        .select("id, title, event_date, event_time, note, contract_id, gcal_event_id")
+        .eq("owner_id", ownerId)
+        .not("event_date", "is", null);
+      if (onlyMissing) q = q.is("gcal_event_id", null);
+      return q.order("event_date", { ascending: false }).order("id").range(a, b);
+    });
+    await runAll(missingFirst(evs), async (ev) => {
+      const gid = await upsertGCalEvent(ownerId, studioEventToGCal(ev), ev.gcal_event_id);
+      if (!gid) { notConnected = true; return; }
+      if (gid !== ev.gcal_event_id) await db.from("studio_events").update({ gcal_event_id: gid }).eq("id", ev.id);
+      out.events++;
+    });
+  }
+
+  return notConnected ? { ...out, notConnected: true } : out;
 }

@@ -187,6 +187,10 @@ function buildEvent(input: GCalEventInput) {
     description: description || undefined,
     location: location || undefined,
     ...gcalEventTimes(date, time, duration),
+    // Sự kiện bị xoá tay trên Google vẫn còn id (trạng thái "cancelled"):
+    // events.update lên nó trả 200 nhưng sự kiện vẫn ẩn → lịch "đồng bộ rồi mà
+    // không thấy". Ghi rõ "confirmed" để cập nhật là hiện lại.
+    status: "confirmed",
     source,
   };
 }
