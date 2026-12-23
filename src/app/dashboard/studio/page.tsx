@@ -448,10 +448,12 @@ export default async function StudioOverview() {
   const daysSince = (iso: string | null) =>
     iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : 0;
 
-  // Crew who haven't responded yet (pending) on non-cancelled contracts.
+  // Thợ chưa phản hồi lời mời — chỉ tính buổi chụp CHƯA diễn ra của hợp đồng
+  // chưa xong. Buổi đã chụp rồi (hay hợp đồng đã hoàn thành) thì lời mời hết ý
+  // nghĩa: trước đây những lời mời cũ đó nằm mãi trong "Việc cần làm".
   // Tính sớm để đọc vai trò thợ SONG SONG với bước kiểm tra album bên dưới.
   const pendingCrew = allContracts
-    .filter((c) => c.status !== "cancelled")
+    .filter((c) => c.status !== "cancelled" && c.status !== "completed" && (!c.event_date || c.event_date >= today))
     .flatMap((c) => (c.contract_crew || []).filter((cr) => cr.status === "pending").map((cr) => ({ c, cr })));
   // Vai trò tự đặt chỉ cần đọc khi có thợ để nhắc (dùng ở mục 9 bên dưới).
   const crewRolesP = pendingCrew.length ? loadCrewRoles(supabase, profile.id as string) : Promise.resolve([]);
@@ -531,10 +533,15 @@ export default async function StudioOverview() {
     .sort((a, b) => (a.delivery_due || "").localeCompare(b.delivery_due || ""));
 
   // Scheduled payment installments due within 7 days (or overdue) & unpaid.
+  // Chỉ giữ đợt của hợp đồng THẬT SỰ còn nợ: bỏ hợp đồng nháp (khách chưa đồng ý
+  // thì chưa có gì để đòi), hợp đồng đã huỷ, và hợp đồng đã thu đủ dù đợt chưa
+  // được tick "đã thu" (thường gặp ở hợp đồng đã hoàn thành — tiền ghi thẳng vào
+  // phần thanh toán). Tra qua `debts` nên nhân sự cũng chỉ thấy hợp đồng của mình.
+  const debtIds = new Set(debts.filter((d) => d.c.status !== "draft").map((d) => d.c.id));
   const duePlan = ((planRows ?? []) as unknown as Array<{
     id: string; label: string; amount: number; due_date: string; pay_code?: string | null;
     contract: { id: string; code: string | null; title: string; event_date: string | null } | null;
-  }>);
+  }>).filter((d) => d.contract && debtIds.has(d.contract.id));
   // CÙNG nội dung chuyển khoản với mã QR trong hợp đồng (số HĐ, tuỳ studio kèm ngày).
   const planAct = (d: (typeof duePlan)[number]): OvAct => ({
     kind: "qr",
@@ -629,7 +636,7 @@ export default async function StudioOverview() {
     urgent.push({
       key: "bank-pending", kind: "bank", icon: Banknote, tone: "amber",
       title: `${pendingBank} khoản tiền vào chưa rõ của hợp đồng nào`,
-      sub: "SePay đã báo tiền về nhưng nội dung không có mã đợt · gán vào đúng đợt hoặc bỏ qua",
+      sub: "SePay báo tiền về nhưng nội dung không khớp mã đợt",
       tag: "Thanh toán", cta: "Xem & gán", href: "/dashboard/studio/pricing#tu-xac-nhan",
     });
   }
@@ -726,6 +733,8 @@ export default async function StudioOverview() {
   //     đồng ý báo giá (khách đang chờ studio gửi lại để ký).
   for (const c of list) {
     if (c.status !== "draft") continue;
+    // Ngày chụp đã qua mà hợp đồng vẫn là nháp: buổi đó không còn để gửi khách ký.
+    if (c.event_date && c.event_date < today) continue;
     const days = Math.floor((Date.now() - new Date(c.updated_at).getTime()) / 86400000);
     if (days < 2) continue;
     urgent.push({
