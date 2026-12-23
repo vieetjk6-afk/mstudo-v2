@@ -72,11 +72,7 @@ function QrButton({ bank, amount, addInfo }: { bank: BankInfo; amount: number; a
 /* ── Một việc: icon · tiêu đề + dòng phụ · thao tác tại chỗ ──────────────── */
 function TaskActions({ t, bank }: { t: OvTask; bank: BankInfo }) {
   const a: OvAct | undefined = t.act;
-  const open = (
-    <Link prefetch={false} href={t.href} className={iconBtn()} aria-label={t.cta} title={t.cta}>
-      <ChevronRight size={18} />
-    </Link>
-  );
+  // Không thêm nút ">" mở hợp đồng: tiêu đề dòng đã là liên kết đó, thêm nút chỉ rối.
   if (!a)
     return (
       <Link prefetch={false} href={t.href} className={btn("secondary", "sm")}>
@@ -87,7 +83,6 @@ function TaskActions({ t, bank }: { t: OvTask; bank: BankInfo }) {
     return (
       <>
         <CollectButton planId={a.planId} contractId={a.contractId} amountLabel={a.amountLabel} />
-        {open}
       </>
     );
   if (a.kind === "qr")
@@ -95,14 +90,10 @@ function TaskActions({ t, bank }: { t: OvTask; bank: BankInfo }) {
       <>
         <QrButton bank={bank} amount={a.amount} addInfo={a.addInfo} />
         {a.contractId && <CollectButton planId={a.planId} contractId={a.contractId} amountLabel={a.amountLabel} />}
-        {open}
       </>
     );
   return (
-    <>
-      <MessengerButton link={a.link} label={a.label} message={a.message} className={btn("secondary", "sm")} />
-      {open}
-    </>
+    <MessengerButton link={a.link} label={a.label} message={a.message} className={btn("secondary", "sm")} />
   );
 }
 
@@ -113,6 +104,8 @@ function TaskRow({ t, bank }: { t: OvTask; bank: BankInfo }) {
       <span
         className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px]"
         style={{ background: toneBg(t.tone), color: toneFg(t.tone) }}
+        title={t.tag}
+        aria-label={t.tag}
       >
         <Icon size={17} />
       </span>
@@ -120,9 +113,10 @@ function TaskRow({ t, bank }: { t: OvTask; bank: BankInfo }) {
         <Link prefetch={false} href={t.href} className="block text-[14px] font-semibold leading-snug hover:underline" style={{ textWrap: "pretty" }}>
           {t.title}
         </Link>
-        <p className="mt-0.5 text-[12.5px] leading-snug" style={{ color: "var(--tx3)" }}>
-          <span className="font-semibold" style={{ color: toneFg(t.tone) }}>{t.tag}</span> · {t.sub}
-        </p>
+        {/* Nhãn loại việc (Nhân sự, Hợp đồng…) không in lại ở đây: icon đã nói
+            điều đó, và nhãn tô màu cạnh nút cùng tên ("Phân công · … [Phân công]")
+            chỉ làm dòng rối thêm. */}
+        <p className="mt-0.5 text-[12.5px] leading-snug" style={{ color: "var(--tx3)" }}>{t.sub}</p>
       </div>
       <div className="col-start-2 flex flex-wrap items-center gap-2 sm:col-start-3 sm:justify-end">
         <TaskActions t={t} bank={bank} />
@@ -196,6 +190,9 @@ function deltaText(pct: number | null) {
 
 /* ── Lịch chụp theo ngày ─────────────────────────────────────────────────── */
 const SCHEDULE_ROWS = 8;
+/* Tên hợp đồng tự sinh luôn mở đầu bằng "Hợp đồng …": trong cột hẹp chữ đó
+   chiếm chỗ của phần có nghĩa (gói, tên khách) rồi bị cắt "…". */
+const shortTitle = (t: string) => t.replace(/^hợp đồng\s+/i, "") || t;
 
 function ScheduleList({ rows, today }: { rows: OvScheduleRow[]; today: string }) {
   const shown = rows.slice(0, SCHEDULE_ROWS);
@@ -213,16 +210,15 @@ function ScheduleList({ rows, today }: { rows: OvScheduleRow[]; today: string })
             const isToday = r.event_date === today;
             const unsigned = r.status === "draft" || r.status === "sent";
             return (
-              <Link prefetch={false} key={r.id} href={`/dashboard/studio/contracts/${r.id}`} className="v2-row v2-row-link items-start">
-                <span
-                  className="v2-num w-[46px] flex-none pt-px text-[13px] font-bold"
-                  style={{ color: isToday ? "var(--ac)" : "var(--tx2)" }}
-                >
-                  {r.event_time || "—"}
-                </span>
+              <Link prefetch={false} key={r.id} href={`/dashboard/studio/contracts/${r.id}`} className="v2-row v2-row-link items-start" title={r.title}>
                 <span className="min-w-0 flex-1">
-                  <span className="v2-row-title block">{r.title}</span>
+                  <span className="v2-row-title block">{shortTitle(r.title)}</span>
                   <span className="v2-row-sub block">
+                    {r.event_time && (
+                      <span className="v2-num font-semibold" style={{ color: isToday ? "var(--ac)" : "var(--tx2)" }}>
+                        {r.event_time} ·{" "}
+                      </span>
+                    )}
                     {[r.client_name || "Chưa có tên khách", r.location].filter(Boolean).join(" · ")}
                   </span>
                 </span>
@@ -387,7 +383,7 @@ export default function OverviewV2(d: OverviewV2Data) {
             ) : (
               <div className="pb-1.5">
                 {proofs.length > 0 && (
-                  <Group label="Khách báo đã chuyển — chờ bạn xác nhận" count={proofs.length}>
+                  <Group label="Chờ đối soát" count={proofs.length}>
                     {proofs.map((t) => <TaskRow key={t.key} t={t} bank={d.bank} />)}
                   </Group>
                 )}
