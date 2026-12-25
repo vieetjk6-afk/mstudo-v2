@@ -17,6 +17,7 @@ import { Thumb, Toast } from "./album-v2-parts";
 import { PhotosTabV2, SourcesDrawerV2 } from "./AlbumPhotosV2";
 import { DeliverTabV2, PicksTabV2, SettingsTabV2, ShareTabV2 } from "./AlbumTabsV2";
 import AlbumPrintPanelV2 from "./AlbumPrintPanelV2";
+import SelectionLockCard from "./SelectionLockCard";
 
 const FilterDialog = dynamic(() => import("@/components/FilterDialog"), { ssr: false });
 
@@ -256,6 +257,14 @@ export default function AlbumEditorV2({
           </div>
         )}
       </div>
+
+      {/* Khách đã chốt ⇒ trang chọn ảnh khoá; yêu cầu chọn thêm + nút mở lại. */}
+      {!isDelivery && (
+        <SelectionLockCard
+          key={(album as { selection_locked_at?: string | null }).selection_locked_at ?? "open"}
+          album={album as Parameters<typeof SelectionLockCard>[0]["album"]}
+        />
+      )}
 
       {/* Hợp đồng đồng bộ Drive có HAI album: khi album giao khách đã sẵn sàng,
           link khách của album chọn ảnh tự chuyển sang đó. Nói thẳng ra. */}

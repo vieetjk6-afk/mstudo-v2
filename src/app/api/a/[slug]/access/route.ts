@@ -9,6 +9,7 @@ import { effectivePlan, planAllowsFaceSearch, type Plan } from "@/lib/plans";
 import { mintAlbumAccess } from "@/lib/album-access";
 import { albumDataVersion, loadAlbumPeopleCached, loadAlbumPhotos } from "@/lib/album-data-cache";
 import { loadAlbumLocal } from "@/lib/local-album";
+import { readSelectionLock } from "@/lib/album-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +82,7 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     ? pickFolderLinks((sources ?? []).filter((x) => x.stage !== "delivery"))
     : [];
 
-  const [{ data: sel }, { data: dis }, peopleData, local] = await Promise.all([
+  const [{ data: sel }, { data: dis }, peopleData, local, lock] = await Promise.all([
     admin.from("selections").select("photo_id, client_note").eq("album_id", album.id),
     admin.from("dislikes").select("photo_id, client_note").eq("album_id", album.id),
     // Nhóm người studio đã lưu — cùng dữ liệu mà trang không mật khẩu dựng sẵn
@@ -90,6 +91,8 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     // Album lấy ảnh từ máy studio: link ảnh có khoá ký nên CHỈ gửi sau khi mật
     // khẩu đúng (trang không gửi cho album có mật khẩu). Xem LocalAlbumImg.
     loadAlbumLocal(admin, album.id, album.owner_id),
+    // Khách đã chốt gửi studio ⇒ trang mở ở chế độ chỉ xem (xem @/lib/album-lock).
+    readSelectionLock(admin, album.id),
   ]);
   const selected = (sel ?? []).map((s) => s.photo_id);
   const disliked = (dis ?? []).map((d) => d.photo_id);
@@ -108,6 +111,7 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     selected,
     disliked,
     notes,
+    lock,
     people,
     // Vé cho phép ghi/đồng bộ lựa chọn về sau mà không phải gửi lại mật khẩu mỗi
     // lần (xem lib/album-access). Chỉ phát khi album CÓ mật khẩu — album mở thì

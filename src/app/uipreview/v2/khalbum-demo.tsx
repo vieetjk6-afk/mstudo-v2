@@ -123,10 +123,18 @@ const BASE: CustomerAlbumProps = {
   logoUrl: null,
 };
 
-export type ChonVariant = "day" | "moi" | "khoa" | "rong" | "chiase" | "wm";
+export type ChonVariant = "day" | "moi" | "khoa" | "rong" | "chiase" | "wm" | "chot" | "xinthem";
 
 function chonProps(v: ChonVariant): CustomerAlbumProps {
   switch (v) {
+    case "chot":
+      return { ...BASE, album: { ...BASE.album, slug: "xem-truoc-v2-chot" }, initialLock: { lockedAt: "2026-12-24T09:30:00Z", moreRequestedAt: null, moreNote: null } };
+    case "xinthem":
+      return {
+        ...BASE,
+        album: { ...BASE.album, slug: "xem-truoc-v2-xinthem" },
+        initialLock: { lockedAt: "2026-12-24T09:30:00Z", moreRequestedAt: "2026-12-25T02:00:00Z", moreNote: "Cho mình chọn thêm 10 ảnh gia đình" },
+      };
     case "moi":
       return {
         ...BASE,

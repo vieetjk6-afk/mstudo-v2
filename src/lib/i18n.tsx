@@ -383,6 +383,31 @@ export const dict: Dict = {
   caDoneSent: { vi: "Đã báo studio bạn chọn xong ✓", en: "The studio has been told you're done ✓" },
   caDoneFailed: { vi: "Không gửi được thông báo, thử lại sau.", en: "Couldn't send the notification. Please try again later." },
   caDoneNoConn: { vi: "Mất kết nối khi báo studio.", en: "Lost connection while notifying the studio." },
+  // Khoá lựa chọn sau khi chốt + yêu cầu chọn thêm (xem @/lib/album-lock)
+  caLockConfirmTitle: { vi: "Chốt và gửi cho studio?", en: "Confirm and send to the studio?" },
+  caLockConfirmBody: {
+    vi: "Sau khi gửi, lựa chọn sẽ được khoá để không ai đổi được nữa. Muốn chọn thêm, bạn gửi yêu cầu để studio mở lại.",
+    en: "Once sent, your selection is locked so no one can change it. To pick more, send a request and the studio will reopen it.",
+  },
+  caLockConfirmGo: { vi: "Chốt & gửi studio", en: "Confirm & send" },
+  caLockCancel: { vi: "Xem lại", en: "Keep reviewing" },
+  caLockedTitle: { vi: "Đã chốt gửi studio", en: "Sent to the studio" },
+  caLockedBody: {
+    vi: "Lựa chọn đã khoá để không ai thay đổi. Cần chọn thêm ảnh thì gửi yêu cầu cho studio.",
+    en: "Your selection is locked so no one can change it. Need more photos? Send the studio a request.",
+  },
+  caLockedToast: { vi: "Lựa chọn đã chốt gửi studio. Gửi yêu cầu chọn thêm nếu muốn đổi.", en: "Your selection was sent and is locked. Request more picks to change it." },
+  caMoreAsk: { vi: "Yêu cầu chọn thêm", en: "Request more picks" },
+  caMoreTitle: { vi: "Yêu cầu chọn thêm ảnh", en: "Request to pick more photos" },
+  caMoreHint: {
+    vi: "Studio sẽ mở lại album để bạn chọn tiếp. Lời nhắn (không bắt buộc):",
+    en: "The studio will reopen the album so you can keep picking. Message (optional):",
+  },
+  caMorePlaceholder: { vi: "VD: cho mình chọn thêm 10 ảnh gia đình", en: "e.g. I'd like 10 more family photos" },
+  caMoreSend: { vi: "Gửi yêu cầu", en: "Send request" },
+  caMoreSent: { vi: "Đã gửi yêu cầu — chờ studio mở lại", en: "Request sent — waiting for the studio to reopen" },
+  caMoreFailed: { vi: "Không gửi được yêu cầu, thử lại sau.", en: "Couldn't send the request. Please try again later." },
+  caReopened: { vi: "Studio đã mở lại — bạn chọn thêm được rồi", en: "The studio reopened the album — you can pick again" },
   // hộp chia sẻ · nút cài webapp · link Drive (dùng chung, trang khách)
   shareDialogTitle: { vi: "Chia sẻ ảnh đã chọn", en: "Share selected photos" },
   shareDialogDefault: { vi: "Ảnh chia sẻ", en: "Shared photos" },

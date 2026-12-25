@@ -10,6 +10,8 @@ import {
   FolderDown,
   ImageOff,
   Languages,
+  Lock,
+  MessageSquarePlus,
   MousePointerClick,
   RotateCcw,
   ScanFace,
@@ -148,7 +150,8 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
   const n = selected.size;
   const limit = a.limit;
   const hasLimit = limit != null && limit > 0;
-  const canDone = !a.shareMode && (n > 0 || disliked.size > 0);
+  const canDone = !a.shareMode && !a.locked && (n > 0 || disliked.size > 0);
+  const moreSent = a.locked && !!a.lock.moreRequestedAt;
   const badge = syncBadge(a.ledger, a.saveActivity, a.online, lang);
   const hasPhotos = photos.length > 0;
   const showFaces = faceToolAvailable(a.people, a.scan, a.selfScan);
@@ -176,7 +179,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
         }))] as MenuItem[])
       : []),
     "divider",
-    { label: t("resetPicks"), icon: RotateCcw, danger: true, onClick: () => a.setResetArmed(true), disabled: n === 0 && disliked.size === 0 },
+    { label: t("resetPicks"), icon: RotateCcw, danger: true, onClick: () => a.setResetArmed(true), disabled: a.locked || (n === 0 && disliked.size === 0) },
     "divider",
     langItem,
   ];
@@ -289,7 +292,11 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
               {album.description}
             </p>
           ) : null}
-          {a.shareMode ? (
+          {a.locked ? (
+            <Callout tone="green" icon={Lock} title={`${t("caLockedTitle")} · ${n} ${t("resetAskSelected")}`}>
+              {moreSent ? t("caMoreSent") : t("caLockedBody")}
+            </Callout>
+          ) : a.shareMode ? (
             <Callout tone="blue" icon={Share2} title={t("caSharedCount").replace("{n}", String(shareIds!.length))}>
               {t("caSharedCalloutBody")}
             </Callout>
@@ -440,10 +447,11 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
                             />
                             {a.wm && <div className="pointer-events-none absolute inset-0 z-[2] opacity-20" style={watermarkLayer(a.wm)} />}
                             {isSel && <div className="pointer-events-none absolute inset-0 z-[3]" style={{ boxShadow: "inset 0 0 0 3px var(--ac)" }} />}
-                            {!a.shareMode && !isDis && (
+                            {/* Đã chốt: chỉ còn viền của ảnh đã chọn, không còn nút để đổi. */}
+                            {!a.shareMode && !a.locked && !isDis && (
                               <SelectDot on={isSel} onClick={() => a.toggle(p.id)} label={isSel ? t("deselect") : t("selectThis")} icon={<Check size={15} strokeWidth={3} />} />
                             )}
-                            {!a.shareMode && isDis && (
+                            {!a.shareMode && !a.locked && isDis && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -546,10 +554,16 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
                 )}
               </div>
             </div>
-            {canDone ? (
-              <button type="button" onClick={a.notifyDone} disabled={a.notifyingDone} className={btn(a.doneSent ? "secondary" : "primary", "lg", "flex-none")}>
-                {a.doneSent ? <CheckCircle2 size={17} style={{ color: "var(--gn)" }} /> : <Send size={16} />}
-                {a.notifyingDone ? t("caSending") : a.doneSent ? t("caNotifyAgain") : t("caDoneSelecting")}
+            {a.locked ? (
+              // Đã chốt: lựa chọn khoá, nút chính thành "xin chọn thêm".
+              <button type="button" onClick={() => a.setMoreOpen(true)} className={btn("secondary", "lg", "flex-none")}>
+                {moreSent ? <CheckCircle2 size={17} style={{ color: "var(--gn)" }} /> : <MessageSquarePlus size={16} />}
+                {t("caMoreAsk")}
+              </button>
+            ) : canDone ? (
+              <button type="button" onClick={() => a.setDoneAsk(true)} disabled={a.notifyingDone} className={btn("primary", "lg", "flex-none")}>
+                <Send size={16} />
+                {a.notifyingDone ? t("caSending") : t("caDoneSelecting")}
               </button>
             ) : (
               <span className="flex-none text-right text-[12.5px] leading-snug" style={{ color: "var(--tx3)" }}>
@@ -618,6 +632,63 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
       )}
 
       <ToastV2 text={a.toast} lifted={!a.shareMode && hasPhotos} top={a.lbIdx !== null} />
+
+      {/* Chốt là KHOÁ — hỏi lại một lần, nói rõ hệ quả. */}
+      <Modal
+        open={a.doneAsk}
+        onClose={() => a.setDoneAsk(false)}
+        icon={Lock}
+        title={t("caLockConfirmTitle")}
+        desc={
+          <>
+            <b>{n}</b> {t("resetAskSelected")}
+            {disliked.size > 0 && (
+              <>
+                {" "}· <b>{disliked.size}</b> {t("resetAskDisliked")}
+              </>
+            )}
+            . {t("caLockConfirmBody")}
+          </>
+        }
+        footer={
+          <>
+            <button type="button" className={btn("secondary")} onClick={() => a.setDoneAsk(false)}>
+              {t("caLockCancel")}
+            </button>
+            <button type="button" className={btn("primary")} onClick={() => void a.notifyDone()} disabled={a.notifyingDone}>
+              <Send size={15} /> {a.notifyingDone ? t("caSending") : t("caLockConfirmGo")}
+            </button>
+          </>
+        }
+      />
+
+      <Modal
+        open={a.moreOpen}
+        onClose={() => a.setMoreOpen(false)}
+        icon={MessageSquarePlus}
+        title={t("caMoreTitle")}
+        desc={moreSent ? t("caMoreSent") : t("caMoreHint")}
+        footer={
+          <>
+            <button type="button" className={btn("secondary")} onClick={() => a.setMoreOpen(false)}>
+              {t("cancel")}
+            </button>
+            <button type="button" className={btn("primary")} onClick={() => void a.requestMore()} disabled={a.requestingMore}>
+              <Send size={15} /> {a.requestingMore ? t("caSending") : t("caMoreSend")}
+            </button>
+          </>
+        }
+      >
+        <textarea
+          className={`${inputCls} w-full resize-y`}
+          rows={3}
+          maxLength={500}
+          value={a.moreNote}
+          onChange={(e) => a.setMoreNote(e.target.value)}
+          placeholder={t("caMorePlaceholder")}
+          aria-label={t("caMoreTitle")}
+        />
+      </Modal>
 
       <Modal
         open={a.resetArmed}
@@ -722,6 +793,7 @@ function ViewerActions({
         <textarea
           value={note}
           onChange={(e) => a.setNote(photoId, e.target.value)}
+          readOnly={a.locked}
           placeholder={t("caNotePlaceholder")}
           rows={2}
           className={`${inputCls} md:hidden`}
@@ -735,7 +807,7 @@ function ViewerActions({
         </p>
       )}
       <div className="flex gap-2">
-        {!a.shareMode && (
+        {!a.shareMode && !a.locked && (
           <button type="button" onClick={() => a.toggleDislike(photoId)} aria-pressed={isDis} className={act} style={isDis ? { background: "var(--rdS)", color: "var(--rd)" } : ghost}>
             {isDis ? <Undo2 size={19} /> : <ThumbsDown size={19} />}
             {isDis ? t("caUndislikeShort") : t("caDislike")}
@@ -748,7 +820,7 @@ function ViewerActions({
             {note.trim() ? <span className="absolute right-3 top-2.5 h-2 w-2 rounded-full" style={{ background: "var(--am)" }} /> : null}
           </button>
         )}
-        {!a.shareMode && !isDis && (
+        {!a.shareMode && !a.locked && !isDis && (
           <button
             type="button"
             onClick={() => a.toggle(photoId)}
@@ -786,6 +858,7 @@ function NoteAside({ photoId, a }: { photoId: string; a: AlbumState }) {
       <textarea
         value={a.notes[photoId] ?? ""}
         onChange={(e) => a.setNote(photoId, e.target.value)}
+        readOnly={a.locked}
         placeholder={t("caNotePlaceholder")}
         rows={6}
         className={inputCls}

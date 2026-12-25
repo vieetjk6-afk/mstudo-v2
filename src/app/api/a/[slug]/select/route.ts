@@ -6,6 +6,7 @@ import { excludeDisliked } from "@/lib/album-dislike";
 import { verifyAlbumAccess } from "@/lib/album-access";
 import { chunk, diffRows, onlyUuids, type SavedRow } from "@/lib/album-selection-save";
 import { phanLoaiLoi } from "@/lib/pg-loi";
+import { readSelectionLock } from "@/lib/album-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +64,14 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   // đây ai biết slug cũng xoá sạch/đổi được lựa chọn của album có khoá).
   if (album.password_hash && !verifyAlbumAccess(album.id, album.password_hash, body.access)) {
     return NextResponse.json({ error: "wrong_password" }, { status: 401 });
+  }
+
+  // Khách đã chốt gửi studio ⇒ lựa chọn khoá, không ai cầm link đổi được nữa
+  // (xem @/lib/album-lock). 423 để trang khách phân biệt với lỗi khác: nó tải
+  // lại bản trên máy chủ và chuyển sang chế độ chỉ xem.
+  const lock = await readSelectionLock(admin, album.id);
+  if (lock.lockedAt) {
+    return NextResponse.json({ error: "locked", ...lock }, { status: 423 });
   }
 
   if (album.selection_limit && photoIds.length > album.selection_limit) {
@@ -251,12 +260,15 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
     return NextResponse.json({ selected: [], disliked: [], notes: {} });
   }
 
-  const [{ data: sel }, { data: dis }, { data: loc }] = await Promise.all([
+  const [{ data: sel }, { data: dis }, { data: loc }, lock] = await Promise.all([
     admin.from("selections").select("photo_id, client_note").eq("album_id", album.id),
     admin.from("dislikes").select("photo_id, client_note").eq("album_id", album.id),
     // Album lấy ảnh từ máy studio đang đăng dần: số ảnh còn đang tải lên (một dòng
     // theo khoá chính; album thường không có dòng nào; chưa có cột → lỗi → bỏ qua).
     admin.from("album_local").select("pending, pending_at").eq("album_id", album.id).maybeSingle(),
+    // Trạng thái khoá: máy KHÁC đang mở cùng link biết album vừa được chốt (hay
+    // studio vừa mở lại) ở nhịp đọc kế tiếp.
+    readSelectionLock(admin, album.id),
   ]);
 
   const selected = (sel ?? []).map((s) => s.photo_id);
@@ -265,5 +277,5 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   for (const s of sel ?? []) if (s.client_note) notes[s.photo_id] = s.client_note;
   for (const d of dis ?? []) if (d.client_note) notes[d.photo_id] = d.client_note;
   const pending = livePending(loc as { pending?: number; pending_at?: string } | null);
-  return NextResponse.json({ selected, disliked, notes, ...(loc ? { pending } : {}) });
+  return NextResponse.json({ selected, disliked, notes, lock, ...(loc ? { pending } : {}) });
 }

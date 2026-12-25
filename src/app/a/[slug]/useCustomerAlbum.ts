@@ -24,6 +24,7 @@ import type { DriveFolder } from "@/components/DriveFolderLinks";
 import type { TextFilter } from "@/components/album/TextSearchBar";
 import { duplicatesToHide, type DuplicateGroup } from "@/lib/photo-ai";
 import { useLocalPending, useSetLocalAlbum } from "./LocalAlbumImg";
+import { NO_LOCK, type SelectionLock } from "@/lib/album-lock";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    ALBUM CHỌN ẢNH (/a/[slug]) — TOÀN BỘ LOGIC, dùng chung cho bản cũ
@@ -74,6 +75,8 @@ export type CustomerAlbumProps = {
   initialSelected?: string[];
   initialDisliked?: string[];
   initialNotes?: Record<string, string>;
+  /** Khách đã chốt gửi studio ⇒ chỉ xem (xem @/lib/album-lock). Album có mật khẩu: đến cùng /access. */
+  initialLock?: SelectionLock;
   shareIds?: string[] | null;
   initialDriveFolders?: DriveFolder[];
   /**
@@ -110,6 +113,7 @@ export function useCustomerAlbum({
   initialSelected,
   initialDisliked,
   initialNotes,
+  initialLock = NO_LOCK,
   shareIds,
   initialDriveFolders,
   initialPeople,
@@ -233,6 +237,17 @@ export function useCustomerAlbum({
   /** Cùng việc với `notifyingDone` nhưng đọc được NGAY — xem notifyDone(). */
   const dangBaoRef = useRef(false);
   const [doneSent, setDoneSent] = useState(false);
+  // KHOÁ LỰA CHỌN (xem @/lib/album-lock): khách chốt gửi studio ⇒ chỉ còn xem,
+  // mọi máy cùng mở link cũng thấy khoá ở nhịp đọc kế tiếp. Ref để các trình xử
+  // lý sự kiện / lượt lưu đã hẹn giờ đọc được ngay, không chờ vòng render.
+  const [lock, setLock] = useState<SelectionLock>(initialLock);
+  const lockRef = useRef<SelectionLock>(initialLock);
+  // Hộp xác nhận "chốt & gửi" (chốt là khoá nên phải hỏi lại một lần) và hộp
+  // "yêu cầu chọn thêm".
+  const [doneAsk, setDoneAsk] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreNote, setMoreNote] = useState("");
+  const [requestingMore, setRequestingMore] = useState(false);
   // Các chuỗi ảnh na ná nhau (do khách tự bấm tìm) và có đang ẩn bản trùng không.
   // Không lưu xuống sổ ngoại tuyến: đây là kết quả của một lượt quét, không phải
   // lựa chọn của khách — gửi nó lên máy chủ là gửi một thứ studio không cần.
@@ -326,6 +341,24 @@ export function useCustomerAlbum({
     setNotes(p.notes);
   }, []);
 
+  /**
+   * Nhận trạng thái khoá mới từ máy chủ. Studio vừa MỞ LẠI (khoá → mở) thì báo
+   * khách một câu và cho gửi lại bình thường.
+   */
+  const applyLock = useCallback((next: SelectionLock | null | undefined) => {
+    const n = next ?? NO_LOCK;
+    const was = !!lockRef.current.lockedAt;
+    lockRef.current = n;
+    setLock(n);
+    if (n.lockedAt) {
+      setDoneSent(true);
+    } else if (was) {
+      setDoneSent(false);
+      rejectedRef.current = false;
+      flashToastRef.current?.(dict.caReopened[langRef.current]);
+    }
+  }, []);
+
   const scheduleRetry = useCallback(() => {
     if (retryTimer.current) return;
     // Lùi dần 3s → 6s → 12s… tối đa 1 phút. Khách ngồi chọn ảnh trong vùng sóng
@@ -368,6 +401,17 @@ export function useCustomerAlbum({
         }),
         keepalive: true,
       });
+      if (res.status === 423) {
+        // Máy khác vừa chốt gửi studio: bỏ phần sửa dở trên máy này, lấy đúng
+        // bản đã chốt trên máy chủ (đọc lại ngay sau khi lượt này đóng).
+        const d = await res.json().catch(() => ({}));
+        applyLock({ lockedAt: d.lockedAt ?? new Date().toISOString(), moreRequestedAt: d.moreRequestedAt ?? null, moreNote: d.moreNote ?? null });
+        rejectedRef.current = true;
+        setSaveActivity("idle");
+        flashToast(t("caLockedToast"));
+        window.setTimeout(() => void refreshRef.current?.(), 0);
+        return;
+      }
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
         setSaveActivity("failed");
@@ -401,7 +445,7 @@ export function useCustomerAlbum({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [album.slug, commitLedger, scheduleRetry]);
+  }, [album.slug, commitLedger, scheduleRetry, applyLock]);
 
   // `scheduleRetry` và khối `finally` ở trên cần gọi lại chính `saveNow` — giữ
   // qua ref để hai callback không phải phụ thuộc lẫn nhau vòng tròn.
@@ -438,6 +482,13 @@ export function useCustomerAlbum({
    */
   const hydrate = useCallback(
     async (server: AlbumPicks, fromDisk: boolean) => {
+      // Đã khoá: bản trên máy chủ là bản studio nhận — bỏ mọi phần sửa dở còn
+      // nằm trong sổ máy này (gửi lên cũng bị từ chối).
+      if (lockRef.current.lockedAt) {
+        applyPicks(server);
+        commitLedger(newLedger(album.slug, server, Date.now()));
+        return;
+      }
       const stored = fromDisk ? await loadLedger(album.slug) : ledgerRef.current;
       const out = mergeFromServer(stored, server, album.slug, Date.now());
       applyPicks(out.picks);
@@ -469,6 +520,8 @@ export function useCustomerAlbum({
       });
       if (!res.ok) return;
       const data = await res.json();
+      // Máy chủ cũ (chưa trả `lock`) thì giữ nguyên trạng thái đang có.
+      if ("lock" in data) applyLock(data.lock);
       await hydrate(
         { selected: data.selected ?? [], disliked: data.disliked ?? [], notes: data.notes ?? {} },
         false
@@ -482,7 +535,9 @@ export function useCustomerAlbum({
     } catch {
       /* mất mạng — sổ trên máy vẫn nguyên, thử lại ở nhịp sau */
     }
-  }, [album.slug, hydrate, loadLive, setPendingPhotos]);
+  }, [album.slug, hydrate, loadLive, setPendingPhotos, applyLock]);
+  const refreshRef = useRef<(() => Promise<void>) | null>(null);
+  refreshRef.current = refresh;
 
   // Khách bấm "đã chọn xong" → lưu nốt lựa chọn rồi báo studio (chuông + push +
   // Zalo). Giữ cờ doneSent để đổi nhãn nút; vẫn cho báo lại nếu khách đổi ý.
@@ -490,7 +545,8 @@ export function useCustomerAlbum({
     // Chốt bằng REF chứ không bằng state: state chỉ đổi ở lượt dựng sau, nên hai
     // cú chạm sát nhau (hay tay run trên điện thoại) lọt cả hai và studio nhận
     // hai thông báo cho cùng một lần chọn.
-    if (dangBaoRef.current) return;
+    setDoneAsk(false);
+    if (dangBaoRef.current || lockRef.current.lockedAt) return;
     dangBaoRef.current = true;
     setNotifyingDone(true);
     if (saveTimer.current) {
@@ -518,7 +574,9 @@ export function useCustomerAlbum({
         body: JSON.stringify({ access: accessRef.current || undefined }),
       });
       if (res.ok) {
+        const d = await res.json().catch(() => ({}));
         setDoneSent(true);
+        if (d.lock) applyLock(d.lock);
         flashToast(t("caDoneSent"));
       } else {
         flashToast(t("caDoneFailed"));
@@ -530,9 +588,45 @@ export function useCustomerAlbum({
     dangBaoRef.current = false;
   }
 
+  /** Khách đã chốt nhưng muốn chọn thêm: gửi yêu cầu, studio quyết định mở lại. */
+  async function requestMore() {
+    if (requestingMore) return;
+    setRequestingMore(true);
+    try {
+      const res = await fetch(`/api/a/${album.slug}/more`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: moreNote, access: accessRef.current || undefined }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        applyLock(d.lock);
+        setMoreOpen(false);
+        flashToast(t("caMoreSent"));
+      } else if (res.status === 409) {
+        // Studio đã mở lại trước khi yêu cầu tới: chọn tiếp luôn được.
+        applyLock(d.lock);
+        setMoreOpen(false);
+      } else {
+        flashToast(t("caMoreFailed"));
+      }
+    } catch {
+      flashToast(t("caMoreFailed"));
+    }
+    setRequestingMore(false);
+  }
+
+  /** Lựa chọn đang khoá ⇒ nhắc khách một câu và chặn thao tác. */
+  function blocked() {
+    if (!lockRef.current.lockedAt) return false;
+    flashToast(t("caLockedToast"));
+    return true;
+  }
+
   const limit = album.selection_limit;
 
   function toggle(id: string) {
+    if (blocked()) return;
     const next = new Set(selectedRef.current);
     if (next.has(id)) next.delete(id);
     else {
@@ -557,6 +651,7 @@ export function useCustomerAlbum({
   // Không thích / bỏ không thích. Khi đánh dấu không thích: ảnh rời khỏi lựa chọn
   // (hai trạng thái loại trừ nhau) và bị ẩn khỏi lưới, chuyển sang tab riêng.
   function toggleDislike(id: string) {
+    if (blocked()) return;
     const next = new Set(dislikedRef.current);
     const adding = !next.has(id);
     if (adding) next.add(id);
@@ -584,6 +679,7 @@ export function useCustomerAlbum({
    */
   function resetPicks() {
     setResetArmed(false);
+    if (blocked()) return;
     if (selectedRef.current.size === 0 && dislikedRef.current.size === 0) return;
     selectedRef.current = new Set();
     dislikedRef.current = new Set();
@@ -600,6 +696,7 @@ export function useCustomerAlbum({
   }
 
   function setNote(id: string, text: string) {
+    if (blocked()) return;
     const next = { ...notesRef.current, [id]: text };
     notesRef.current = next;
     setNotes(next);
@@ -610,6 +707,11 @@ export function useCustomerAlbum({
     setToast(msg);
     window.setTimeout(() => setToast(null), 2400);
   }
+  // applyLock (useCallback) cần báo toast + đọc ngôn ngữ hiện tại.
+  const flashToastRef = useRef<((m: string) => void) | null>(null);
+  flashToastRef.current = flashToast;
+  const langRef = useRef(lang);
+  langRef.current = lang;
 
   async function unlock(e: React.FormEvent) {
     e.preventDefault();
@@ -642,6 +744,7 @@ export function useCustomerAlbum({
     setDriveFolders(data.driveFolders ?? []);
     setPeople(data.people ?? []);
     setScan((data.faceScan ?? null) as TienDoQuet | null);
+    applyLock(data.lock);
     // Album có mật khẩu: server component chưa gửi lựa chọn nào, nên bản của máy
     // chủ đến ở đây. Vẫn phải hoà giải với sổ trên máy — khách nhập mật khẩu lại
     // sau khi chọn dở lúc mất mạng là đúng tình huống cần cứu.
@@ -947,6 +1050,18 @@ export function useCustomerAlbum({
     notifyDone,
     notifyingDone,
     doneSent,
+    // khoá lựa chọn sau khi chốt + yêu cầu chọn thêm
+    /** Khách đã chốt gửi studio — lưới chỉ còn xem. Link chia sẻ không bao giờ khoá. */
+    locked: !!lock.lockedAt && !shareMode,
+    lock,
+    doneAsk,
+    setDoneAsk,
+    moreOpen,
+    setMoreOpen,
+    moreNote,
+    setMoreNote,
+    requestingMore,
+    requestMore,
     // xem / lọc
     view,
     setView,
