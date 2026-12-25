@@ -34,6 +34,16 @@ export const SCREENS_KHALBUM: Record<string, { title: string; render: () => Reac
     render: () => <KhAlbumChonDemo variant="chiase" />,
     bare: true,
   },
+  "v2-album-chon-chot": {
+    title: "V2 · Album chọn ảnh — khách đã chốt gửi studio (lựa chọn khoá)",
+    render: () => <KhAlbumChonDemo variant="chot" />,
+    bare: true,
+  },
+  "v2-album-chon-xinthem": {
+    title: "V2 · Album chọn ảnh — đã chốt, đã gửi yêu cầu chọn thêm",
+    render: () => <KhAlbumChonDemo variant="xinthem" />,
+    bare: true,
+  },
   "v2-album-chon-wm": {
     title: "V2 · Album chọn ảnh — có watermark, không ảnh bìa",
     render: () => <KhAlbumChonDemo variant="wm" />,

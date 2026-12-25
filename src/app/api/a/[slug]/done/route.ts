@@ -3,6 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { limitByIp } from "@/lib/rate-limit";
 import { sendPushToOwner } from "@/lib/push";
 import { verifyAlbumAccess } from "@/lib/album-access";
+import { readSelectionLock } from "@/lib/album-lock";
+import { isMissingColumn } from "@/lib/missing-column";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +43,11 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     return NextResponse.json({ error: "wrong_password" }, { status: 401 });
   }
 
+  // Đã khoá rồi (bấm hai lần, hay máy khác vừa chốt trước): không báo studio
+  // thêm lần nữa — lựa chọn không đổi được từ lúc khoá nên chẳng có gì mới.
+  const lock = await readSelectionLock(admin, album.id);
+  if (lock.lockedAt) return NextResponse.json({ ok: true, lock });
+
   // Đếm số ảnh khách đã chọn + số ảnh khách không thích (dùng trong nội dung
   // thông báo — studio biết ngay là có danh sách ảnh cần xoá hay không).
   const [{ count }, { count: disCount }] = await Promise.all([
@@ -59,10 +66,19 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   //    album nào đến lượt studio xử lý — thông báo thì lướt qua rồi trôi mất.
   //    Bọc riêng: DB chưa chạy migration album_selection_done.sql thì cột chưa
   //    có, và một lỗi ở đây không được phép nuốt mất cả chuông lẫn push.
-  const { error: doneErr } = await admin
+  //    Cùng lượt KHOÁ lựa chọn (migrations/khoa_chon_anh.sql) và xoá yêu cầu chọn
+  //    thêm đã xong. Chưa chạy migration đó thì lùi về chỉ ghi mốc chốt như cũ.
+  const doneAt = new Date().toISOString();
+  const lockPatch = { selection_locked_at: doneAt, selection_more_requested_at: null, selection_more_note: null };
+  let { error: doneErr } = await admin
     .from("albums")
-    .update({ selection_done_at: new Date().toISOString() })
+    .update({ selection_done_at: doneAt, ...lockPatch })
     .eq("id", album.id);
+  let locked = !doneErr;
+  if (doneErr && isMissingColumn(doneErr, "selection_")) {
+    ({ error: doneErr } = await admin.from("albums").update({ selection_done_at: doneAt }).eq("id", album.id));
+    locked = false;
+  }
   if (doneErr) console.warn("[album-done] không ghi được selection_done_at:", doneErr.message);
 
   // 1) Chuông trong dashboard (bấm vào → mở thẳng album chọn ảnh).
@@ -112,5 +128,10 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     }
   }
 
-  return NextResponse.json({ ok: true, count: n, disliked: nDis });
+  return NextResponse.json({
+    ok: true,
+    count: n,
+    disliked: nDis,
+    lock: locked ? { lockedAt: doneAt, moreRequestedAt: null, moreNote: null } : null,
+  });
 }

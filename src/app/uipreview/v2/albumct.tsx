@@ -149,6 +149,17 @@ export const SCREENS_ALBUMCT: Record<string, { title: string; render: () => Reac
     render: () => editor("photos", { selection_done_at: "2026-10-19T13:10:00Z" } as Partial<Album>),
     bare: true,
   },
+  "v2-album-xin-chon-them": {
+    title: "V2 · Album — khách đã chốt (khoá) và xin chọn thêm",
+    render: () =>
+      editor("photos", {
+        selection_done_at: "2026-10-19T13:10:00Z",
+        selection_locked_at: "2026-10-19T13:10:00Z",
+        selection_more_requested_at: "2026-10-20T08:05:00Z",
+        selection_more_note: "Cho mình chọn thêm 10 ảnh gia đình",
+      } as Partial<Album>),
+    bare: true,
+  },
   "v2-album-khach-chon": {
     title: "Giao diện mới — Album: tab Khách chọn (3 mã chọn, có ghi chú)",
     render: () => editor("picked"),

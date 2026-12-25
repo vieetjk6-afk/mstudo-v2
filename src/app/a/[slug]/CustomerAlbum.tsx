@@ -20,6 +20,7 @@ import {
   Send,
   Undo2,
   RotateCcw,
+  MessageSquarePlus,
 } from "lucide-react";
 import StudioBrand from "@/components/StudioBrand";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -86,7 +87,16 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
     copied,
     toast,
     notifyingDone,
-    doneSent,
+    locked,
+    lock,
+    doneAsk,
+    setDoneAsk,
+    moreOpen,
+    setMoreOpen,
+    moreNote,
+    setMoreNote,
+    requestingMore,
+    requestMore,
     dupGroups,
     setDupGroups,
     hideDupes,
@@ -423,27 +433,106 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
             />
           )}
           {/* Báo studio đã chọn xong — CTA chính, để riêng ngoài menu cho dễ thấy. */}
-          {!shareMode && (selected.size > 0 || disliked.size > 0) && (
+          {/* Chốt là KHOÁ lựa chọn (xem @/lib/album-lock) nên bấm vào là hỏi lại
+              trước; đã khoá thì nút thành "yêu cầu chọn thêm". */}
+          {!shareMode && locked ? (
             <button
-              onClick={notifyDone}
+              onClick={() => setMoreOpen(true)}
+              className="flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-semibold"
+              style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)" }}
+            >
+              <MessageSquarePlus size={15} /> {t("caMoreAsk")}
+            </button>
+          ) : !shareMode && (selected.size > 0 || disliked.size > 0) ? (
+            <button
+              onClick={() => setDoneAsk(true)}
               disabled={notifyingDone}
               className="flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-semibold transition-colors disabled:opacity-50"
-              style={
-                doneSent
-                  ? { background: "var(--success)", color: "#04150d", border: "1px solid var(--success)" }
-                  : { background: "var(--accent)", color: "var(--accentInk)", border: "1px solid var(--accent)" }
-              }
+              style={{ background: "var(--accent)", color: "var(--accentInk)", border: "1px solid var(--accent)" }}
             >
-              {doneSent ? <Check size={15} /> : <Send size={15} />}
-              {notifyingDone ? "Đang gửi…" : doneSent ? "Báo lại studio" : "Đã chọn xong · Báo studio"}
+              <Send size={15} />
+              {notifyingDone ? t("caSending") : "Đã chọn xong · Báo studio"}
             </button>
-          )}
+          ) : null}
         </div>
 
         {/* Xác nhận bỏ chọn tất cả. Hai bước chứ không một: xoá cả buổi chiều
             ngồi chọn ảnh cưới bằng một cú bấm nhầm là thứ không có đường lùi —
             sổ trên máy ghi đè ngay, và bản trên máy chủ bị đè ở lượt lưu kế tiếp.
             Nói RÕ SỐ sắp mất, chứ không hỏi chung chung "bạn chắc chứ?". */}
+        {/* Đã chốt: lựa chọn khoá — nói rõ, kèm chỗ xin chọn thêm. */}
+        {!shareMode && locked && (
+          <div
+            className="mb-4 flex flex-col gap-2.5 rounded-[12px] px-4 py-3"
+            style={{ background: "var(--surface)", border: "1px solid var(--success)" }}
+          >
+            <p className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
+              <Lock size={15} style={{ color: "var(--success)" }} /> {t("caLockedTitle")} · {selected.size} {t("resetAskSelected")}
+            </p>
+            <p className="text-[13px]" style={{ color: "var(--text2)" }}>
+              {lock.moreRequestedAt ? t("caMoreSent") : t("caLockedBody")}
+            </p>
+            {moreOpen && (
+              <div className="flex flex-col gap-2">
+                <span className="text-[12.5px]" style={{ color: "var(--text2)" }}>{t("caMoreHint")}</span>
+                <textarea
+                  value={moreNote}
+                  onChange={(e) => setMoreNote(e.target.value)}
+                  rows={3}
+                  maxLength={500}
+                  placeholder={t("caMorePlaceholder")}
+                  className="w-full rounded-lg px-3 py-2 text-[14px]"
+                  style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)" }}
+                />
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    onClick={() => setMoreOpen(false)}
+                    className="rounded-lg px-3 py-2 text-[13px] font-semibold"
+                    style={{ background: "var(--surface2)", color: "var(--text2)" }}
+                  >
+                    {t("cancel")}
+                  </button>
+                  <button
+                    onClick={() => void requestMore()}
+                    disabled={requestingMore}
+                    className="flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-bold disabled:opacity-50"
+                    style={{ background: "var(--accent)", color: "var(--accentInk)" }}
+                  >
+                    <Send size={15} /> {requestingMore ? t("caSending") : t("caMoreSend")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Xác nhận chốt & gửi studio — chốt là khoá, nên hỏi lại một lần. */}
+        {doneAsk && !locked && (
+          <div
+            className="mb-4 flex flex-wrap items-center gap-2.5 rounded-[12px] px-4 py-3"
+            style={{ background: "var(--surface)", border: "1px solid var(--accent)" }}
+          >
+            <span className="flex-1 text-[13px]" style={{ color: "var(--text)" }}>
+              <b>{t("caLockConfirmTitle")}</b> {t("caLockConfirmBody")}
+            </span>
+            <button
+              onClick={() => setDoneAsk(false)}
+              className="rounded-lg px-3 py-2 text-[13px] font-semibold"
+              style={{ background: "var(--surface2)", color: "var(--text2)" }}
+            >
+              {t("caLockCancel")}
+            </button>
+            <button
+              onClick={() => void notifyDone()}
+              disabled={notifyingDone}
+              className="flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-bold disabled:opacity-50"
+              style={{ background: "var(--accent)", color: "var(--accentInk)" }}
+            >
+              <Send size={15} /> {notifyingDone ? t("caSending") : t("caLockConfirmGo")}
+            </button>
+          </div>
+        )}
+
         {resetArmed && (
           <div
             className="mb-4 flex flex-wrap items-center gap-2.5 rounded-[12px] px-4 py-3"

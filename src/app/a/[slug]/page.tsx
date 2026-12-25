@@ -19,6 +19,7 @@ import { resolveDeliveredAlbum } from "@/lib/contract-album";
 import { faceChips, type PersonChip } from "@/lib/face-people";
 import { tienDoChoKhach, type TienDoQuet } from "@/lib/face-pending";
 import { albumDataVersion, loadAlbumPeopleCached, loadAlbumPhotos } from "@/lib/album-data-cache";
+import { NO_LOCK, readSelectionLock } from "@/lib/album-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -259,6 +260,9 @@ export default async function PublicAlbumPage(
   // trước khi khách nhập mật khẩu — /access gửi sau khi mở khoá (xem
   // LocalAlbumImg). Album thường: 1 câu đọc. Cả V1 lẫn V2.
   const local = !hasPassword ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
+  // Khách đã chốt gửi studio ⇒ trang mở ở chế độ chỉ xem. Album có mật khẩu: lấy
+  // cùng lượt mở khoá (/access), như lựa chọn.
+  const lock = !hasPassword && !shareIds ? await readSelectionLock(admin, album.id) : NO_LOCK;
 
   // Hai bản nhận ĐÚNG cùng một bộ prop (logic chung ở ./useCustomerAlbum).
   const Album = v2 ? CustomerAlbumV2 : CustomerAlbum;
@@ -284,6 +288,7 @@ export default async function PublicAlbumPage(
         initialSelected={selected}
         initialDisliked={disliked}
         initialNotes={notes}
+        initialLock={lock}
         shareIds={shareIds}
         initialDriveFolders={driveFolders}
         initialPeople={people}
