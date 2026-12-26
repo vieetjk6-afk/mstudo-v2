@@ -43,6 +43,8 @@ export type ContractRow = {
   client_phone: string | null;
   event_date: string | null;
   event_time: string | null;
+  /** Địa điểm chụp (API đã trả từ trước; bản cũ không hiện). */
+  location?: string | null;
   status: ContractStatus;
   shoot_type: ShootType;
   contract_items: { qty: number; unit_price: number; name?: string | null }[];

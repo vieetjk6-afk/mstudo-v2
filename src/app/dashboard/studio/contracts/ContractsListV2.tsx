@@ -22,6 +22,8 @@ import {
   ArrowRight,
   Users,
   ListChecks,
+  MapPin,
+  Package,
 } from "lucide-react";
 import { vnd, vndShort, CONTRACT_STATUS_LABEL, SHOOT_TYPE_LABEL, type ContractStatus } from "@/lib/types";
 import { daysFromToday, fmtDate, fmtDayMonth, fmtDow, todayVN } from "@/lib/date";
@@ -132,6 +134,38 @@ const avatarName = (c: ContractRow) => (c.client_name || c.title).replace(/[^\p{
 
 /** Thợ còn tham gia (bỏ người đã từ chối) — cùng luật với bản cũ. */
 const liveCrew = (c: ContractRow) => (c.contract_crew || []).filter((x) => x.status !== "declined");
+
+/**
+ * Tên hợp đồng tự sinh luôn mở đầu bằng "Hợp đồng …" (và thường kèm cả ngày
+ * chụp): trong thẻ hẹp chữ đó chiếm chỗ của phần có nghĩa rồi bị cắt "…". Bỏ
+ * khi HIỂN THỊ; tên đầy đủ vẫn ở thuộc tính title và trong ngăn xem nhanh.
+ */
+const shortTitle = (t: string) => t.replace(/^hợp đồng\s+/i, "").trim() || t;
+
+/**
+ * Hạng mục nói gọn: "Chụp ảnh · Quay phim +2". Bỏ dòng giảm giá / không tên,
+ * số lượng > 1 thì ghi "2× …". null = hợp đồng chưa có hạng mục nào.
+ */
+function itemSummary(c: ContractRow): { text: string; more: number; all: string } | null {
+  const names = (c.contract_items || [])
+    .filter((it) => (it.unit_price ?? 0) >= 0 && it.name?.trim())
+    .map((it) => `${(it.qty ?? 1) > 1 ? `${it.qty}× ` : ""}${it.name!.trim()}`);
+  if (names.length === 0) return null;
+  return { text: names.slice(0, 2).join(" · "), more: Math.max(0, names.length - 2), all: names.join(", ") };
+}
+
+/** "2 thợ · Hoàn, Bảo" — kèm số người chưa nhận lời mời. */
+function crewSummary(c: ContractRow): { count: number; names: string; pending: number } {
+  const crew = liveCrew(c);
+  return {
+    count: crew.length,
+    names: crew.map((p) => (p.name || "").trim()).filter(Boolean).join(", "),
+    pending: crew.filter((p) => p.status === "pending").length,
+  };
+}
+
+/** Còn phải phân công không (huỷ / xong rồi thì thôi nhắc). */
+const needsCrew = (c: ContractRow) => liveCrew(c).length === 0 && c.status !== "cancelled" && c.status !== "completed";
 
 /** Ngày gần → xa, cùng ngày thì theo giờ (thiếu giờ xuống cuối ngày), rồi theo mã. */
 function bySchedule(a: ContractRow, b: ContractRow) {
@@ -598,8 +632,25 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
 }
 
 /* ── Ô dùng chung giữa bảng và thẻ ─────────────────────────────────────── */
+/** Một dòng thông tin phụ của thẻ: icon nhỏ cố định + nội dung cắt "…" khi dài. */
+function MetaLine({ icon: Icon, tone, children }: { icon: typeof MapPin; tone?: string; children: React.ReactNode }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5" style={tone ? { color: tone } : undefined}>
+      <Icon size={13.5} className="flex-none" style={{ color: tone ?? "var(--tx3)" }} />
+      {children}
+    </span>
+  );
+}
+
 function CrewStack({ c, size = 26 }: { c: ContractRow; size?: number }) {
   const crew = liveCrew(c);
+  // Hợp đồng đã xong / đã huỷ không còn gì để phân công — đừng nhắc.
+  if (crew.length === 0 && !needsCrew(c))
+    return (
+      <span className="text-[12.5px]" style={{ color: "var(--tx3)" }}>
+        —
+      </span>
+    );
   if (crew.length === 0)
     return (
       <Badge tone="amber" icon={UserPlus}>
@@ -680,7 +731,7 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
             <th className="hidden xl:table-cell" style={{ width: 150 }}>
               Dịch vụ
             </th>
-            <th className="hidden xl:table-cell" style={{ width: 136 }}>
+            <th className="hidden xl:table-cell" style={{ width: 172 }}>
               Nhân sự
             </th>
             <th style={{ width: 176 }}>Thanh toán</th>
@@ -697,7 +748,8 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
             </tr>
             {g.rows.map((c) => {
               const rel = relDay(c.event_date);
-              const svc = c.contract_items?.[0]?.name?.trim();
+              const items = itemSummary(c);
+              const crew = crewSummary(c);
               return (
                 <tr key={c.id} className="cursor-pointer" onClick={() => onPeek(c.id)}>
                   <td>
@@ -713,11 +765,17 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
                           }}
                           title={c.title}
                         >
-                          {c.title}
+                          {shortTitle(c.title)}
                         </button>
                         <p className="truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>
-                          {[c.code, c.client_name].filter(Boolean).join(" · ") || "Chưa có thông tin khách"}
+                          {[c.client_name, c.code].filter(Boolean).join(" · ") || "Chưa có thông tin khách"}
                         </p>
+                        {c.location?.trim() && (
+                          <p className="flex min-w-0 items-center gap-1 text-[12px]" style={{ color: "var(--tx3)" }} title={c.location}>
+                            <MapPin size={12} className="flex-none" />
+                            <span className="truncate">{c.location.trim()}</span>
+                          </p>
+                        )}
                       </div>
                     </div>
                   </td>
@@ -741,13 +799,22 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
                     )}
                   </td>
                   <td className="hidden xl:table-cell">
-                    <p className="truncate text-[13.5px]">{svc || SHOOT_TYPE_LABEL[c.shoot_type]}</p>
+                    <p className="truncate text-[13.5px]" title={items?.all}>
+                      {items ? items.text : SHOOT_TYPE_LABEL[c.shoot_type]}
+                    </p>
                     <p className="truncate text-[12px]" style={{ color: "var(--tx3)" }}>
-                      {svc ? SHOOT_TYPE_LABEL[c.shoot_type] : "Chưa có hạng mục"}
+                      {items ? `${SHOOT_TYPE_LABEL[c.shoot_type]}${items.more > 0 ? ` · +${items.more} hạng mục` : ""}` : "Chưa có hạng mục"}
                     </p>
                   </td>
                   <td className="hidden xl:table-cell">
-                    <CrewStack c={c} />
+                    <div className="flex items-center gap-2">
+                      <CrewStack c={c} />
+                      {crew.count > 0 && (
+                        <span className="whitespace-nowrap text-[12px]" style={{ color: crew.pending ? "var(--am)" : "var(--tx3)" }}>
+                          {crew.count} thợ{crew.pending ? ` · ${crew.pending} chờ` : ""}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td>
                     <PayCell c={c} />
@@ -782,22 +849,23 @@ function ContractCards({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
           {g.rows.map((c) => {
             const rel = relDay(c.event_date);
             const p = payState(c);
-            const crew = liveCrew(c);
+            const crew = crewSummary(c);
+            const items = itemSummary(c);
             return (
               <li key={c.id} className="relative flex gap-3 px-4 py-3.5" style={{ borderBottom: "1px solid var(--bd2)" }}>
                 {/* Lớp bấm phủ cả thẻ → mở xem nhanh; menu ⋯ nằm trên lớp này. */}
                 <button type="button" className="absolute inset-0" aria-label={`Xem nhanh ${c.title}`} onClick={() => onPeek(c.id)} />
                 <Avatar name={avatarName(c)} size={40} />
                 <div className="pointer-events-none min-w-0 flex-1">
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14.5px] font-semibold">{c.title}</p>
-                      <p className="truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>
-                        {[c.code, c.client_name].filter(Boolean).join(" · ") || "Chưa có thông tin khách"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]" style={{ color: "var(--tx2)" }}>
+                  <p className="truncate text-[14.5px] font-semibold" title={c.title}>
+                    {shortTitle(c.title)}
+                  </p>
+                  <p className="truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>
+                    {[c.client_name, c.code].filter(Boolean).join(" · ") || "Chưa có thông tin khách"}
+                  </p>
+                  {/* Trạng thái + lịch trên MỘT dòng: "Ngày mai" đi liền ngày chụp
+                      chứ không rớt xuống dòng riêng. */}
+                  <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12.5px]" style={{ color: "var(--tx2)" }}>
                     <Badge tone={STATUS_TONE[c.status]} dot>
                       {CONTRACT_STATUS_LABEL[c.status]}
                     </Badge>
@@ -806,17 +874,43 @@ function ContractCards({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
                       {c.event_date
                         ? `${fmtDow(c.event_date)} · ${fmtDayMonth(c.event_date)}${c.event_time ? ` · ${c.event_time}` : ""}`
                         : "Chưa có ngày"}
+                      {rel && rel.tone !== "gray" && (
+                        <span className="font-semibold" style={{ color: `var(--${rel.tone === "red" ? "rd" : "am"})` }}>
+                          · {rel.text}
+                        </span>
+                      )}
                     </span>
-                    {rel && rel.tone !== "gray" && (
-                      <span className="whitespace-nowrap font-semibold" style={{ color: `var(--${rel.tone === "red" ? "rd" : "am"})` }}>
-                        {rel.text}
-                      </span>
+                  </div>
+                  {/* Ba thứ cần biết trước buổi chụp: ở đâu, làm gì, ai đi. */}
+                  <div className="mt-2 flex flex-col gap-1 text-[12.5px]" style={{ color: "var(--tx2)" }}>
+                    {c.location?.trim() && (
+                      <MetaLine icon={MapPin}>
+                        <span className="truncate">{c.location.trim()}</span>
+                      </MetaLine>
                     )}
-                    {crew.length === 0 && c.status !== "cancelled" && c.status !== "completed" && (
-                      <span className="flex items-center gap-1 whitespace-nowrap font-semibold" style={{ color: "var(--am)" }}>
-                        <UserPlus size={13} /> Chưa phân công
-                      </span>
-                    )}
+                    <MetaLine icon={Package}>
+                      {items ? (
+                        <span className="truncate" title={items.all}>
+                          {items.text}
+                          {items.more > 0 && <span style={{ color: "var(--tx3)" }}> +{items.more}</span>}
+                        </span>
+                      ) : (
+                        <span style={{ color: "var(--tx3)" }}>{SHOOT_TYPE_LABEL[c.shoot_type]} · chưa có hạng mục</span>
+                      )}
+                    </MetaLine>
+                    <MetaLine icon={needsCrew(c) ? UserPlus : Users} tone={needsCrew(c) ? "var(--am)" : undefined}>
+                      {crew.count > 0 ? (
+                        <span className="truncate">
+                          <b className="font-semibold" style={{ color: "var(--tx)" }}>{crew.count} thợ</b>
+                          {crew.names && <> · {crew.names}</>}
+                          {crew.pending > 0 && <span style={{ color: "var(--am)" }}> · {crew.pending} chờ nhận</span>}
+                        </span>
+                      ) : needsCrew(c) ? (
+                        <span className="font-semibold">Chưa phân công</span>
+                      ) : (
+                        <span style={{ color: "var(--tx3)" }}>Không có thợ</span>
+                      )}
+                    </MetaLine>
                   </div>
                   <div className="mt-2.5 flex items-center gap-3">
                     <div className="min-w-0 flex-1">
@@ -897,6 +991,7 @@ function ContractPeek({ c, onClose }: { c: ContractRow | null; onClose: () => vo
         <InfoList
           items={[
             { label: "Dịch vụ", value: SHOOT_TYPE_LABEL[c.shoot_type] },
+            ...(c.location?.trim() ? [{ label: "Địa điểm", value: c.location.trim() }] : []),
             {
               label: "Ngày chụp",
               value: c.event_date

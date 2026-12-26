@@ -18,8 +18,8 @@ function contractsNow(): ContractRow[] {
   const d = (n: number) => addDaysIso(t, n);
   const [c1, c2, c6, c5, c3, c4] = f.contracts;
   return [
-    { ...c1, event_date: d(0) },
-    { ...c6, event_date: d(1), status: "approved" },
+    { ...c1, event_date: d(0), location: "Nhà hàng Riverside Palace, Q.4" },
+    { ...c6, event_date: d(1), status: "approved", location: "Tư gia cô dâu — 12 Lê Lợi, Bình Thạnh" },
     {
       ...c2, id: "c7", code: "HD2612", title: "Chụp gia đình cuối tuần", client_name: "Lê Minh Khang", client_phone: "0933222111",
       event_date: d(4), event_time: "16:00", status: "sent", shoot_type: "photo",
@@ -28,6 +28,7 @@ function contractsNow(): ContractRow[] {
     {
       ...c2, id: "c8", code: "HD2613", title: "Phóng sự cưới nhà trai — Hà Nội", client_name: "Đỗ Quang Huy", client_phone: "0966777888",
       event_date: d(19), event_time: "08:00", status: "approved", shoot_type: "wedding",
+      location: "Trung tâm hội nghị White Palace, Phạm Văn Đồng",
       contract_items: [{ qty: 1, unit_price: 28_000_000, name: "Phóng sự cưới" }, { qty: 1, unit_price: 6_000_000, name: "Album in 30x30" }],
       contract_payments: [{ amount: 10_000_000 }],
       contract_crew: [
