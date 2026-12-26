@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildPdf, cmToPt, type PdfPageSpec } from "@/lib/album-pdf";
 import { fetchPublicDriveBytes } from "@/lib/google-picker";
 import {
+  isSocial, sizeAspect,
   DECOS, ROLE_SIZE, SEED_PLAN, bumpUid, buildSpread, cellFilter, cellPath, clamp, layoutVariants, nextUid, sig,
   type ADSize, type ADTpl, type ADVars, type Cell, type Lib, type Orient, type Rect, type SavedDesign, type Spread,
 } from "./designer-core";
@@ -26,9 +27,12 @@ export type AlbumEditorProps = { size: ADSize; tpl: ADTpl; onBack: () => void; i
 const pickBox = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) => ({ x, y, w, h });
 
 export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorProps, "size" | "tpl" | "initial">) {
-  const aspect = (2 * size.w) / size.h; // spread = two pages wide
+  const single = isSocial(size); // khổ mạng xã hội: mỗi "trang" là một hình đơn
+  const aspect = sizeAspect(size);
+  // Mẫu trang trí vốn là tờ dọc: spread và hình ngang đặt hai mẫu cạnh nhau, hình vuông / dọc đặt một mẫu kín hình.
+  const halves = !single || aspect >= 1.5;
   const [spreads, setSpreads] = useState<Spread[]>(() =>
-    initial?.spreads?.length ? initial.spreads : SEED_PLAN.map((l, i) => buildSpread(l, i + 1)),
+    initial?.spreads?.length ? initial.spreads : (single ? ["bleed"] : SEED_PLAN).map((l, i) => buildSpread(l, i + 1)),
   );
   const [cur, setCur] = useState(0);
   const [sel, setSel] = useState<number | null>(null);
@@ -43,7 +47,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   const [loadingLib, setLoadingLib] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [fmt, setFmt] = useState<"jpg" | "png" | "pdf">("pdf");
+  const [fmt, setFmt] = useState<"jpg" | "png" | "pdf">(single ? "jpg" : "pdf");
   const [bleedMm, setBleedMm] = useState(3); // bleed mặc định 3mm (chuẩn nhà in)
   const [showExport, setShowExport] = useState(false);
   const [exportSel, setExportSel] = useState<Set<number>>(new Set());
@@ -58,7 +62,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   const [railOpen, setRailOpen] = useState(true);          // mở dải bố cục ngang
   const [showLib, setShowLib] = useState(true);            // ngăn thư viện ảnh
   const [designId, setDesignId] = useState<string | null>(initial?.id ?? null);
-  const [name, setName] = useState(initial?.name ?? "Album chưa đặt tên");
+  const [name, setName] = useState(initial?.name ?? (single ? "Hình chưa đặt tên" : "Album chưa đặt tên"));
   const [saving, setSaving] = useState(false);
   const dirty = useRef(false);
   const dragPage = useRef<number | null>(null); // kéo-thả sắp xếp trang
@@ -205,9 +209,9 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     setSel(null);
   }
   const curPhotoSig = sig(spread?.cells.filter((c) => c.type === "photo").map((c) => [c.x, c.y, c.w, c.h] as Rect) ?? []);
-  const variants = useMemo(() => layoutVariants(pickCount, aspect), [pickCount, aspect]);
+  const variants = useMemo(() => layoutVariants(pickCount, aspect, single), [pickCount, aspect, single]);
   // Picking a count shows suggestions and applies the first as a preview.
-  const chooseCount = (n: number) => { const nn = clamp(Math.round(n), 1, 12); setPickCount(nn); applyRects(layoutVariants(nn, aspect)[0]); };
+  const chooseCount = (n: number) => { const nn = clamp(Math.round(n), 1, 12); setPickCount(nn); applyRects(layoutVariants(nn, aspect, single)[0]); };
   // Browsing to another spread syncs the count picker to that page.
   useEffect(() => { setPickCount(spreads[cur]?.cells.filter((c) => c.type === "photo").length || 1); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   const addText = () => { snapshot(); const c = buildSpread("full", spread.id).cells[0]; setSpreads((sp) => sp.map((s, i) => i !== cur ? s : { ...s, cells: [...s.cells, { ...c, uid: nextUid(), type: "text", x: 20, y: 40, w: 60, h: 12, text: "Dòng chữ mới", role: "body", align: "center" }] })); };
@@ -222,7 +226,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     setSpreads((sp) => sp.map((s, i) => i !== cur ? s : { ...s, cells: s.cells.map((c) => c.type === "photo" && c.photo && photos[pi] ? { ...c, ...photos[pi++] } : c) }));
   };
   const delSpread = () => { if (spreads.length <= 1) return; snapshot(); setSpreads((sp) => sp.filter((_, i) => i !== cur)); setCur((c) => Math.max(0, c - 1)); setSel(null); };
-  const addSpread = () => { snapshot(); setSpreads((sp) => [...sp, buildSpread("duo", (sp.at(-1)?.id ?? 0) + 1)]); setCur(spreads.length); };
+  const addSpread = () => { snapshot(); setSpreads((sp) => [...sp, buildSpread(single ? "bleed" : "duo", (sp.at(-1)?.id ?? 0) + 1)]); setCur(spreads.length); };
   const dupSpread = () => { snapshot(); const clone: Spread = { ...spread, id: (spreads.at(-1)?.id ?? 0) + 1, cells: cloneCells(spread.cells) }; setSpreads((sp) => { const n = sp.slice(); n.splice(cur + 1, 0, clone); return n; }); setCur(cur + 1); setSel(null); };
   const moveSpread = (dir: -1 | 1) => { const j = cur + dir; if (j < 0 || j >= spreads.length) return; snapshot(); setSpreads((sp) => { const n = sp.slice(); [n[cur], n[j]] = [n[j], n[cur]]; return n; }); setCur(j); };
   // Drag a photo from the library onto a cell (fill / replace).
@@ -274,12 +278,12 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
       c = Math.min(c, Math.max(minC, remaining - (left - 1) * minC)); // chừa min cho các trang sau
       c = Math.max(1, Math.min(9, c));
       remaining -= c;
-      const vs = layoutVariants(c, aspect);
+      const vs = layoutVariants(c, aspect, single);
       const rects = vs.length ? vs[(i * 3 + c) % vs.length] : [[2, 2, 96, 96] as Rect];
       plan.push({ count: c, rects });
     }
     return plan;
-  }, [lib.length, aspect]);
+  }, [lib.length, aspect, single]);
   const openAuto = () => {
     if (!lib.length) { showToast("Hãy nạp thư viện ảnh trước."); return; }
     setAutoPlan(buildAutoPlan(autoSpreads, autoMin, autoMax));
@@ -291,7 +295,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     const built: Spread[] = autoPlan.map((p, i) => ({ id: i + 1, layout: `auto:${p.count}`, cells: p.rects.map(blankPhotoCell) }));
     setSpreads(fillEmpty(built));
     setCur(0); setSel(null); setShowAuto(false);
-    showToast(`Đã tạo ${built.length} spread theo phương án.`);
+    showToast(`Đã tạo ${built.length} ${single ? "hình" : "spread"} theo phương án.`);
   }
   // "Dàn lại": đổi bố cục MỌI trang sang một biến thể khác (giữ nguyên ảnh & chữ)
   // — một chạm làm mới cách dàn cả cuốn album.
@@ -302,7 +306,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
       if (s.cells.some((c) => c.tplId)) return s; // trang dùng bộ mẫu trang trí: giữ nguyên thiết kế
       const texts = s.cells.filter((c) => c.type === "text");
       const n = Math.max(1, s.cells.filter((c) => c.type === "photo").length);
-      const vs = layoutVariants(n, aspect);
+      const vs = layoutVariants(n, aspect, single);
       if (!vs.length) return s;
       const pick = vs[(idx + 1) % vs.length]; // lệch theo trang để đa dạng
       let pi = 0;
@@ -332,7 +336,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     setSpreads(next);
   };
   /** Dùng một mẫu cho trang trái / phải của spread đang mở: giữ ảnh đang có trên trang, thiếu thì lấy ảnh chưa dùng. */
-  async function applyTemplate(row: VnsRow, side: VnsSide) {
+  async function applyTemplate(row: VnsRow, side?: VnsSide) {
     if (tplBusy || !spread) return;
     const id = spread.id;
     setTplBusy(true);
@@ -364,11 +368,11 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     try {
       const list = await Promise.all(rows.map(async (r) => ({ id: r[0], t: await vnsTemplate(r) })));
       const all = latest.current, keep = all.filter((s) => !isBlankSeed(s));
-      const plan = planVnsSpreads(list, unusedPhotos(all), aspect, measureText, toVnsVars(vars), Math.max(0, ...all.map((s) => s.id)) + 1);
+      const plan = planVnsSpreads(list, unusedPhotos(all), aspect, measureText, toVnsVars(vars), Math.max(0, ...all.map((s) => s.id)) + 1, !halves);
       if (!plan.spreads.length) { showToast("Số ảnh còn lại không vừa mẫu nào đang lọc. Đổi bộ lọc rồi thử lại."); return; }
       commit([...keep, ...plan.spreads]);
       setCur(keep.length); setSel(null);
-      showToast(`Đã dàn ${plan.spreads.length} spread theo mẫu${plan.left ? ` · còn ${plan.left} ảnh chưa dùng` : ""}.`);
+      showToast(`Đã dàn ${plan.spreads.length} ${single ? "hình" : "spread"} theo mẫu${plan.left ? ` · còn ${plan.left} ảnh chưa dùng` : ""}.`);
     } catch (e) { showToast(e instanceof Error ? e.message : "Không dàn được theo mẫu."); }
     finally { setTplBusy(false); }
   }
@@ -421,7 +425,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
 
   /* ── DPI ────────────────────────────────────────────────────────────── */
   function cellDpi(c: Cell): number | null {
-    if (!c.photo) return null;
+    if (!c.photo || single) return null; // DPI chỉ có nghĩa khi in
     // dims keyed by drive id; the thumb URL carries an id= param.
     const id = c.photo.match(/id=([^&]+)/)?.[1] || "";
     const dd = dims.current[id]; if (!dd || dd.approx) return null; // need true pixel size
@@ -449,11 +453,12 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   }
   async function renderSpreadCanvas(s: Spread, bleed_mm: number): Promise<HTMLCanvasElement> {
     const DPI = 300;
-    const trimW = Math.round((2 * size.w) * DPI / 2.54), trimH = Math.round(size.h * DPI / 2.54);
+    // Mạng xã hội: xuất đúng số pixel của khổ. In: 300 DPI.
+    const trimW = single ? size.w : Math.round((2 * size.w) * DPI / 2.54), trimH = single ? size.h : Math.round(size.h * DPI / 2.54);
     const bl = Math.round((bleed_mm / 10) * DPI / 2.54);
     const W = trimW + 2 * bl, H = trimH + 2 * bl;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    const ctx = cv.getContext("2d")!; ctx.fillStyle = s.bg || tpl.page; ctx.fillRect(0, 0, W, H);
+    const ctx = cv.getContext("2d")!; ctx.imageSmoothingQuality = "high"; ctx.fillStyle = s.bg || tpl.page; ctx.fillRect(0, 0, W, H);
     const kpx = trimH / baseH; // px thiết kế → px export (bo góc/viền/blur)
     await loadCellFonts(s.cells);
     for (const c0 of s.cells) {
@@ -510,7 +515,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
       const ext = fmt === "png" ? "png" : "jpg";
       const blob: Blob = await new Promise((res) => cv.toBlob((b) => res(b!), mime, fmt === "png" ? undefined : 0.95));
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a"); a.href = url; a.download = `album-${size.name}-trang-${i + 1}.${ext}`; a.click();
+      const a = document.createElement("a"); a.href = url; a.download = `${single ? "mxh" : "album"}-${size.name.replace(/[\\/:*?"<>|]/g, "-")}-${single ? "hinh" : "trang"}-${i + 1}.${ext}`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       await new Promise((r) => setTimeout(r, 450));
     }
@@ -537,7 +542,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     setExporting(true);
     try {
       if (fmt === "pdf") { await exportPdf(list); showToast(`Đã xuất PDF ${list.length} trang · 300 DPI · bleed ${bleedMm}mm + dấu cắt.`); }
-      else { await exportImages(list); showToast(`Đã xuất ${list.length} trang (${fmt.toUpperCase()} · 300 DPI · ảnh gốc).`); }
+      else { await exportImages(list); showToast(`Đã xuất ${list.length} ${single ? `hình (${fmt.toUpperCase()} · ${size.w}×${size.h} px)` : `trang (${fmt.toUpperCase()} · 300 DPI · ảnh gốc)`}.`); }
     }
     catch { showToast("Xuất file gặp lỗi — thử lại hoặc giảm số trang."); }
     finally { setExporting(false); }
@@ -554,7 +559,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   const nbW = spreadPxW * 0.52, nbH = spreadPxH * 0.52; // spread hàng xóm (chế độ Nhiều Spread)
 
   return {
-    aspect, spreads, cur, setCur, sel, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
+    single, halves, aspect, spreads, cur, setCur, sel, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
     favSet, toggleFav, saveMine, zoom, setZoom, lib, folder, setFolder, loadingLib, loadLibrary, toast, exporting,
     fmt, setFmt, bleedMm, setBleedMm, showExport, setShowExport, exportSel, setExportSel, showAuto, setShowAuto,
     autoSpreads, setAutoSpreads, autoMin, setAutoMin, autoMax, setAutoMax, autoPlan, multi, setMulti, railOpen,

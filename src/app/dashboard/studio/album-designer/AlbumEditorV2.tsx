@@ -39,7 +39,7 @@ const TEXT_SWATCHES = ["#ffffff", "#1a1a1a", "#8a6d3b", "#b08968", "#7a5c5c", "#
 export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTemplates }: AlbumEditorProps) {
   const ed = useAlbumDesignEditor({ size, tpl, initial });
   const {
-    aspect, spreads, cur, setCur, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
+    single, aspect, spreads, cur, setCur, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
     favSet, toggleFav, saveMine, zoom, setZoom, lib, folder, setFolder, loadingLib, loadLibrary, toast, exporting,
     fmt, setFmt, bleedMm, setBleedMm, showExport, setShowExport, exportSel, setExportSel, showAuto, setShowAuto,
     autoSpreads, setAutoSpreads, autoMin, setAutoMin, autoMax, setAutoMax, autoPlan, multi, setMulti, name, setName,
@@ -59,17 +59,18 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
     prevSel.current = selUid;
   }, [selUid, panel]);
 
-  const pageLabel = (i: number) => (i === 0 ? "Bìa" : `Trang ${i + 1}`);
+  const [unit, Unit] = single ? ["hình", "Hình"] : ["trang", "Trang"];
+  const pageLabel = (i: number) => (i === 0 && !single ? "Bìa" : `${Unit} ${i + 1}`);
   const go = (i: number) => { setCur(clamp(i, 0, spreads.length - 1)); setSel(null); };
   const openExport = () => { setExportSel(new Set(spreads.map((_, i) => i))); setShowExport(true); };
 
   const moreItems: MenuItem[] = [
-    { label: "Tự thiết kế cả album", hint: "Xem trước phương án rồi áp dụng", icon: Wand2, onClick: openAuto },
-    { label: "Dàn lại toàn album", hint: "Đổi bố cục mọi trang, giữ ảnh & chữ", icon: Shuffle, onClick: reflowAll },
+    { label: single ? "Tự thiết kế cả bộ hình" : "Tự thiết kế cả album", hint: "Xem trước phương án rồi áp dụng", icon: Wand2, onClick: openAuto },
+    { label: single ? "Dàn lại mọi hình" : "Dàn lại toàn album", hint: `Đổi bố cục mọi ${unit}, giữ ảnh & chữ`, icon: Shuffle, onClick: reflowAll },
     { label: "Rải ảnh vào ô trống", hint: "Tự khớp ảnh ngang / dọc", icon: ImagePlus, onClick: autoFill },
     "divider",
     { label: "Thêm dòng chữ", icon: Type, onClick: () => { addText(); setPanel("edit"); } },
-    { label: "Nhân đôi trang này", icon: Copy, onClick: dupSpread },
+    { label: `Nhân đôi ${unit} này`, icon: Copy, onClick: dupSpread },
     "divider",
     { label: "Đổi khổ · mở album khác", icon: FolderOpen, onClick: onBack },
   ];
@@ -91,7 +92,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
               className={`${inputCls} w-full max-w-[460px] text-[15px] font-semibold`}
             />
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-0.5 text-[12.5px]" style={{ color: "var(--tx3)" }}>
-              <span>{size.name}</span>·<span>Mẫu {tpl.name}</span>·<span><b className="v2-num" style={{ color: "var(--tx)" }}>{spreads.length}</b> trang</span>
+              <span>{size.name}</span>·<span>Mẫu {tpl.name}</span>·<span><b className="v2-num" style={{ color: "var(--tx)" }}>{spreads.length}</b> {unit}</span>
               {lib.length ? <span className="hidden sm:inline">· {scenesUsed}/{lib.length} ảnh đã dùng</span> : null}
             </p>
           </div>
@@ -107,7 +108,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Lưu
           </button>
           <button type="button" onClick={openExport} disabled={exporting} className={btn("primary", "md", "flex-1 md:flex-none")}>
-            {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} {exporting ? "Đang xuất…" : "Xuất file in"}
+            {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} {exporting ? "Đang xuất…" : single ? "Xuất hình" : "Xuất file in"}
           </button>
           <Menu label="Thêm thao tác với album" width={260} items={moreItems} />
         </div>
@@ -156,7 +157,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                 className={btn(multi ? "soft" : "ghost", "sm")}
                 title="Xem kèm trang trước và trang sau"
               >
-                <Images size={14} /> Nhiều spread
+                <Images size={14} /> {single ? "Nhiều hình" : "Nhiều spread"}
               </button>
             </div>
 
@@ -167,13 +168,13 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
             >
               {multi && cur > 0 && (
                 <button type="button" onClick={() => go(cur - 1)} className="flex-none opacity-60 transition-opacity hover:opacity-90" title="Spread trước">
-                  <SpreadView s={spreads[cur - 1]} w={nbW} h={nbH} page={tpl.page} ink={tpl.ink} />
+                  <SpreadView s={spreads[cur - 1]} w={nbW} h={nbH} page={tpl.page} ink={tpl.ink} single={single} />
                 </button>
               )}
               <SpreadCanvas ed={ed} tpl={tpl} keepSelection />
               {multi && cur < spreads.length - 1 && (
                 <button type="button" onClick={() => go(cur + 1)} className="flex-none opacity-60 transition-opacity hover:opacity-90" title="Spread sau">
-                  <SpreadView s={spreads[cur + 1]} w={nbW} h={nbH} page={tpl.page} ink={tpl.ink} />
+                  <SpreadView s={spreads[cur + 1]} w={nbW} h={nbH} page={tpl.page} ink={tpl.ink} single={single} />
                 </button>
               )}
             </div>
@@ -185,8 +186,8 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
           {/* Dải trang — kéo-thả để đổi thứ tự */}
           <section className="v2-card p-3">
             <div className="mb-2 flex items-center gap-2 px-1">
-              <p className="text-[13px] font-semibold">Các trang</p>
-              <span className="text-[12px]" style={{ color: "var(--tx3)" }}>{spreads.length} spread · kéo để đổi thứ tự</span>
+              <p className="text-[13px] font-semibold">{single ? "Các hình" : "Các trang"}</p>
+              <span className="text-[12px]" style={{ color: "var(--tx3)" }}>{spreads.length} {single ? "hình" : "spread"} · kéo để đổi thứ tự</span>
             </div>
             <div className="flex items-start gap-2 overflow-x-auto pb-1">
               {spreads.map((s, i) => (
@@ -203,9 +204,9 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                   aria-label={`Mở ${pageLabel(i)}`}
                   aria-current={i === cur ? "page" : undefined}
                 >
-                  <SpreadView s={s} w={72} h={72 / aspect} page={tpl.page} ink={tpl.ink} />
+                  <SpreadView s={s} w={72} h={72 / aspect} page={tpl.page} ink={tpl.ink} single={single} />
                   <span className="mt-1 block text-center text-[11px] font-medium" style={{ color: i === cur ? "var(--ac)" : "var(--tx3)" }}>
-                    {i === 0 ? "Bìa" : i + 1}
+                    {i === 0 && !single ? "Bìa" : i + 1}
                   </span>
                 </button>
               ))}
@@ -214,7 +215,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                 onClick={addSpread}
                 className="flex flex-none flex-col items-center justify-center gap-1 self-stretch rounded-[10px] px-4 text-[11px] font-medium"
                 style={{ border: "1.5px dashed var(--bd)", color: "var(--tx3)", minHeight: 72 / aspect + 26 }}
-                aria-label="Thêm trang"
+                aria-label={`Thêm ${unit}`}
               >
                 <Plus size={16} /> Thêm
               </button>
@@ -331,7 +332,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                 </div>
                 {laySrc === "all" && (
                   <div className="flex flex-col gap-1.5">
-                    <p className="v2-label">Số ảnh trên trang</p>
+                    <p className="v2-label">Số ảnh trên {unit}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {[1, 2, 3, 4, 5, 6, 7].map((n) => (
                         <button
@@ -383,11 +384,11 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                     compact
                     icon={LayoutGrid}
                     title={laySrc === "mine" ? "Chưa có bố cục đã lưu" : "Chưa có bố cục yêu thích"}
-                    hint={laySrc === "mine" ? "Dàn một trang ưng ý rồi bấm “Lưu bố cục trang này”." : "Bấm ngôi sao trên một bố cục gợi ý để giữ lại."}
+                    hint={laySrc === "mine" ? `Dàn một ${unit} ưng ý rồi bấm “Lưu bố cục ${unit} này”.` : "Bấm ngôi sao trên một bố cục gợi ý để giữ lại."}
                   />
                 )}
                 <button type="button" onClick={saveMine} className={btn("secondary", "sm")}>
-                  <Plus size={15} /> Lưu bố cục trang này
+                  <Plus size={15} /> Lưu bố cục {unit} này
                 </button>
               </div>
             )}
@@ -426,7 +427,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                   <div className="grid grid-cols-2 gap-1.5">
                     <button type="button" onClick={dupSpread} className={btn("secondary", "sm")}><Copy size={14} /> Nhân đôi</button>
                     <button type="button" onClick={delSpread} disabled={spreads.length <= 1} className={btn("secondary", "sm")} style={{ color: "var(--rd)" }}>
-                      <Trash2 size={14} /> Xoá trang
+                      <Trash2 size={14} /> Xoá {unit}
                     </button>
                     <button type="button" onClick={() => moveSpread(-1)} disabled={cur === 0} className={btn("ghost", "sm")}><ChevronLeft size={14} /> Dời lên</button>
                     <button type="button" onClick={() => moveSpread(1)} disabled={cur === spreads.length - 1} className={btn("ghost", "sm")}>Dời xuống <ChevronRight size={14} /></button>
@@ -607,14 +608,14 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
         open={showExport}
         onClose={() => setShowExport(false)}
         icon={Download}
-        title="Xuất file in"
-        desc={`${size.name} · ${exportSel.size}/${spreads.length} trang · 300 DPI · ảnh gốc${fmt === "pdf" ? ` · bleed ${bleedMm}mm + dấu cắt` : ""}`}
+        title={single ? "Xuất hình" : "Xuất file in"}
+        desc={single ? `${exportSel.size}/${spreads.length} hình · mỗi hình đúng ${size.w} × ${size.h} px` : `${size.name} · ${exportSel.size}/${spreads.length} trang · 300 DPI · ảnh gốc${fmt === "pdf" ? ` · bleed ${bleedMm}mm + dấu cắt` : ""}`}
         width={600}
         footer={
           <>
             <button type="button" onClick={() => setShowExport(false)} className={btn("ghost")}>Huỷ</button>
             <button type="button" onClick={() => void exportPages([...exportSel])} disabled={!exportSel.size} className={btn("primary")}>
-              <Download size={16} /> Xuất {exportSel.size} trang ({fmt.toUpperCase()})
+              <Download size={16} /> Xuất {exportSel.size} {unit} ({fmt.toUpperCase()})
             </button>
           </>
         }
@@ -632,7 +633,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                 value={fmt}
                 onChange={setFmt}
                 options={[
-                  { value: "pdf", label: "PDF in" },
+                  ...(single ? [] : [{ value: "pdf" as const, label: "PDF in" }]),
                   { value: "jpg", label: "JPG" },
                   { value: "png", label: "PNG" },
                 ]}
@@ -647,7 +648,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
             )}
           </div>
           <div className="flex items-center gap-3">
-            <p className="v2-label flex-1">Chọn trang</p>
+            <p className="v2-label flex-1">Chọn {unit}</p>
             <button type="button" onClick={() => setExportSel(new Set(spreads.map((_, i) => i)))} className="text-[12.5px] font-semibold" style={{ color: "var(--ac)" }}>Chọn tất cả</button>
             <button type="button" onClick={() => setExportSel(new Set())} className="text-[12.5px] font-semibold" style={{ color: "var(--tx3)" }}>Bỏ chọn</button>
           </div>
@@ -686,8 +687,8 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
         open={showAuto}
         onClose={() => setShowAuto(false)}
         icon={Wand2}
-        title="Tự thiết kế cả album"
-        desc={`${lib.length} ảnh trong thư viện · tạo các spread mới rồi rải ảnh tự động. Các trang hiện có sẽ được thay.`}
+        title={single ? "Tự thiết kế cả bộ hình" : "Tự thiết kế cả album"}
+        desc={`${lib.length} ảnh trong thư viện · tạo các ${single ? "hình" : "spread"} mới rồi rải ảnh tự động. Các ${unit} hiện có sẽ được thay.`}
         width={720}
         footer={
           <>
@@ -700,22 +701,22 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
       >
         <div className="grid gap-5 sm:grid-cols-2">
           <div className="flex flex-col gap-4">
-            <Field label="Số spread">
+            <Field label={single ? "Số hình" : "Số spread"}>
               <input type="number" min={1} max={60} value={autoSpreads} onChange={(e) => setAutoSpreads(clamp(+e.target.value || 1, 1, 60))} className={inputCls} />
             </Field>
-            <RangeV2 label="Số ảnh tối thiểu / trang" min={1} max={9} step={1} value={autoMin} onChange={(v) => setAutoMin(Math.min(v, autoMax))} />
-            <RangeV2 label="Số ảnh tối đa / trang" min={1} max={9} step={1} value={autoMax} onChange={(v) => setAutoMax(Math.max(v, autoMin))} />
+            <RangeV2 label={`Số ảnh tối thiểu / ${unit}`} min={1} max={9} step={1} value={autoMin} onChange={(v) => setAutoMin(Math.min(v, autoMax))} />
+            <RangeV2 label={`Số ảnh tối đa / ${unit}`} min={1} max={9} step={1} value={autoMax} onChange={(v) => setAutoMax(Math.max(v, autoMin))} />
             <button type="button" onClick={regenAuto} className={btn("secondary")}>
               <Shuffle size={16} /> Tạo lại phương án
             </button>
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
-            <p className="v2-label">Xem trước ({autoPlan.length} spread)</p>
+            <p className="v2-label">Xem trước ({autoPlan.length} {single ? "hình" : "spread"})</p>
             <div className="flex max-h-[44vh] flex-col gap-1.5 overflow-y-auto rounded-[12px] p-1.5" style={{ background: "var(--sf2)" }}>
               {autoPlan.map((p, i) => (
                 <div key={i} className="flex items-center gap-2.5 rounded-[9px] px-2 py-1.5" style={{ background: "var(--sf)" }}>
                   <span className="block w-[56px] flex-none"><LayoutMini rects={p.rects} aspect={aspect} /></span>
-                  <span className="flex-1 text-[12.5px] font-semibold">{i === 0 ? "Bìa" : `Spread ${i + 1}`}</span>
+                  <span className="flex-1 text-[12.5px] font-semibold">{single ? `Hình ${i + 1}` : i === 0 ? "Bìa" : `Spread ${i + 1}`}</span>
                   <Badge tone="brand">{p.count} ảnh</Badge>
                 </div>
               ))}
@@ -724,7 +725,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
         </div>
       </Modal>
 
-      {exporting ? <ToastV2>Đang dựng file in 300 DPI từ ảnh gốc… giữ tab này mở</ToastV2> : toast ? <ToastV2>{toast}</ToastV2> : null}
+      {exporting ? <ToastV2>{single ? "Đang dựng hình từ ảnh gốc… giữ tab này mở" : "Đang dựng file in 300 DPI từ ảnh gốc… giữ tab này mở"}</ToastV2> : toast ? <ToastV2>{toast}</ToastV2> : null}
     </div>
   );
 }

@@ -55,7 +55,7 @@ export function useAlbumDesigner() {
   }
 
   function startNew() { setInitial(null); setEdSize(null); setEdTpl(null); setStep("size"); }
-  function chooseSize(s: Size) { setEdSize({ name: s.name, w: s.w, h: s.h }); setStep("template"); }
+  function chooseSize(s: Size) { setEdSize({ name: s.name, w: s.w, h: s.h, ...(s.unit ? { unit: s.unit } : {}) }); setStep("template"); }
   function chooseTpl(t: Tpl, onTemplates = false) { setStartOnTemplates(onTemplates); setEdTpl({ id: t.id, name: t.name, page: t.page, ink: t.ink, font: t.font }); setStep("editor"); }
 
   return {

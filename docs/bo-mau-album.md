@@ -8,6 +8,10 @@ Nguồn: VNS Design cung cấp và đồng ý cho dùng (theo `docs/19-bo-mau-co
 - **Dàn ảnh chưa dùng theo mẫu**: chọn chủ đề trước, máy chọn mẫu hợp chiều ảnh. Hoàn tác được.
 - **Tên và ngày in trên mẫu**: điền một lần, chữ minh hoạ trên các trang đã dàn cũng đổi theo. Còn chữ chưa sửa thì hộp Xuất file in nhắc.
 
+## Khổ mạng xã hội
+- Bước chọn khổ có hai loại: **Album in** (cm, spread hai trang) và **Mạng xã hội** (px). Danh sách ở `SOCIAL_SIZES` trong `designer-data.ts`; thêm khổ mới chỉ cần thêm một dòng.
+- `ADSize.unit === "px"`: mỗi "trang" là một hình đơn, không gáy, không bleed, không kiểm DPI; xuất JPG / PNG đúng số pixel. Hình vuông / dọc: một mẫu kín hình (ô không có `side`); hình ngang (từ 1,5:1): hai mẫu ở nửa trái, nửa phải như spread.
+
 ## Kỹ thuật
 | Phần | File |
 |---|---|

@@ -4,8 +4,9 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import {
   VNS_CATS, VNS_FONTS, VNS_THEMES, buildVnsCells, cloneCells, decorBox, filterVns, isBlankSeed, isUnsaved, ownTexts, placeVns, planVnsSpreads, refillVars, toVnsVars,
 } from "../../src/app/dashboard/studio/album-designer/vns-core.ts";
+import { SOCIAL_SIZES } from "../../src/app/dashboard/studio/album-designer/designer-data.ts";
 import { fillText } from "../../src/app/dashboard/studio/album-designer/vns-text.ts";
-import { buildSpread } from "../../src/app/dashboard/studio/album-designer/designer-core.ts";
+import { buildSpread, layoutVariants, sizeAspect } from "../../src/app/dashboard/studio/album-designer/designer-core.ts";
 
 let fail = 0;
 const ok = (name, cond, note = "") => { if (!cond) fail++; console.log(`${cond ? "✓" : "✗"} ${name}${cond ? "" : `  ${note}`}`); };
@@ -27,7 +28,7 @@ for (const r of index) {
   if (!t || t.slots.length !== r[4] || !cats.has(r[2]) || !themes.has(r[3])) { bad.push(r[0]); continue; }
   if (t.texts.some((x) => !VNS_FONTS[x.font])) bad.push(`${r[0]} phông`);
   if ((t.shapes ?? []).some((s) => (s.art && !arts.has(s.art)) || (s.cut && !arts.has(`${s.cut}-m`))) || t.slots.some((s) => s[5]?.cut && !arts.has(`${s[5].cut}-m`))) bad.push(`${r[0]} hoạ tiết`);
-  for (const [aspect, side] of [[2, "left"], [4 / 3, "right"]]) {
+  for (const [aspect, side] of [[2, "left"], [4 / 3, "right"], [9 / 16, undefined], [1640 / 624, undefined]]) {
     const cells = buildVnsCells(r[0], t, aspect, side, [], measure);
     if (cells.some((c) => ![c.x, c.y, c.w, c.h].every(Number.isFinite) || c.w <= 0 || c.h <= 0)) bad.push(`${r[0]} số`);
     if (cells.filter((c) => c.type === "photo").length !== r[4]) bad.push(`${r[0]} số ảnh`);
@@ -70,6 +71,9 @@ ok("đổi bố cục: chữ của mẫu bỏ, chữ tự thêm giữ", ownTexts
 const wide = buildVnsCells("a", T, 4, undefined, [], measure).filter((c) => c.type === "photo");
 ok("khổ khác hẳn tờ mẫu: phần sát mép kéo tới mép, ảnh không méo", near(wide[0].w, 100) && near((wide[1].w * 4) / wide[1].h, (40 / 30) * (25 / 35)));
 
+const torn = buildVnsCells("a", { bg: "#fff", texts: [], shapes: [{ box: [0, 0, 100, 48], color: "#fff", at: 0, art: "xe-duoi" }], slots: [[0, 0, 100, 48, "", { cut: "xe-duoi" }]] }, 9 / 16, undefined, [], measure);
+ok("ảnh giấy rách chạm mép khớp với lớp giấy của nó", near(torn[2].y, 0) && ["x", "y", "w", "h"].every((k) => near(torn[1][k], torn[2][k])));
+
 // ── Tên, ngày ────────────────────────────────────────────────────────────
 ok("chữ minh hoạ được đánh dấu", L.cells.filter(isUnsaved).length === 1);
 const V = toVnsVars({ bride: "Bảo Hân", groom: "Hoàng Phú", date: "12/10/2026" });
@@ -91,6 +95,18 @@ ok("dàn hết ảnh, mỗi ảnh một lần, không khung trống", used.lengt
 ok("số thứ tự spread nối tiếp", plan.spreads.every((s, i) => s.id === 7 + i));
 ok("ảnh không vừa mẫu nào thì để lại", planVnsSpreads([{ id: "a", t: T }], [photo(1)], A, measure, {}, 1).left === 1);
 ok("trang trống lúc tạo mới được nhận ra", isBlankSeed(buildSpread("cover", 1)) && isBlankSeed(buildSpread("duo", 2)) && !isBlankSeed(L));
+
+// ── Khổ mạng xã hội (một hình đơn, px) ───────────────────────────────────
+ok("khổ in hai trang, khổ mạng xã hội một hình", sizeAspect({ name: "", w: 30, h: 20 }) === 3 && sizeAspect({ name: "", w: 1080, h: 1920, unit: "px" }) === 9 / 16);
+ok("tên khổ và số pixel hợp lệ", SOCIAL_SIZES.every((s) => s.unit === "px" && Number.isInteger(s.w) && Number.isInteger(s.h) && s.name.includes(`${s.w}×${s.h}`)) && new Set(SOCIAL_SIZES.map((s) => s.id)).size === SOCIAL_SIZES.length);
+const S1 = placeVns(LR, undefined, buildVnsCells("m", T, 0.8, undefined, [], measure));
+ok("mẫu thay cả hình, không để sót ô cũ", S1.cells.length && S1.cells.every((c) => c.tplId === "m" && !c.side));
+const sp = planVnsSpreads([{ id: "a", t: T }, { id: "o", t: one }], shots, 0.8, measure, {}, 1, true);
+ok("dàn cả bộ hình: hết ảnh, mỗi hình một mẫu", sp.left === 0 && sp.spreads.every((s) => new Set(s.cells.map((c) => c.tplId)).size === 1) && sp.spreads.flatMap((s) => s.cells.filter((c) => c.photo)).length === 11);
+const ratio = ([, , w, h], a) => (w / h) * a;
+ok("gợi ý bố cục cho story không có ô mảnh như sợi", [2, 3, 4, 5, 6].every((n) => layoutVariants(n, 9 / 16, true).slice(0, 4).every((v) => v.length === n && v.every((r) => ratio(r, 9 / 16) > 0.3 && ratio(r, 9 / 16) < 3.4))));
+ok("gợi ý bố cục album in giữ nguyên", layoutVariants(3, 2)[0].join() === layoutVariants(3, 0.5)[0].join() && layoutVariants(3, 2).length > 15);
+ok("hình trống lúc mới tạo được nhận ra", isBlankSeed(buildSpread("bleed", 1)));
 
 // ── Tìm ──────────────────────────────────────────────────────────────────
 const F = { q: "", topic: "", count: "", kind: "all", fav: false };

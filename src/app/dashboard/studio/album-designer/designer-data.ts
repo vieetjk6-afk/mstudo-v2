@@ -3,7 +3,7 @@ import type { ADSize, ADTpl } from "./designer-core";
 /* Dữ liệu tĩnh của Thiết kế album: khổ in, bộ mẫu, nhóm mẫu — dùng chung cho
  * bản cũ (AlbumDesigner) và bản mới (AlbumDesignerV2). */
 
-export type Size = { id: string; name: string; dim: string; w: number; h: number; tag: string };
+export type Size = { id: string; name: string; dim: string; w: number; h: number; tag: string; unit?: "px" };
 export const SIZES: Size[] = [
   { id: "sq30", name: "Vuông 30×30", dim: "30 × 30 cm", w: 30, h: 30, tag: "Bán chạy nhất" },
   { id: "sq25", name: "Vuông 25×25", dim: "25 × 25 cm", w: 25, h: 25, tag: "Gọn nhẹ" },
@@ -14,6 +14,21 @@ export const SIZES: Size[] = [
   { id: "a4p", name: "A4 Dọc", dim: "21 × 29.7 cm", w: 21, h: 29.7, tag: "Tiêu chuẩn" },
   { id: "sq20", name: "Vuông 20×20", dim: "20 × 20 cm", w: 20, h: 20, tag: "Mini" },
 ];
+
+/** Khổ mạng xã hội: w × h là pixel của file xuất ra. */
+export const SOCIAL_SIZES: Size[] = ([
+  ["fb11", "Bài vuông", 1080, 1080, "Facebook · Instagram"],
+  ["ig45", "Bài dọc 4:5", 1080, 1350, "Facebook · Instagram"],
+  ["ig34", "Bài dọc 3:4", 1080, 1440, "Instagram"],
+  ["st916", "Story · Reels", 1080, 1920, "Story · TikTok"],
+  ["pin23", "Ghim dọc 2:3", 1000, 1500, "Pinterest"],
+  ["fblink", "Bài ngang", 1200, 630, "Ảnh chia sẻ link"],
+  ["yt169", "Ngang 16:9", 1920, 1080, "YouTube · màn chiếu"],
+  ["fbcover", "Bìa trang", 1640, 624, "Facebook"],
+] as const).map(([id, name, w, h, tag]) => socialSize(id, name, w, h, tag));
+export function socialSize(id: string, name: string, w: number, h: number, tag: string): Size {
+  return { id, name: `${name} ${w}×${h}`, dim: `${w} × ${h} px`, w, h, tag, unit: "px" };
+}
 
 export type Tpl = { id: string; name: string; cat: string; page: string; ink: string; font: string; sample: string; upper?: boolean };
 export const CM = "var(--font-cormorant), serif";

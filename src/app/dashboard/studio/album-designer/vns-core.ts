@@ -138,7 +138,7 @@ export function buildVnsCells(id: string, t: VnsTemplate, aspect: number, side: 
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   };
 
-  const rects = t.slots.map((s) => at(s, !!s[5]?.tilt || !!s[5]?.cut || !!s[4]));
+  const rects = t.slots.map((s) => at(s, !!s[5]?.tilt || fixedCut(s[5]?.cut) || !!s[4]));
   const put = assign(rects.map((r, i) => ({ i, w: r.w, h: r.h })), photos);
   const shots = rects.map((r, i): Cell => {
     const [, , , , form, o = {}] = t.slots[i];
@@ -153,7 +153,7 @@ export function buildVnsCells(id: string, t: VnsTemplate, aspect: number, side: 
   for (const s of [...(t.shapes ?? [])].sort((a, b) => a.at - b.at)) {
     const host = hostOf(t, s, shots);
     const c = cell({
-      type: "decor", ...tag, ...pct(at(s.box, !!s.tilt || !!s.cut)), ...formShape(s.form, s.radius, u),
+      type: "decor", ...tag, ...pct(at(s.box, !!s.tilt || fixedCut(s.cut))), ...formShape(s.form, s.radius, u),
       ...(s.tilt ? { tilt: s.tilt } : {}), ...(s.cut ? { cut: s.cut } : {}),
       decor: {
         color: s.color, ...(s.alpha != null ? { alpha: s.alpha } : {}), ...(s.fade ? { fade: true } : {}), ...(s.line ? { line: s.line * u } : {}),
@@ -206,6 +206,9 @@ export function buildVnsCells(id: string, t: VnsTemplate, aspect: number, side: 
   return [paper, ...shots.flatMap((c, i) => [...under[i], c]), ...over, ...texts];
 }
 
+/** Vệt cọ giữ nguyên hình; dải giấy rách (xe-…) chạm mép thì kéo tới mép như ảnh thường, cho khớp lớp giấy của nó */
+const fixedCut = (cut?: string) => !!cut && !cut.startsWith("xe-");
+
 /** Mảng màu nào đi theo ô ảnh nào khi khách dời ô */
 function hostOf(t: VnsTemplate, s: VnsShape, shots: Cell[]): NonNullable<Cell["decor"]>["host"] {
   const [x, y, w, h] = s.box;
@@ -231,14 +234,15 @@ export function decorBox(c: Cell, cells: Cell[]): Box {
 }
 
 /** Ô có thuộc trang này không: lấn sang hơn 10% bề rộng ô là tính */
-export function onSide(c: Cell, side: VnsSide): boolean {
+export function onSide(c: Cell, side?: VnsSide): boolean {
+  if (!side) return true; // hình mạng xã hội: mẫu chiếm cả hình
   if (c.type === "decor") return c.side === side;
   const [a, b] = side === "left" ? [0, 50] : [50, 100];
   return Math.min(b, c.x + c.w) - Math.max(a, c.x) > 0.1 * c.w;
 }
 
 /** Thay đúng một trang của spread bằng các ô vừa dựng; trang bên kia giữ nguyên */
-export const placeVns = (s: Spread, side: VnsSide, cells: Cell[]): Spread => ({ ...s, layout: "mau", cells: [...s.cells.filter((c) => !onSide(c, side)), ...cells] });
+export const placeVns = (s: Spread, side: VnsSide | undefined, cells: Cell[]): Spread => ({ ...s, layout: "mau", cells: [...s.cells.filter((c) => !onSide(c, side)), ...cells] });
 
 /** Nhân bản các ô với mã mới, giữ liên kết trang trí ↔ ô ảnh */
 export function cloneCells(cells: Cell[]): Cell[] {
@@ -288,15 +292,15 @@ export function fitScore(t: VnsTemplate, photos: VnsPhoto[]): number {
 }
 
 /** Xếp các ảnh thành nhiều spread, mỗi trang một mẫu hợp chiều ảnh; ảnh không vừa mẫu nào thì dừng */
-export function planVnsSpreads(list: { id: string; t: VnsTemplate }[], photos: VnsPhoto[], aspect: number, measure: Measure, vars: VnsVars, firstId: number): { spreads: Spread[]; left: number } {
+export function planVnsSpreads(list: { id: string; t: VnsTemplate }[], photos: VnsPhoto[], aspect: number, measure: Measure, vars: VnsVars, firstId: number, single = false): { spreads: Spread[]; left: number } {
   const pool = [...photos], out: Spread[] = [], times = new Map<string, number>();
   const min = Math.min(...list.map((m) => m.t.slots.length));
-  const next = (side: VnsSide) => {
+  const next = (side?: VnsSide) => {
     const fits = list.filter((m) => m.t.slots.length <= pool.length);
     // trang trái chừa đủ ảnh cho trang phải; trang phải dùng hết hoặc chừa đủ một spread
     const spare = fits.filter((m) => {
       const left = pool.length - m.t.slots.length;
-      return side === "left" ? left >= min : left === 0 || left >= 2 * min;
+      return side === "left" ? left >= min : left === 0 || left >= (side ? 2 : 1) * min;
     });
     const ok = spare.length ? spare : fits;
     if (!ok.length) return null;
@@ -307,7 +311,7 @@ export function planVnsSpreads(list: { id: string; t: VnsTemplate }[], photos: V
   };
   while (pool.length && out.length < 200) {
     let s: Spread = { id: firstId + out.length, layout: "mau", cells: [] };
-    for (const side of ["left", "right"] as const) {
+    for (const side of single ? [undefined] : (["left", "right"] as const)) {
       const m = next(side);
       if (m) s = placeVns(s, side, buildVnsCells(m.id, m.t, aspect, side, pool.splice(0, m.t.slots.length), measure, vars));
     }
