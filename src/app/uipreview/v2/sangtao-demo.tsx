@@ -34,6 +34,7 @@ function installFakeDesignerApi(data: FakeData) {
       }
       return json({ designs: d.designs });
     }
+    if (url.includes("/api/album-designer/upload")) return json({ error: "drive_not_connected" });
     if (url.includes("/api/album-designer/photos")) return json({ photos: d.lib });
     return real(input, init);
   };

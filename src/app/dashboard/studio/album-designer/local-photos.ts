@@ -1,9 +1,12 @@
+"use client";
+
 /* ═══════════════════════════════════════════════════════════════════════════
-   ẢNH TỪ MÁY của Thiết kế album. Ảnh gốc nằm trong IndexedDB của trình duyệt,
-   không tải lên máy chủ (mỗi ảnh cỡ chục MB, kho file chung chỉ 1 GB). Album chỉ
-   lưu mã `local:?id=…`; mã tính từ tên + dung lượng file nên mở ở máy khác, chọn
-   lại đúng file đó là ảnh về đúng ô.
+   ẢNH TỪ MÁY của Thiết kế album. Ảnh gốc nằm trong IndexedDB của trình duyệt, và
+   trong lúc làm có thêm bản trên Drive mstudo (./cloud-photos) để mở được ở máy
+   khác; xuất xong thì bản trên Drive bị xoá. Album chỉ lưu mã `local:?id=…`; mã
+   tính từ tên + dung lượng file nên chọn lại đúng file đó là ảnh về đúng ô.
    ═══════════════════════════════════════════════════════════════════════════ */
+import { fetchPublicDriveBytes } from "@/lib/google-picker";
 import type { Lib, LocalMeta } from "./designer-core";
 
 const PREFIX = "local:?id=";
@@ -27,9 +30,31 @@ export function localId(name: string, size: number): string {
 /* Ảnh đang mở trong phiên: hình nhỏ (blob URL) + file gốc */
 const live = new Map<string, { url: string; file: Blob }>();
 const MISSING = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#d9d4cc"/><text x="100" y="105" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#5b554c">Thiếu ảnh từ máy</text></svg>')}`;
-/** Địa chỉ để vẽ <img>: ảnh từ máy đổi sang blob URL, ảnh Drive giữ nguyên */
-export const photoSrc = (u: string) => (isLocalUrl(u) ? live.get(u.slice(PREFIX.length))?.url ?? MISSING : u);
-export const localFile = (u: string): Blob | null => live.get(u.slice(PREFIX.length))?.file ?? null;
+/* Ảnh không có trong trình duyệt này nhưng có trên Drive mstudo: mã ảnh → thông tin kèm id Drive */
+const remote = new Map<string, LocalMeta & { d: string }>();
+const keyOf = (u: string) => u.slice(PREFIX.length);
+/** Địa chỉ để vẽ <img>: ảnh từ máy đổi sang blob URL (hoặc bản trên Drive mstudo), ảnh Drive giữ nguyên */
+export function photoSrc(u: string): string {
+  if (!isLocalUrl(u)) return u;
+  const d = remote.get(keyOf(u))?.d;
+  return live.get(keyOf(u))?.url ?? (d ? `/api/img?id=${d}&w=800` : MISSING);
+}
+export const localFile = (u: string): Blob | null => live.get(keyOf(u))?.file ?? null;
+export const forgetRemote = () => remote.clear();
+
+/** Ảnh gốc để xuất file. Lấy từ Drive mstudo thì giữ lại trong trình duyệt: xuất xong bản trên Drive bị xoá mà vẫn sửa tiếp được. */
+export async function originalFile(u: string): Promise<Blob | null> {
+  const have = localFile(u), m = remote.get(keyOf(u));
+  if (have || !m) return have;
+  let file = await fetchPublicDriveBytes(m.d);
+  if (!file) {
+    const res = await fetch(`/api/img?id=${m.d}&orig=1&raw=1`);
+    if (!res.ok) return null;
+    file = await res.blob();
+  }
+  await keep(m.id, m.name, file);
+  return file;
+}
 
 let opening: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
@@ -73,6 +98,19 @@ async function shrink(file: Blob): Promise<{ w: number; h: number; thumb: Blob }
 
 const open = (r: Pick<Row, "id" | "thumb" | "file">) => { if (!live.has(r.id)) live.set(r.id, { url: URL.createObjectURL(r.thumb), file: r.file }); };
 
+/** Giữ một ảnh trong trình duyệt. `saved` = false: hết chỗ, chỉ còn trong tab này. */
+async function keep(id: string, name: string, f: Blob): Promise<{ w: number; h: number; saved: boolean }> {
+  const s = await shrink(f);
+  // Lưu xong đọc lại từ kho: File gốc trỏ tới ổ đĩa, đổi tên hay rút thẻ nhớ là hỏng.
+  let file = f, saved = true;
+  try {
+    await run("readwrite", (st) => { st.put({ id, name, w: s.w, h: s.h, thumb: s.thumb, file: f, at: Date.now() } satisfies Row); });
+    file = (await run<Row>("readonly", (st) => st.get(id)))?.file ?? f;
+  } catch { saved = false; }
+  open({ id, thumb: s.thumb, file });
+  return { w: s.w, h: s.h, saved };
+}
+
 /** Nhận file từ máy. `bad`: file không đọc được; `unsaved`: số ảnh trình duyệt không còn chỗ giữ (chỉ dùng được tới khi đóng tab). */
 export async function addLocalFiles(files: File[], onProgress: (done: number) => void): Promise<{ added: LocalMeta[]; bad: string[]; unsaved: number }> {
   const added: (LocalMeta | null)[] = files.map(() => null), bad: string[] = [];
@@ -86,14 +124,8 @@ export async function addLocalFiles(files: File[], onProgress: (done: number) =>
     while (next < files.length) {
       const i = next++, f = files[i], id = localId(f.name, f.size);
       try {
-        const s = await shrink(f);
-        // Lưu xong đọc lại từ kho: File gốc trỏ tới ổ đĩa, đổi tên hay rút thẻ nhớ là hỏng.
-        let file: Blob = f;
-        try {
-          await run("readwrite", (st) => { st.put({ id, name: f.name, w: s.w, h: s.h, thumb: s.thumb, file: f, at: Date.now() } satisfies Row); });
-          file = (await run<Row>("readonly", (st) => st.get(id)))?.file ?? f;
-        } catch { unsaved++; }
-        open({ id, thumb: s.thumb, file });
+        const s = await keep(id, f.name, f);
+        if (!s.saved) unsaved++;
         added[i] = { id, name: f.name, w: s.w, h: s.h };
       } catch { bad.push(f.name); }
       onProgress(++done);
@@ -104,13 +136,14 @@ export async function addLocalFiles(files: File[], onProgress: (done: number) =>
   return { added: added.filter((m): m is LocalMeta => !!m && !seen.has(m.id) && !!seen.add(m.id)), bad, unsaved };
 }
 
-/** Mở lại ảnh của album đã lưu; trả về những ảnh không có trên máy này. */
+/** Mở lại ảnh của album đã lưu; trả về những ảnh không có ở đâu cả (trình duyệt này lẫn Drive mstudo). */
 export async function openLocal(list: LocalMeta[]): Promise<LocalMeta[]> {
   const missing: LocalMeta[] = [];
   for (const m of list) {
+    if (m.d) remote.set(m.id, { ...m, d: m.d });
     if (live.has(m.id)) continue;
     const r = await run<Row>("readonly", (s) => s.get(m.id)).catch(() => undefined);
-    if (!r) { missing.push(m); continue; }
+    if (!r) { if (!m.d) missing.push(m); continue; }
     open(r);
     await run("readwrite", (s) => { s.put({ ...r, at: Date.now() }); }).catch(() => {});
   }

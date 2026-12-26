@@ -1,8 +1,10 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { requireStudio } from "@/lib/auth-guards";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { deleteAlbumPhotos, photoIdsOf } from "@/lib/album-photos";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MAX_BYTES = 6 * 1024 * 1024; // giới hạn 6MB/album (spreads jsonb)
 
@@ -11,7 +13,8 @@ const MAX_BYTES = 6 * 1024 * 1024; // giới hạn 6MB/album (spreads jsonb)
  *   GET            → danh sách album (không kèm spreads, để nhẹ)
  *   GET ?id=…      → một album đầy đủ (kèm spreads) để mở lại
  *   POST { id?, name, size, tpl, spreads, folder } → tạo/cập nhật, trả { id }
- *   DELETE ?id=…   → xoá
+ *   DELETE ?id=…   → xoá album và ảnh từ máy của nó trên Drive mstudo; body tuỳ chọn
+ *                    { photos: [id Drive] } = ảnh vừa tải lên mà album chưa kịp lưu
  * Phân quyền: gói Studio; nhân viên thao tác trên album của chủ studio.
  */
 export async function GET(req: Request) {
@@ -101,7 +104,14 @@ export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "no_id" }, { status: 400 });
   const db = createAdminClient();
-  const { error } = await db.from("album_designs").delete().eq("id", id).eq("owner_id", profile.id);
+  const body = (await req.json().catch(() => null)) as { photos?: unknown } | null;
+  const { data, error } = await db
+    .from("album_designs").delete().eq("id", id).eq("owner_id", profile.id)
+    .select("local:tpl->local").maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const extra = Array.isArray(body?.photos) ? body.photos.slice(0, 5000).map((d) => ({ d })) : [];
+  const photos = photoIdsOf([...extra, ...photoIdsOf((data as { local?: unknown } | null)?.local).map((d) => ({ d }))]);
+  // Xoá file sau khi trả lời; xoá hụt thì cron cleanup-album-photos dọn tiếp.
+  if (photos.length) after(() => deleteAlbumPhotos(profile.id, photos).catch((e) => console.error("[album-photos] xoá ảnh hỏng:", (e as Error)?.message || e)));
   return NextResponse.json({ ok: true });
 }

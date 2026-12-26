@@ -14,8 +14,10 @@ Nguồn: VNS Design cung cấp và đồng ý cho dùng (theo `docs/19-bo-mau-co
 
 ## Ảnh từ máy
 - Thẻ **Ảnh** → **Chọn ảnh từ máy**, hoặc kéo file thả vào trang / vào một ô. Dùng chung được với ảnh Drive.
-- Ảnh gốc nằm trong IndexedDB của trình duyệt (`local-photos.ts`), không tải lên máy chủ. Album lưu mã ảnh `local:?id=…` trong ô và danh sách tên file ở `tpl.local`.
-- Mở ở máy / trình duyệt khác, hoặc trình duyệt đã xoá dữ liệu: báo thiếu ảnh, chọn lại đúng file (cùng tên và dung lượng) là ảnh về đúng ô. Ảnh không mở tới 90 ngày thì tự dọn.
+- Trong lúc làm: ảnh gốc giữ trong IndexedDB của trình duyệt (`local-photos.ts`), đồng thời tải thẳng lên Drive mstudo (`cloud-photos.ts` → `/api/album-designer/upload`, thư mục "mstudo · Ảnh đang thiết kế album"). Dự án tự lưu ngay khi thêm ảnh, mở được ở máy khác. Album lưu mã ảnh `local:?id=…` trong ô, tên file và id Drive (`d`) ở `tpl.local`.
+- **Xuất đủ mọi trang và không thiếu ảnh** thì dự án và ảnh trên Drive bị xoá; tick "Giữ dự án để còn sửa" để giữ. Trang đang mở vẫn sửa tiếp được, bấm Lưu là tạo lại dự án. Dự án chỉ dùng ảnh từ link Drive của studio không bị xoá.
+- Xoá album ở danh sách cũng xoá ảnh của nó. Ảnh sót (tải dở, xoá hụt) do cron `cleanup-album-photos` dọn sau 2 ngày.
+- Drive mstudo còn dưới 1 GB hoặc chưa nối: ngừng tải lên, ảnh chỉ nằm trong trình duyệt. Khi đó mở ở máy khác phải chọn lại đúng file (cùng tên và dung lượng). Ảnh trong trình duyệt không mở tới 90 ngày thì tự dọn.
 - Xuất file mà có ảnh không tải được (từ máy hay Drive) thì báo số ảnh thiếu.
 
 ## Kỹ thuật

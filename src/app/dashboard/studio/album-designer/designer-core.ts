@@ -13,8 +13,8 @@ export const sizeAspect = (s: ADSize) => ((isSocial(s) ? 1 : 2) * s.w) / s.h;
 /** Tên cô dâu, chú rể, ngày cưới — điền vào chữ của bộ mẫu trang trí (lưu kèm album). */
 export type ADVars = { bride?: string; groom?: string; date?: string };
 export type ADTpl = { id: string; name: string; page: string; ink: string; font: string; vars?: ADVars; local?: LocalMeta[] };
-/** Ảnh lấy từ máy người dùng: album chỉ lưu thông tin này, file nằm trong trình duyệt (./local-photos) */
-export type LocalMeta = { id: string; name: string; w: number; h: number };
+/** Ảnh lấy từ máy người dùng: file nằm trong trình duyệt (./local-photos) và, trong lúc làm, ở Drive mstudo (`d` = id file) */
+export type LocalMeta = { id: string; name: string; w: number; h: number; d?: string };
 export type Lib = { id: string; thumb: string; full: string; name: string; w?: number | null; h?: number | null };
 export type Orient = "l" | "p" | "s";
 export type CellShape = "rect" | "rounded" | "circle" | "arch";

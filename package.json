@@ -28,6 +28,7 @@
     "test:album-print": "node --experimental-strip-types desktop/test/album-print.mjs",
     "test:album-collage": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/album-collage.mjs",
     "test:album-templates": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/album-templates.mjs",
+    "test:album-photos": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/album-photos.mjs",
     "test:album-mode": "node --experimental-strip-types desktop/test/album-mode.mjs",
     "test:contract-album": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/contract-album.mjs",
     "test:album-offline": "node --experimental-strip-types desktop/test/album-offline.mjs",
