@@ -1,0 +1,23 @@
+# Bộ mẫu trang trí trong Thiết kế album (12.907 mẫu)
+
+Nguồn: VNS Design cung cấp và đồng ý cho dùng (theo `docs/19-bo-mau-co-san.md` bên repo Album-layout). Chỉ gồm số liệu bố cục và hoạ tiết, không kèm ảnh người mẫu.
+
+## Dùng
+- Tạo album mới → bước **Bộ mẫu** → **Mở bộ mẫu**; hoặc trong trình dàn trang mở thẻ **Mẫu**.
+- Chọn **Trang trái / Trang phải**, bấm một mẫu. Ảnh đang có trên trang được giữ; thiếu thì lấy ảnh chưa dùng trong thư viện.
+- **Dàn ảnh chưa dùng theo mẫu**: chọn chủ đề trước, máy chọn mẫu hợp chiều ảnh. Hoàn tác được.
+- **Tên và ngày in trên mẫu**: điền một lần, chữ minh hoạ trên các trang đã dàn cũng đổi theo. Còn chữ chưa sửa thì hộp Xuất file in nhắc.
+
+## Kỹ thuật
+| Phần | File |
+|---|---|
+| Số liệu, hoạ tiết (chép nguyên từ Album-layout `app/public/vns`) | `public/vns` |
+| Đổi mẫu thành các ô của trang | `src/app/dashboard/studio/album-designer/vns-core.ts` |
+| Thay tên, ngày minh hoạ | `vns-text.ts` |
+| Tải dữ liệu, đo chữ, phông | `vns-data.ts`, `vns-fonts.ts` |
+| Vẽ trên màn hình / khi xuất in (sửa một bên thì sửa cả bên kia) | `vns-view.tsx` / `vns-draw.ts` |
+| Thẻ Mẫu | `TemplatePanel.tsx` |
+
+Kiểm thử: `npm run test:album-templates`.
+
+Cập nhật mẫu mới: chép đè `public/vns` từ Album-layout, chạy lại kiểm thử, sửa con số 12.907 ở `AlbumDesignerV2.tsx` và trong bài kiểm thử.

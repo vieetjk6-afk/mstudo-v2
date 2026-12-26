@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, BookImage, Check, Clock, Filter, FolderOpen, Loader2, Pencil, Plus, Ruler, Trash2, Wand2,
+  ArrowLeft, ArrowRight, BookImage, Check, Clock, Filter, FolderOpen, Loader2, Pencil, Plus, Ruler, Sparkles, Trash2, Wand2,
 } from "lucide-react";
 import { fmtDate } from "@/lib/date";
 import { noAccent } from "@/lib/studio-nav";
@@ -65,7 +65,7 @@ export default function AlbumDesignerV2() {
 
   // ── Trình dàn trang (bản mới tự chọn qua AlbumEditor) ─────────────────────
   if (d.step === "editor" && d.edSize && d.edTpl) {
-    return <AlbumEditor size={d.edSize} tpl={d.edTpl} initial={d.initial} onBack={() => d.setStep("home")} />;
+    return <AlbumEditor size={d.edSize} tpl={d.edTpl} initial={d.initial} startOnTemplates={d.startOnTemplates} onBack={() => d.setStep("home")} />;
   }
 
   const filtering = q.trim() !== "" || sizeF !== "" || sort !== "recent";
@@ -306,6 +306,19 @@ export default function AlbumDesignerV2() {
             </>
           }
         >
+          <button
+            type="button"
+            onClick={() => d.chooseTpl(TEMPLATES[0], true)}
+            className="v2-card v2-card-link mb-4 flex w-full flex-wrap items-center gap-3 p-4 text-left"
+            style={{ boxShadow: "none", background: "var(--acS)" }}
+          >
+            <Sparkles size={22} className="flex-none" style={{ color: "var(--ac)" }} />
+            <span className="min-w-[200px] flex-1">
+              <span className="block text-[14.5px] font-semibold">Bộ mẫu trang trí · 12.907 mẫu</span>
+              <span className="block text-[12.5px]" style={{ color: "var(--tx2)" }}>Album cưới, phóng sự, truyền thống, kỷ yếu, song hỷ. Chọn mẫu cho từng trang hoặc dàn cả thư viện ảnh.</span>
+            </span>
+            <span className={btn("primary", "sm")}>Mở bộ mẫu</span>
+          </button>
           <div className="mb-4">
             <Segmented
               label="Nhóm mẫu"

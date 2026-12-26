@@ -181,6 +181,13 @@ const nextConfig = {
         ],
       },
       {
+        // Bộ mẫu trang trí của Thiết kế album (~14 MB JSON chia 328 file + hoạ tiết).
+        source: "/vns/:file*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" },
+        ],
+      },
+      {
         source: "/huong-dan/:file*",
         headers: [
           { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" },
