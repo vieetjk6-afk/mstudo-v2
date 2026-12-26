@@ -39,6 +39,10 @@
       "schedule": "20 3 * * 1"
     },
     {
+      "path": "/api/cron/cleanup-album-photos",
+      "schedule": "10 3 * * *"
+    },
+    {
       "path": "/api/cron/cleanup-wedding-photos",
       "schedule": "0 2 * * 0"
     },

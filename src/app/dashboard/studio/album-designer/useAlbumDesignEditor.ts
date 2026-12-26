@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildPdf, cmToPt, type PdfPageSpec } from "@/lib/album-pdf";
 import { fetchPublicDriveBytes } from "@/lib/google-picker";
+import { uploadPhotos, type CloudError } from "./cloud-photos";
+import { addLocalFiles, forgetRemote, isLocalUrl, localFile, localLib, openLocal, originalFile } from "./local-photos";
 import {
   isSocial, sizeAspect,
   DECOS, ROLE_SIZE, SEED_PLAN, bumpUid, buildSpread, cellFilter, cellPath, clamp, layoutVariants, nextUid, sig,
-  type ADSize, type ADTpl, type ADVars, type Cell, type Lib, type Orient, type Rect, type SavedDesign, type Spread,
+  type ADSize, type ADTpl, type ADVars, type Cell, type Lib, type LocalMeta, type Orient, type Rect, type SavedDesign, type Spread,
 } from "./designer-core";
 import {
   buildVnsCells, cloneCells, decorBox, isBlankSeed, isUnsaved, onSide, ownTexts, placeVns, planVnsSpreads, refillVars, toVnsVars,
@@ -45,6 +47,17 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   const [lib, setLib] = useState<Lib[]>([]);
   const [folder, setFolder] = useState(initial?.folder ?? "");
   const [loadingLib, setLoadingLib] = useState(false);
+  // Ảnh từ máy: đang nhận bao nhiêu / tổng, và ảnh của album không có trên máy này.
+  const [adding, setAdding] = useState<{ done: number; total: number } | null>(null);
+  const [missing, setMissing] = useState<LocalMeta[]>([]);
+  // Bản trên Drive mstudo của ảnh từ máy: mã ảnh → id file Drive.
+  const [cloud, setCloud] = useState<Record<string, string>>(() => Object.fromEntries((tpl.local ?? []).flatMap((m) => (m.d ? [[m.id, m.d]] : []))));
+  const cloudRef = useRef(cloud);
+  const [cloudErr, setCloudErr] = useState<CloudError | null>(null);
+  const skipUpload = useRef(new Set<string>()); // tải hỏng: chờ người dùng bấm thử lại
+  const [uploading, setUploading] = useState(false);
+  const job = useRef<{ ctrl: AbortController; done: Promise<void> } | null>(null);
+  const [closed, setClosed] = useState(false);  // đã xuất và xoá dự án: không tự tải / lưu lại
   const [toast, setToast] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [fmt, setFmt] = useState<"jpg" | "png" | "pdf">(single ? "jpg" : "pdf");
@@ -85,7 +98,8 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   useEffect(() => { latest.current = spreads; }, [spreads]);
   const selCell = spread?.cells.find((c) => c.uid === sel) || null;
 
-  const showToast = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2400); };
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const showToast = (m: string, ms = 2400) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), ms); };
   const snapshot = useCallback(() => { hist.current.push(JSON.stringify(spreads)); if (hist.current.length > 40) hist.current.shift(); fut.current = []; dirty.current = true; force((n) => n + 1); }, [spreads]);
   const undo = () => { const s = hist.current.pop(); if (!s) return; fut.current.push(JSON.stringify(spreads)); setSpreads(JSON.parse(s)); force((n) => n + 1); };
   const redo = () => { const s = fut.current.pop(); if (!s) return; hist.current.push(JSON.stringify(spreads)); setSpreads(JSON.parse(s)); force((n) => n + 1); };
@@ -143,11 +157,63 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     try {
       const res = await fetch(`/api/album-designer/photos?folder=${encodeURIComponent(folder.trim())}`);
       const d = await res.json();
-      setLib(d.photos || []);
+      const photos: Lib[] = d.photos || [];
+      setLib((old) => [...old.filter((p) => isLocalUrl(p.thumb)), ...photos]);
       if (d.error === "no_api_key") showToast("Máy chủ chưa cấu hình GOOGLE_API_KEY để đọc Drive.");
       else if (!d.photos?.length) showToast("Không đọc được ảnh — kiểm tra link folder đã chia sẻ công khai chưa.");
     } finally { setLoadingLib(false); }
   }
+
+  // Mở album đã lưu: lấy lại ảnh từ máy trong trình duyệt.
+  useEffect(() => {
+    const list = tpl.local ?? [];
+    if (!list.length) return;
+    let live = true;
+    setMissing(list); // chưa đọc xong mà tự lưu thì vẫn không mất danh sách
+    void openLocal(list).then((gone) => {
+      if (!live) return;
+      const lost = new Set(gone.map((m) => m.id));
+      setLib((old) => [...list.filter((m) => !lost.has(m.id) && !old.some((p) => p.id === m.id)).map(localLib), ...old]);
+      setMissing((cur) => cur.filter((m) => lost.has(m.id)));
+    });
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Thêm ảnh từ máy vào thư viện; `uid`: thả thẳng vào ô nào thì đặt ảnh đầu vào ô đó. */
+  async function addFiles(input: FileList | File[], uid?: number) {
+    const files = [...input].filter((f) => f.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));
+    if (adding) { showToast("Đang nhận ảnh, chờ xong rồi thêm tiếp."); return; }
+    if (!files.length) { if (input.length) showToast("Không có file ảnh nào trong phần vừa chọn."); return; }
+    setAdding({ done: 0, total: files.length });
+    try {
+      const { added, bad, unsaved } = await addLocalFiles(files, (done) => setAdding({ done, total: files.length }));
+      const ids = new Set(added.map((m) => m.id));
+      setLib((old) => { const have = new Set(old.map((p) => p.id)); return [...added.filter((m) => !have.has(m.id)).map(localLib), ...old]; });
+      setMissing((cur) => cur.filter((m) => !ids.has(m.id)));
+      dirty.current = true;
+      setClosed(false);
+      if (uid != null && added[0]) placeInto(uid, localLib(added[0]));
+      const back = missing.filter((m) => ids.has(m.id)).length;
+      showToast(
+        bad.length ? `Đã thêm ${added.length} ảnh. ${bad.length} file không đọc được (${bad[0]}${bad.length > 1 ? "…" : ""}), hãy đổi sang JPG.`
+        : unsaved ? `Đã thêm ${added.length} ảnh, nhưng trình duyệt hết chỗ giữ ${unsaved} ảnh. Xuất file trước khi đóng tab.`
+        : back ? `Đã nối lại ${back} ảnh của album.`
+        : `Đã thêm ${added.length} ảnh từ máy.`,
+        bad.length || unsaved ? 6000 : undefined,
+      );
+    } finally { setAdding(null); }
+  }
+  // Dùng bản spread mới nhất: trong lúc chờ đọc ảnh người dùng có thể đã sửa trang khác.
+  const placeInto = (uid: number, p: Lib) => {
+    const all = latest.current;
+    if (!all.some((s) => s.cells.some((c) => c.uid === uid))) return;
+    commit(all.map((s) => ({ ...s, cells: s.cells.map((c) => (c.uid === uid ? { ...c, photo: p.thumb, full: p.full, scale: 1, posX: 50, posY: 50 } : c)) })));
+  };
+  /** Số ô đang dùng ảnh không có trên máy này — nhắc trước khi xuất. */
+  const missingUsed = useMemo(() => {
+    const gone = new Set(missing.map((m) => localLib(m).thumb));
+    return gone.size ? spreads.reduce((n, s) => n + s.cells.filter((c) => c.photo && gone.has(c.photo)).length, 0) : 0;
+  }, [missing, spreads]);
 
   // Base spread geometry.
   const baseH = 500, baseW = 500 * aspect;
@@ -399,22 +465,86 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   }
 
   /* ── Lưu / tự lưu lên server ────────────────────────────────────────── */
-  const save = useCallback(async (silent = false): Promise<void> => {
-    if (saving) return;
+  const localMeta = useMemo<LocalMeta[]>(() => [
+    ...lib.filter((p) => isLocalUrl(p.thumb)).map((p) => ({ id: p.id, name: p.name, w: p.w ?? 0, h: p.h ?? 0 })), ...missing,
+  ], [lib, missing]);
+  const idRef = useRef(designId);
+  const inflight = useRef<Promise<void> | null>(null);
+  const send = async (silent: boolean): Promise<void> => {
     setSaving(true);
+    dirty.current = false; // sửa thêm trong lúc đang gửi thì vẫn được lưu ở lượt sau
     try {
       const res = await fetch("/api/album-designer/designs", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: designId, name, size, tpl: { ...tpl, vars }, spreads, folder }),
+        body: JSON.stringify({ id: idRef.current, name, size, tpl: { ...tpl, vars, local: localMeta.map((m) => ({ ...m, d: cloudRef.current[m.id] })) }, spreads, folder }),
       });
       const d = await res.json();
-      if (!res.ok) { if (!silent) showToast(d.error === "too_large" ? "Album quá lớn để lưu." : "Lưu thất bại."); return; }
-      if (d.id && !designId) setDesignId(d.id);
-      dirty.current = false;
+      if (!res.ok) { dirty.current = true; if (!silent) showToast(d.error === "too_large" ? "Album quá lớn để lưu." : "Lưu thất bại."); return; }
+      if (d.id && !idRef.current) { idRef.current = d.id; setDesignId(d.id); }
       if (!silent) showToast("Đã lưu album.");
-    } catch { if (!silent) showToast("Lỗi mạng khi lưu."); }
+    } catch { dirty.current = true; if (!silent) showToast("Lỗi mạng khi lưu."); }
     finally { setSaving(false); }
-  }, [saving, designId, name, size, tpl, vars, spreads, folder]);
+  };
+  const sendRef = useRef(send);
+  useEffect(() => { sendRef.current = send; });
+  // Mỗi lúc một lượt lưu; lượt sau chờ lượt trước rồi gửi bản mới nhất.
+  const save = useCallback(async (silent = false): Promise<void> => {
+    if (!silent) setClosed(false);
+    while (inflight.current) await inflight.current;
+    const p = sendRef.current(silent);
+    inflight.current = p;
+    try { await p; } finally { inflight.current = null; }
+  }, []);
+
+  /* ── Ảnh từ máy → Drive mstudo trong lúc làm ────────────────────────── */
+  const localPhotos = useMemo(() => localMeta.filter((m) => !missing.includes(m)), [localMeta, missing]);
+  const cloudDone = localPhotos.filter((m) => cloud[m.id]).length;
+  useEffect(() => {
+    if (closed || job.current || adding) return;
+    const todo = localPhotos.filter((m) => !cloudRef.current[m.id] && !skipUpload.current.has(m.id) && localFile(localLib(m).full));
+    if (!todo.length) return;
+    const ctrl = new AbortController();
+    const work = async () => {
+      await save(true); // có dự án trước, để ảnh vừa lên là có chỗ ghi nhận
+      const r = await uploadPhotos(todo, ctrl.signal, (id, d) => {
+        cloudRef.current = { ...cloudRef.current, [id]: d };
+        dirty.current = true;
+        setCloud(cloudRef.current);
+      });
+      if (ctrl.signal.reason === "discard") return;
+      // Rời trang giữa chừng: vẫn lưu, để ảnh đã lên không thành file mồ côi.
+      if (!ctrl.signal.aborted) { r.failed.forEach((id) => skipUpload.current.add(id)); setCloudErr(r.error); }
+      await save(true);
+    };
+    setUploading(true);
+    job.current = { ctrl, done: work().finally(() => { job.current = null; setUploading(false); }) };
+  }, [localPhotos, closed, adding, uploading, save]);
+  useEffect(() => () => job.current?.ctrl.abort(), []);
+  const retryUpload = () => { skipUpload.current.clear(); setCloudErr(null); setLib((l) => [...l]); };
+
+  /** Xuất xong: bỏ dự án và ảnh đã tải lên khỏi mstudo. Trang đang mở vẫn sửa và lưu lại được. */
+  async function discard(): Promise<boolean> {
+    setClosed(true);
+    job.current?.ctrl.abort("discard");
+    await job.current?.done.catch(() => {});
+    while (inflight.current) await inflight.current;
+    const id = idRef.current;
+    if (id) {
+      const res = await fetch(`/api/album-designer/designs?id=${id}`, {
+        method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photos: Object.values(cloudRef.current) }),
+      }).catch(() => null);
+      if (!res?.ok) return false;
+    }
+    idRef.current = null; setDesignId(null);
+    cloudRef.current = {}; setCloud({});
+    forgetRemote();
+    dirty.current = false;
+    // Ảnh chưa dùng mà chỉ nằm trên Drive thì mất theo; ảnh đã dùng đều được giữ lại lúc xuất.
+    setLib((l) => l.filter((p) => !isLocalUrl(p.thumb) || localFile(p.full)));
+    return true;
+  }
+  /** Dự án có ảnh nằm trên Drive mstudo → xuất đủ trang thì dọn. */
+  const onCloud = Object.keys(cloud).length > 0;
 
   // Tự lưu mỗi 20s nếu có thay đổi VÀ album đã từng được lưu (có id) —
   // tránh tạo bản nháp rác khi người dùng chỉ xem thử.
@@ -437,12 +567,19 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   /* ── Export (JPG/PNG từng trang · PDF chuẩn in cả cuốn) ─────────────────
    * `bleedMm` > 0: mở rộng canvas ra mỗi phía; ô ảnh CHẠM mép trim được kéo
    * giãn vào vùng bleed để sau khi nhà in xén không lộ viền trắng. */
+  const skipped = useRef(0);
   const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = src; });
   // Ảnh gốc để xuất file in: thử tải THẲNG từ Drive API trong trình duyệt trước
   // (có CORS, 0 byte qua Vercel — ảnh gốc mỗi tấm cỡ chục MB). Không được (khoá
   // chưa bật Drive API, file không công khai, HEIC…) mới về proxy raw=1: ảnh gốc
   // phải về cùng miền để canvas xuất được file in.
   async function loadOriginal(full: string): Promise<HTMLImageElement> {
+    if (isLocalUrl(full)) {
+      const file = await originalFile(full);
+      if (!file) throw new Error("missing_local");
+      const url = URL.createObjectURL(file);
+      try { return await loadImg(url); } finally { URL.revokeObjectURL(url); }
+    }
     const id = full.match(/[?&]id=([a-zA-Z0-9_-]+)/)?.[1];
     const blob = id ? await fetchPublicDriveBytes(id) : null;
     if (blob) {
@@ -492,7 +629,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
           if (c.tint && c.tintA) { ctx.globalAlpha = c.tintA / 100; ctx.fillStyle = c.tint; ctx.fillRect(cx, cy, cw, ch); ctx.globalAlpha = 1; }
           ctx.restore();
           if (c.borderW) { ctx.save(); cellPath(ctx, c, cx, cy, cw, ch, kpx); ctx.lineWidth = c.borderW * kpx; ctx.strokeStyle = c.borderColor || "#ffffff"; ctx.stroke(); ctx.restore(); }
-        } catch { /* skip broken image */ }
+        } catch { skipped.current++; /* bỏ ảnh hỏng, báo số lượng khi xuất xong */ }
       } else if (c.type === "text" && c.text) {
         ctx.save(); ctx.fillStyle = c.color || (c.overlay ? "#fff" : tpl.ink);
         const fs = (c.size || ROLE_SIZE[c.role]) * (trimH / baseH);
@@ -535,17 +672,26 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     const a = document.createElement("a"); a.href = url; a.download = `album-${size.name}-${pages.length}trang.pdf`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 8000);
   }
-  async function exportPages(indices: number[]) {
+  async function exportPages(indices: number[], thenDiscard = false) {
     const list = indices.filter((i) => i >= 0 && i < spreads.length).sort((a, b) => a - b);
     if (!list.length) { showToast("Chưa chọn trang nào để xuất."); return; }
     setShowExport(false);
     setExporting(true);
+    skipped.current = 0;
+    let ok = false;
     try {
       if (fmt === "pdf") { await exportPdf(list); showToast(`Đã xuất PDF ${list.length} trang · 300 DPI · bleed ${bleedMm}mm + dấu cắt.`); }
       else { await exportImages(list); showToast(`Đã xuất ${list.length} ${single ? `hình (${fmt.toUpperCase()} · ${size.w}×${size.h} px)` : `trang (${fmt.toUpperCase()} · 300 DPI · ảnh gốc)`}.`); }
+      ok = true;
     }
-    catch { showToast("Xuất file gặp lỗi — thử lại hoặc giảm số trang."); }
+    catch { skipped.current = 0; showToast("Xuất file gặp lỗi — thử lại hoặc giảm số trang."); }
     finally { setExporting(false); }
+    if (skipped.current) showToast(`File đã xuất nhưng THIẾU ${skipped.current} ảnh không tải được. Kiểm tra ảnh rồi xuất lại.`, 8000);
+    else if (ok && thenDiscard && onCloud && list.length === spreads.length) {
+      showToast(await discard()
+        ? "Đã xuất file và xoá dự án khỏi mstudo. Còn muốn sửa thì bấm Lưu trước khi đóng trang."
+        : "Đã xuất file, nhưng chưa xoá được dự án trên mstudo. Bạn xoá giúp ở danh sách album.", 8000);
+    }
   }
 
 
@@ -559,7 +705,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   const nbW = spreadPxW * 0.52, nbH = spreadPxH * 0.52; // spread hàng xóm (chế độ Nhiều Spread)
 
   return {
-    single, halves, aspect, spreads, cur, setCur, sel, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
+    single, halves, addFiles, adding, missing, missingUsed, uploading, cloudDone, cloudTotal: localPhotos.length, cloudErr, retryUpload, onCloud, closed, aspect, spreads, cur, setCur, sel, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
     favSet, toggleFav, saveMine, zoom, setZoom, lib, folder, setFolder, loadingLib, loadLibrary, toast, exporting,
     fmt, setFmt, bleedMm, setBleedMm, showExport, setShowExport, exportSel, setExportSel, showAuto, setShowAuto,
     autoSpreads, setAutoSpreads, autoMin, setAutoMin, autoMax, setAutoMax, autoPlan, multi, setMulti, railOpen,

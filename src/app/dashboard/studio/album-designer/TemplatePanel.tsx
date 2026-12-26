@@ -105,10 +105,10 @@ export default function TemplatePanel({ ed }: { ed: AlbumDesignEditor }) {
 
       <VarsForm vars={vars} onSave={setVars} />
 
-      <button type="button" onClick={auto} disabled={tplBusy || !lib.length || !list.length} className={btn("soft")} title={lib.length ? undefined : "Nạp ảnh ở thẻ Ảnh trước"}>
+      <button type="button" onClick={auto} disabled={tplBusy || !lib.length || !list.length} className={btn("soft")} title={lib.length ? undefined : "Thêm ảnh ở thẻ Ảnh trước"}>
         {tplBusy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />} Dàn ảnh chưa dùng theo mẫu
       </button>
-      {hint || !lib.length ? <p role="status" className="text-[12px]" style={{ color: hint ? "var(--am)" : "var(--tx3)" }}>{hint || "Nạp ảnh ở thẻ Ảnh để xem thử mẫu bằng ảnh thật."}</p> : null}
+      {hint || !lib.length ? <p role="status" className="text-[12px]" style={{ color: hint ? "var(--am)" : "var(--tx3)" }}>{hint || "Thêm ảnh ở thẻ Ảnh để xem thử mẫu bằng ảnh thật."}</p> : null}
 
       <div className="flex items-center gap-2 text-[12.5px]">
         <span role="status" className="flex-1" style={{ color: "var(--tx3)" }}>{list.length.toLocaleString("vi-VN")} mẫu</span>
