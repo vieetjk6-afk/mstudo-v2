@@ -2,14 +2,15 @@
 
 import { useMemo, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, BookImage, Check, Clock, Filter, FolderOpen, Loader2, Pencil, Plus, Ruler, Sparkles, Trash2, Wand2,
+  ArrowLeft, ArrowRight, BookImage, Check, Clock, Filter, FolderOpen, Loader2, MonitorSmartphone, Pencil, Plus, Ruler, Sparkles, Trash2, Wand2,
 } from "lucide-react";
 import { fmtDate } from "@/lib/date";
 import { noAccent } from "@/lib/studio-nav";
 import { Badge, Empty, Field, GroupLabel, PageHead, Section, Stack, Toolbar, btn, inputCls } from "@/components/v2/kit";
 import { Menu, Modal, SearchInput, Segmented } from "@/components/v2/kit-client";
 import AlbumEditor from "./AlbumEditor";
-import { CATS, SIZES, TEMPLATES, type SavedRow } from "./designer-data";
+import { isSocial, sizeAspect } from "./designer-core";
+import { CATS, SIZES, SOCIAL_SIZES, TEMPLATES, socialSize, type SavedRow } from "./designer-data";
 import { useAlbumDesigner } from "./useAlbumDesigner";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -40,6 +41,10 @@ export default function AlbumDesignerV2() {
   const [q, setQ] = useState("");
   const [sizeF, setSizeF] = useState("");
   const [sort, setSort] = useState<Sort>("recent");
+  // Đang chọn khổ album in hay khổ mạng xã hội (px)
+  const [social, setSocial] = useState(false);
+  const [pxW, setPxW] = useState("1080");
+  const [pxH, setPxH] = useState("1080");
   const [confirmDel, setConfirmDel] = useState<SavedRow | null>(null);
 
   const sizes = useMemo(() => [...new Set(d.saved.map((s) => s.size?.name).filter(Boolean) as string[])], [d.saved]);
@@ -70,9 +75,14 @@ export default function AlbumDesignerV2() {
 
   const filtering = q.trim() !== "" || sizeF !== "" || sort !== "recent";
   const createBtn = (
-    <button type="button" onClick={d.startNew} className={btn("primary")}>
-      <Plus size={17} /> Tạo album mới
-    </button>
+    <>
+      <button type="button" onClick={() => { setSocial(true); d.startNew(); }} className={btn("secondary")}>
+        <MonitorSmartphone size={17} /> Hình mạng xã hội
+      </button>
+      <button type="button" onClick={() => { setSocial(false); d.startNew(); }} className={btn("primary")}>
+        <Plus size={17} /> Tạo album mới
+      </button>
+    </>
   );
 
   /* ── Trang chính: album đã lưu ─────────────────────────────────────────── */
@@ -80,7 +90,7 @@ export default function AlbumDesignerV2() {
     return (
       <Stack>
         <PageHead
-          desc="Dàn trang album in từ thư mục ảnh Google Drive: chọn khổ, chọn mẫu, AI rải ảnh rồi xuất PDF chuẩn nhà in. Album được lưu lại, làm dở quay lại làm tiếp."
+          desc="Dàn trang album in từ thư mục ảnh Google Drive: chọn khổ, chọn mẫu, AI rải ảnh rồi xuất PDF chuẩn nhà in. Có cả khổ mạng xã hội để dàn bài đăng, story. Làm dở quay lại làm tiếp."
           actions={createBtn}
         />
 
@@ -193,7 +203,7 @@ export default function AlbumDesignerV2() {
 
   /* ── Tạo mới: khổ giấy → bộ mẫu ───────────────────────────────────────── */
   const steps: { key: "size" | "template" | "editor"; label: string; hint: string }[] = [
-    { key: "size", label: "Khổ giấy", hint: d.edSize ? d.edSize.name : "Chọn khổ in" },
+    { key: "size", label: social ? "Khổ hình" : "Khổ giấy", hint: d.edSize ? d.edSize.name : social ? "Chọn khổ mạng xã hội" : "Chọn khổ in" },
     { key: "template", label: "Bộ mẫu", hint: "Phông chữ, màu trang" },
     { key: "editor", label: "Dàn trang", hint: "Rải ảnh, chỉnh, xuất file" },
   ];
@@ -239,9 +249,17 @@ export default function AlbumDesignerV2() {
       </ol>
 
       {d.step === "size" && (
-        <Section icon={Ruler} title="Chọn khổ album" desc="Khổ in cố định trước khi thiết kế — mỗi trang dàn là một spread hai mặt.">
+        <Section icon={Ruler} title={social ? "Chọn khổ mạng xã hội" : "Chọn khổ album"} desc={social ? "File xuất ra đúng số pixel của khổ. Dàn được nhiều hình trong một bộ để đăng dạng lướt." : "Khổ in cố định trước khi thiết kế — mỗi trang dàn là một spread hai mặt."}>
+          <div className="mb-4">
+            <Segmented
+              label="Loại khổ"
+              value={social ? "px" : "cm"}
+              onChange={(v) => setSocial(v === "px")}
+              options={[{ value: "cm", label: "Album in" }, { value: "px", label: "Mạng xã hội" }]}
+            />
+          </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {SIZES.map((s) => {
+            {(social ? SOCIAL_SIZES : SIZES).map((s) => {
               const ar = s.w / s.h, maxPx = 76;
               const pw = ar >= 1 ? maxPx : maxPx * ar, ph = ar >= 1 ? maxPx / ar : maxPx;
               return (
@@ -268,17 +286,22 @@ export default function AlbumDesignerV2() {
           <div className="mt-4 flex flex-wrap items-end gap-3 rounded-[14px] p-3.5" style={{ background: "var(--sf2)" }}>
             <div className="min-w-[160px] flex-1">
               <p className="text-[14px] font-semibold">Khổ tuỳ chỉnh</p>
-              <p className="text-[12.5px]" style={{ color: "var(--tx3)" }}>Nhập kích thước một trang (cm).</p>
+              <p className="text-[12.5px]" style={{ color: "var(--tx3)" }}>{social ? "Nhập kích thước hình, từ 200 đến 4096 px." : "Nhập kích thước một trang (cm)."}</p>
             </div>
-            <Field label="Rộng (cm)" className="w-[104px]">
-              <input value={d.customW} onChange={(e) => d.setCustomW(e.target.value)} inputMode="decimal" className={inputCls} aria-label="Rộng (cm)" />
+            <Field label={social ? "Rộng (px)" : "Rộng (cm)"} className="w-[104px]">
+              <input value={social ? pxW : d.customW} onChange={(e) => (social ? setPxW : d.setCustomW)(e.target.value)} inputMode="decimal" className={inputCls} aria-label={social ? "Rộng (px)" : "Rộng (cm)"} />
             </Field>
-            <Field label="Cao (cm)" className="w-[104px]">
-              <input value={d.customH} onChange={(e) => d.setCustomH(e.target.value)} inputMode="decimal" className={inputCls} aria-label="Cao (cm)" />
+            <Field label={social ? "Cao (px)" : "Cao (cm)"} className="w-[104px]">
+              <input value={social ? pxH : d.customH} onChange={(e) => (social ? setPxH : d.setCustomH)(e.target.value)} inputMode="decimal" className={inputCls} aria-label={social ? "Cao (px)" : "Cao (cm)"} />
             </Field>
             <button
               type="button"
               onClick={() => {
+                if (social) {
+                  const px = (v: string) => Math.min(4096, Math.max(200, Math.round(parseFloat(v)) || 1080));
+                  d.chooseSize(socialSize("custom", "Tuỳ chỉnh", px(pxW), px(pxH), "Tùy chỉnh"));
+                  return;
+                }
                 const w = parseFloat(d.customW) || 30, h = parseFloat(d.customH) || 30;
                 d.chooseSize({ id: "custom", name: `Tùy chỉnh ${w}×${h}`, dim: `${w} × ${h} cm`, w, h, tag: "Tùy chỉnh" });
               }}
@@ -372,7 +395,7 @@ function DesignCardV2({
   onOpen: () => void;
   onDelete: () => void;
 }) {
-  const ar = s.size?.w && s.size?.h ? (2 * s.size.w) / s.size.h : 2; // spread = hai trang
+  const ar = s.size?.w && s.size?.h ? sizeAspect(s.size) : 2;
   // Cuốn album minh hoạ vừa khung 4:3: rộng tối đa 78% bề ngang, cao tối đa
   // 62% bề cao (= 46.5% bề ngang) — tính ra % bề ngang theo tỉ lệ spread.
   const w = Math.min(78, 46.5 * ar);
@@ -393,7 +416,7 @@ function DesignCardV2({
           className="relative flex items-center justify-center transition-transform duration-300 group-hover:scale-[1.03]"
           style={{ width: `${w}%`, aspectRatio: `${ar}`, background: page, borderRadius: 3, boxShadow: "0 10px 26px rgba(0,0,0,.16), 0 1px 3px rgba(0,0,0,.12)" }}
         >
-          <span className="absolute inset-y-0 left-1/2 w-px" style={{ background: "rgba(0,0,0,.10)" }} />
+          {isSocial(s.size) ? null : <span className="absolute inset-y-0 left-1/2 w-px" style={{ background: "rgba(0,0,0,.10)" }} />}
           <span className="truncate px-3" style={{ fontFamily: s.tpl?.font, color: ink, fontSize: 18, opacity: 0.85 }}>{s.tpl?.name}</span>
         </span>
         <span className="absolute left-3 top-3">

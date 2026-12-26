@@ -70,10 +70,10 @@ export function Slider({ label, min, max, step, value, onChange }: { label: stri
  * chọn) — bản cũ đang như vậy nên bảng chỉnh ô không mở được; bản mới bật cờ này.
  */
 export function SpreadCanvas({ ed, tpl, keepSelection = false }: { ed: AlbumDesignEditor; tpl: ADTpl; keepSelection?: boolean }) {
-  const { setSel, spreadPxW, spreadPxH, spread, sel, cellDpi, onCellDown, fillCell, dragLib, patchCell, scale } = ed;
+  const { setSel, spreadPxW, spreadPxH, spread, sel, cellDpi, onCellDown, fillCell, dragLib, patchCell, scale, single } = ed;
   return (
     <div onClick={() => setSel(null)} style={{ position: "relative", width: spreadPxW, height: spreadPxH, background: spread?.bg || tpl.page, boxShadow: "0 10px 40px rgba(0,0,0,.18)" }}>
-      <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "rgba(0,0,0,.08)" }} />
+      {!single && <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "rgba(0,0,0,.08)" }} />}
       {spread?.cells.map((c) => {
         if (c.type === "decor") return <DecorView key={c.uid} c={c} cells={spread.cells} W={spreadPxW} H={spreadPxH} />;
         const selected = c.uid === sel;

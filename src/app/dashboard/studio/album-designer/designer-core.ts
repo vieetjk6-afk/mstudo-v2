@@ -5,7 +5,11 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ── Types ──────────────────────────────────────────────────────────────── */
-export type ADSize = { name: string; w: number; h: number };
+/** Khổ in: w × h là MỘT trang (cm), mỗi spread hai trang. `unit: "px"` = khổ mạng xã hội: w × h là cả hình (px), không gáy, không bleed. */
+export type ADSize = { name: string; w: number; h: number; unit?: "px" };
+export const isSocial = (s?: ADSize | null) => s?.unit === "px";
+/** Rộng / cao của cả mặt đang dàn: spread hai trang, hoặc một hình mạng xã hội */
+export const sizeAspect = (s: ADSize) => ((isSocial(s) ? 1 : 2) * s.w) / s.h;
 /** Tên cô dâu, chú rể, ngày cưới — điền vào chữ của bộ mẫu trang trí (lưu kèm album). */
 export type ADVars = { bride?: string; groom?: string; date?: string };
 export type ADTpl = { id: string; name: string; page: string; ink: string; font: string; vars?: ADVars };
@@ -64,6 +68,7 @@ export type Rect = [number, number, number, number];
 export type TextDef = { x: number; y: number; w: number; h: number; role: Cell["role"]; align?: Cell["align"]; overlay?: boolean };
 export const LAYOUTS: Record<string, { label: string; photos: Rect[]; texts?: TextDef[] }> = {
   full: { label: "Toàn cảnh", photos: [[2, 2, 96, 96]] },
+  bleed: { label: "Kín hình", photos: [[0, 0, 100, 100]] },
   duo: { label: "Đôi", photos: [[2, 3, 47, 94], [51, 3, 47, 94]] },
   trio: { label: "Bộ ba", photos: [[2, 3, 47, 94], [51, 3, 47, 45.5], [51, 51.5, 47, 45.5]] },
   quad: { label: "Lưới 4", photos: [[2, 3, 47, 45.5], [51, 3, 47, 45.5], [2, 51.5, 47, 45.5], [51, 51.5, 47, 45.5]] },
@@ -148,7 +153,16 @@ export const LAYOUT_PRESETS: Record<number, Rect[][]> = {
  * điểm (lớn) ở 4 hướng với nhiều cỡ; hai ảnh lớn + phần còn lại; chia 2–3 dải;
  * cùng các preset thủ công. Khử trùng lặp, chỉ ô hợp lệ. (đa dạng hơn nhiều)
  */
-export function layoutVariants(n: number, _aspect: number): Rect[][] {
+export function layoutVariants(n: number, aspect: number, single = false): Rect[][] {
+  const base = spreadVariants(n);
+  if (!single || base[0]?.length === 1) return base;
+  // Hình mạng xã hội có thể rất dọc hoặc rất ngang: thêm bản xoay chiều của mỗi
+  // bố cục rồi đưa bố cục có ô gần tỉ lệ ảnh thật (3:2 / 2:3) lên trước.
+  const all = new Map([...base, ...base.map((v) => v.map(([x, y, w, h]): Rect => [y, x, h, w]))].map((v) => [sig(v), v]));
+  const off = (v: Rect[]) => v.reduce((t, [, , w, h]) => t + Math.max(0, Math.abs(Math.log((w / h) * aspect)) - 0.42), 0) / v.length;
+  return [...all.values()].map((v) => ({ v, k: off(v) })).sort((a, b) => a.k - b.k).slice(0, 15).map((x) => x.v);
+}
+function spreadVariants(n: number): Rect[][] {
   n = Math.max(1, Math.min(12, Math.round(n)));
   const out: Rect[][] = [];
   const seen = new Set<string>();

@@ -23,7 +23,7 @@ let keptFilter = EMPTY;
 let keptSide: VnsSide = "left";
 
 export default function TemplatePanel({ ed }: { ed: AlbumDesignEditor }) {
-  const { lib, aspect, vars, setVars, tplBusy, applyTemplate, autoTemplates } = ed;
+  const { lib, single, halves, aspect, vars, setVars, tplBusy, applyTemplate, autoTemplates } = ed;
   const [rows, setRows] = useState<VnsRow[] | null>(null);
   const [err, setErr] = useState("");
   const [tries, setTries] = useState(0);
@@ -74,15 +74,15 @@ export default function TemplatePanel({ ed }: { ed: AlbumDesignEditor }) {
   const filtering = !!(f.q || f.topic || f.count || f.kind !== "all" || f.fav);
   return (
     <div className="flex flex-col gap-3">
-      <div>
+      {!halves ? null : <div>
         <Segmented<VnsSide>
           size="sm"
           label="Đặt mẫu vào trang"
           value={side}
           onChange={(v) => { keptSide = v; setSide(v); }}
-          options={[{ value: "left", label: "Trang trái" }, { value: "right", label: "Trang phải" }]}
+          options={[{ value: "left", label: single ? "Nửa trái" : "Trang trái" }, { value: "right", label: single ? "Nửa phải" : "Trang phải" }]}
         />
-      </div>
+      </div>}
       <SearchInput value={f.q} onChange={(q) => change({ q })} placeholder="Tìm: cổng cưới, kỷ yếu…" />
       <select value={f.topic} onChange={(e) => change({ topic: e.target.value })} className={inputCls} aria-label="Chủ đề mẫu">
         <option value="">Mọi chủ đề</option>
@@ -124,8 +124,8 @@ export default function TemplatePanel({ ed }: { ed: AlbumDesignEditor }) {
             const on = favSet.has(r[0]);
             return (
               <div key={r[0]} className="relative min-w-0">
-                <button type="button" onClick={() => void applyTemplate(r, side)} disabled={tplBusy} className="block w-full text-left" aria-label={`Dùng mẫu ${r[1]}, ${r[4]} ảnh`} title={`${r[1]} — bấm để dùng cho ${side === "left" ? "trang trái" : "trang phải"}`}>
-                  <Preview row={r} lib={lib} vars={vars} ratio={aspect / 2} />
+                <button type="button" onClick={() => void applyTemplate(r, halves ? side : undefined)} disabled={tplBusy} className="block w-full text-left" aria-label={`Dùng mẫu ${r[1]}, ${r[4]} ảnh`} title={`${r[1]} — bấm để dùng cho ${!halves ? "hình này" : `${single ? "nửa" : "trang"} ${side === "left" ? "trái" : "phải"}`}`}>
+                  <Preview row={r} lib={lib} vars={vars} ratio={halves ? aspect / 2 : aspect} />
                   <span className="mt-1 block truncate text-[12px] font-semibold">{r[1]}</span>
                   <span className="block truncate text-[11.5px]" style={{ color: "var(--tx3)" }}>{r[4]} ảnh · {VNS_NAMES.get(r[3]) ?? VNS_NAMES.get(r[2])}</span>
                 </button>
