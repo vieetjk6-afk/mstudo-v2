@@ -10,7 +10,7 @@
  *      script Vercel (đọc file) ghi đè, chạy lại không nhân đôi.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -154,6 +154,14 @@ if (!pg.ok) {
   ok("script Vercel ghi số liệu nhiều dòng (câu SQL rất dài, cả tên có dấu nháy)", a.status === 0 && pg.q("ll", "select count(*) from public.system_usage where source='vercel'") === String(2 + 28 * 120), (a.stdout || "") + (a.stderr || ""));
   chay();
   eq("…chạy lại thì GHI ĐÈ, không nhân đôi", pg.q("ll", "select count(*) || ':' || sum(quantity) from public.system_usage where source='vercel'"), `${2 + 28 * 120}:3`);
+  // Vercel trả kèm vài dòng của ngày NGAY TRƯỚC khoảng hỏi; ngày đó đã có số đủ từ
+  // tháng trước → không được vấp trùng khoá, cũng không được đè bằng số thiếu.
+  const n = new Date();
+  const truoc = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() - 1, 0)).toISOString().slice(0, 10);
+  pg.q("ll", `insert into public.system_usage (day, source, metric, quantity, unit) values ('${truoc}', 'vercel', 'Speed Insights Plus', 9, 'x')`);
+  writeFileSync(file, `${readFileSync(file, "utf8")}\n${JSON.stringify({ ChargePeriodStart: `${truoc}T23:00:00Z`, ServiceName: "Speed Insights Plus", ConsumedQuantity: 1, ConsumedUnit: "x", BilledCost: 0 })}`);
+  const c = chay();
+  ok("dòng lọt ra trước khoảng hỏi: không hỏng, giữ số cũ của ngày đó", c.status === 0 && pg.q("ll", `select quantity from public.system_usage where source='vercel' and day='${truoc}'`) === "9", (c.stdout || "") + (c.stderr || ""));
   const b = spawnSync("node", ["--experimental-strip-types", join(ROOT, "scripts/do-luu-luong-vercel.mjs")], { env: { ...process.env, SUPABASE_DB_URL: "", VERCEL_TOKEN: "" }, encoding: "utf8" });
   ok("thiếu secret → bỏ qua, thoát 0", b.status === 0 && /bỏ qua/.test(b.stdout));
   rmSync(tam, { recursive: true, force: true });

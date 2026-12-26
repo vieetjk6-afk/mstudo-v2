@@ -98,7 +98,9 @@ if (!nguon.ok) {
   process.exit(0);
 }
 
-const rows = docFocus(nguon.text);
+// Vercel trả kèm vài dòng của ngày ngay TRƯỚC khoảng hỏi. Bỏ đi: số của ngày đó đã
+// ghi đủ từ tháng trước, chèn lại là trùng khoá và hỏng cả lượt.
+const rows = docFocus(nguon.text).filter((x) => x.day >= fromDay);
 const values = rows
   .map((x) => `(${lit(x.day)}, 'vercel', ${lit(x.service.slice(0, 120))}, ${lit(x.quantity)}, ${lit(x.unit)}, ${lit(x.cost)})`)
   .join(",\n");
