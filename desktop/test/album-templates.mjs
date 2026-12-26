@@ -5,6 +5,7 @@ import {
   VNS_CATS, VNS_FONTS, VNS_THEMES, buildVnsCells, cloneCells, decorBox, filterVns, isBlankSeed, isUnsaved, ownTexts, placeVns, planVnsSpreads, refillVars, toVnsVars,
 } from "../../src/app/dashboard/studio/album-designer/vns-core.ts";
 import { SOCIAL_SIZES } from "../../src/app/dashboard/studio/album-designer/designer-data.ts";
+import { isLocalUrl, localId, localLib } from "../../src/app/dashboard/studio/album-designer/local-photos.ts";
 import { fillText } from "../../src/app/dashboard/studio/album-designer/vns-text.ts";
 import { buildSpread, layoutVariants, sizeAspect } from "../../src/app/dashboard/studio/album-designer/designer-core.ts";
 
@@ -107,6 +108,12 @@ const ratio = ([, , w, h], a) => (w / h) * a;
 ok("gợi ý bố cục cho story không có ô mảnh như sợi", [2, 3, 4, 5, 6].every((n) => layoutVariants(n, 9 / 16, true).slice(0, 4).every((v) => v.length === n && v.every((r) => ratio(r, 9 / 16) > 0.3 && ratio(r, 9 / 16) < 3.4))));
 ok("gợi ý bố cục album in giữ nguyên", layoutVariants(3, 2)[0].join() === layoutVariants(3, 0.5)[0].join() && layoutVariants(3, 2).length > 15);
 ok("hình trống lúc mới tạo được nhận ra", isBlankSeed(buildSpread("bleed", 1)));
+
+// ── Ảnh từ máy ───────────────────────────────────────────────────────────
+const ids = new Set(Array.from({ length: 5000 }, (_, i) => localId(`IMG_${i}.JPG`, 9e6 + (i % 7))));
+ok("mã ảnh từ máy không trùng, chọn lại đúng file thì ra đúng mã", ids.size === 5000 && localId("Ảnh 1.jpg".normalize("NFD"), 5) === localId("Ảnh 1.jpg".normalize("NFC"), 5));
+const LP = localLib({ id: "mabc", name: "a.jpg", w: 6, h: 4 });
+ok("địa chỉ ảnh từ máy nhận ra được và mang mã ảnh", isLocalUrl(LP.full) && LP.thumb.match(/id=([^&]+)/)[1] === "mabc" && !isLocalUrl("/api/img?id=x&w=400") && !isLocalUrl(null));
 
 // ── Tìm ──────────────────────────────────────────────────────────────────
 const F = { q: "", topic: "", count: "", kind: "all", fav: false };

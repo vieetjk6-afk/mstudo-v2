@@ -90,7 +90,7 @@ export default function AlbumDesignerV2() {
     return (
       <Stack>
         <PageHead
-          desc="Dàn trang album in từ thư mục ảnh Google Drive: chọn khổ, chọn mẫu, AI rải ảnh rồi xuất PDF chuẩn nhà in. Có cả khổ mạng xã hội để dàn bài đăng, story. Làm dở quay lại làm tiếp."
+          desc="Dàn trang album in từ ảnh trên máy hoặc thư mục Google Drive: chọn khổ, chọn mẫu, AI rải ảnh rồi xuất PDF chuẩn nhà in. Có cả khổ mạng xã hội để dàn bài đăng, story. Làm dở quay lại làm tiếp."
           actions={createBtn}
         />
 
@@ -111,7 +111,7 @@ export default function AlbumDesignerV2() {
             <Empty
               icon={BookImage}
               title="Chưa có album nào"
-              hint="Ba bước là có album in: chọn khổ giấy, chọn bộ mẫu, dán link thư mục ảnh Drive rồi bấm “Tự thiết kế cả album”. Chỉnh tay từng trang nếu muốn, xong xuất PDF gửi nhà in."
+              hint="Ba bước là có album in: chọn khổ giấy, chọn bộ mẫu, thêm ảnh từ máy hoặc Drive rồi bấm “Tự thiết kế cả album”. Chỉnh tay từng trang nếu muốn, xong xuất PDF gửi nhà in."
               action={createBtn}
             />
           </div>

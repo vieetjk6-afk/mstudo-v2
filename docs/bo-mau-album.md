@@ -12,6 +12,12 @@ Nguồn: VNS Design cung cấp và đồng ý cho dùng (theo `docs/19-bo-mau-co
 - Bước chọn khổ có hai loại: **Album in** (cm, spread hai trang) và **Mạng xã hội** (px). Danh sách ở `SOCIAL_SIZES` trong `designer-data.ts`; thêm khổ mới chỉ cần thêm một dòng.
 - `ADSize.unit === "px"`: mỗi "trang" là một hình đơn, không gáy, không bleed, không kiểm DPI; xuất JPG / PNG đúng số pixel. Hình vuông / dọc: một mẫu kín hình (ô không có `side`); hình ngang (từ 1,5:1): hai mẫu ở nửa trái, nửa phải như spread.
 
+## Ảnh từ máy
+- Thẻ **Ảnh** → **Chọn ảnh từ máy**, hoặc kéo file thả vào trang / vào một ô. Dùng chung được với ảnh Drive.
+- Ảnh gốc nằm trong IndexedDB của trình duyệt (`local-photos.ts`), không tải lên máy chủ. Album lưu mã ảnh `local:?id=…` trong ô và danh sách tên file ở `tpl.local`.
+- Mở ở máy / trình duyệt khác, hoặc trình duyệt đã xoá dữ liệu: báo thiếu ảnh, chọn lại đúng file (cùng tên và dung lượng) là ảnh về đúng ô. Ảnh không mở tới 90 ngày thì tự dọn.
+- Xuất file mà có ảnh không tải được (từ máy hay Drive) thì báo số ảnh thiếu.
+
 ## Kỹ thuật
 | Phần | File |
 |---|---|

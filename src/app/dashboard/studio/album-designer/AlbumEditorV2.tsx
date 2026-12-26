@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, FolderOpen, ImagePlus, Images, LayoutGrid, Loader2,
   Lock, Maximize, Minus, MoreHorizontal, Plus, Redo2, Save, Shapes, Shuffle, SlidersHorizontal, Star, Trash2, Type,
-  Sparkles, Undo2, Wand2,
+  Sparkles, Undo2, Upload, Wand2,
 } from "lucide-react";
 import { Badge, Empty, Field, btn, iconBtn, inputCls } from "@/components/v2/kit";
 import { Menu, Modal, SearchInput, Segmented, Switch, type MenuItem } from "@/components/v2/kit-client";
 import { ToastV2 } from "../thiep/CreativeV2Parts";
 import { DECOS, FILTERS, ROLE_SIZE, clamp, sig } from "./designer-core";
 import { LayoutMini, SpreadCanvas, SpreadView } from "./designer-parts";
+import { photoSrc } from "./local-photos";
 import TemplatePanel from "./TemplatePanel";
 import { useAlbumDesignEditor, type AlbumEditorProps } from "./useAlbumDesignEditor";
 
@@ -39,7 +40,7 @@ const TEXT_SWATCHES = ["#ffffff", "#1a1a1a", "#8a6d3b", "#b08968", "#7a5c5c", "#
 export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTemplates }: AlbumEditorProps) {
   const ed = useAlbumDesignEditor({ size, tpl, initial });
   const {
-    single, aspect, spreads, cur, setCur, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
+    single, addFiles, adding, missing, missingUsed, aspect, spreads, cur, setCur, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
     favSet, toggleFav, saveMine, zoom, setZoom, lib, folder, setFolder, loadingLib, loadLibrary, toast, exporting,
     fmt, setFmt, bleedMm, setBleedMm, showExport, setShowExport, exportSel, setExportSel, showAuto, setShowAuto,
     autoSpreads, setAutoSpreads, autoMin, setAutoMin, autoMax, setAutoMax, autoPlan, multi, setMulti, name, setName,
@@ -49,6 +50,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
     reorderSpread, save, cellDpi, exportPages, scenesUsed, railLayouts, nbW, nbH, clearDecor, samplePages,
   } = ed;
 
+  const fileRef = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<Panel>(startOnTemplates ? "tpl" : "photos");
   // Chọn một ô trên trang → mở tab Chỉnh (trừ khi đang ở tab Ảnh: ở đó bấm ô
   // là để chọn ô đích cho ảnh sắp bấm trong thư viện).
@@ -76,7 +78,12 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
   ];
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    // Thả file vào bất kỳ đâu cũng nhận: không chặn thì trình duyệt mở file ảnh, mất bài đang dàn.
+    <div
+      className="flex min-w-0 flex-col gap-4"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
+      onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); setPanel("photos"); } }}
+    >
       {/* ── Thẻ đầu ─────────────────────────────────────────────────────── */}
       <div className="v2-card flex flex-col gap-3 p-3 sm:p-4 md:flex-row md:items-center">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -255,7 +262,28 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {panel === "photos" && (
               <div className="flex flex-col gap-3">
-                <Field label="Thư mục ảnh Google Drive" hint="Thư mục phải chia sẻ công khai (ai có link đều xem được).">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*,.heic,.heif"
+                  multiple
+                  hidden
+                  aria-label="Chọn ảnh từ máy"
+                  onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }}
+                />
+                <div className="flex flex-col gap-1.5">
+                  <button type="button" onClick={() => fileRef.current?.click()} disabled={!!adding} className={btn("primary")}>
+                    {adding ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {adding ? `Đang nhận ${adding.done}/${adding.total} ảnh…` : "Chọn ảnh từ máy"}
+                  </button>
+                  <p className="text-[12px]" style={{ color: "var(--tx3)" }}>Hoặc kéo ảnh thả vào đây. Ảnh giữ trong trình duyệt này, không tải lên mạng; mở album ở máy khác thì chọn lại đúng các file đó.</p>
+                </div>
+                {missing.length ? (
+                  <div role="status" className="flex flex-col gap-2 rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: "var(--amS)", color: "var(--am)" }}>
+                    <span>{missing.length} ảnh từ máy của album không có trong trình duyệt này: {missing.slice(0, 3).map((m) => m.name).join(", ")}{missing.length > 3 ? "…" : ""}</span>
+                    <button type="button" onClick={() => fileRef.current?.click()} disabled={!!adding} className={btn("secondary", "sm")}>Chọn lại các file này</button>
+                  </div>
+                ) : null}
+                <Field label="Hoặc lấy từ thư mục Google Drive" hint="Thư mục phải chia sẻ công khai (ai có link đều xem được).">
                   <div className="flex gap-2">
                     <input
                       value={folder}
@@ -288,7 +316,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                           style={{ background: "var(--sf2)" }}
                           title={`${p.name} — bấm để đặt vào ô đang chọn (hoặc ô trống đầu tiên)`}
                         >
-                          <img src={p.thumb} alt="" className="h-full w-full object-cover" loading="lazy" draggable={false} />
+                          <img src={photoSrc(p.thumb)} alt="" className="h-full w-full object-cover" loading="lazy" draggable={false} />
                           {usedIds.has(p.thumb) && (
                             <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full text-white" style={{ background: "var(--ac)" }}>
                               <Check size={10} strokeWidth={3.5} />
@@ -299,7 +327,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                     </div>
                   </>
                 ) : (
-                  <Empty compact icon={Images} title="Chưa nạp ảnh" hint="Dán link thư mục ảnh đã chọn rồi bấm Nạp. Ảnh hiện ở đây để kéo vào trang." />
+                  <Empty compact icon={Images} title="Chưa nạp ảnh" hint="Chọn ảnh từ máy hoặc dán link thư mục Drive. Ảnh hiện ở đây để kéo vào trang." />
                 )}
                 <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
                   <button type="button" onClick={openAuto} className={btn("soft")}>
@@ -494,7 +522,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
                               className="overflow-hidden rounded-[8px]"
                               style={{ border: `1.5px solid ${on ? "var(--ac)" : "var(--bd)"}` }}
                             >
-                              {selCell.photo && <img src={selCell.photo} alt="" className="h-10 w-full object-cover" style={{ filter: f.css }} />}
+                              {selCell.photo && <img src={photoSrc(selCell.photo)} alt="" className="h-10 w-full object-cover" style={{ filter: f.css }} />}
                               <span className="block py-0.5 text-center text-[11px] font-medium" style={{ color: on ? "var(--ac)" : "var(--tx2)" }}>{f.label}</span>
                             </button>
                           );
@@ -621,6 +649,11 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTempl
         }
       >
         <div className="flex flex-col gap-3">
+          {missingUsed ? (
+            <p role="alert" className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: "var(--rdS)", color: "var(--rd)" }}>
+              {missingUsed} ô đang dùng ảnh từ máy không có trong trình duyệt này, file xuất ra sẽ trống ở đó. Vào thẻ Ảnh → “Chọn lại các file này”.
+            </p>
+          ) : null}
           {samplePages.length ? (
             <p role="status" className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: "var(--amS)", color: "var(--am)" }}>
               Còn tên hoặc ngày minh hoạ của mẫu chưa sửa ở: {samplePages.map(pageLabel).join(", ")}. Điền ở thẻ Mẫu → “Tên và ngày in trên mẫu”, hoặc bấm vào dòng chữ để sửa.
