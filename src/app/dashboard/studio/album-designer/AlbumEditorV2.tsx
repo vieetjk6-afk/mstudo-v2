@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, FolderOpen, ImagePlus, Images, LayoutGrid, Loader2,
   Lock, Maximize, Minus, MoreHorizontal, Plus, Redo2, Save, Shapes, Shuffle, SlidersHorizontal, Star, Trash2, Type,
-  Undo2, Wand2,
+  Sparkles, Undo2, Wand2,
 } from "lucide-react";
 import { Badge, Empty, Field, btn, iconBtn, inputCls } from "@/components/v2/kit";
 import { Menu, Modal, SearchInput, Segmented, Switch, type MenuItem } from "@/components/v2/kit-client";
 import { ToastV2 } from "../thiep/CreativeV2Parts";
 import { DECOS, FILTERS, ROLE_SIZE, clamp, sig } from "./designer-core";
 import { LayoutMini, SpreadCanvas, SpreadView } from "./designer-parts";
+import TemplatePanel from "./TemplatePanel";
 import { useAlbumDesignEditor, type AlbumEditorProps } from "./useAlbumDesignEditor";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -22,20 +23,20 @@ import { useAlbumDesignEditor, type AlbumEditorProps } from "./useAlbumDesignEdi
        thiết kế cả album, dàn lại, rải ảnh, thêm chữ, nhân đôi trang, đổi khổ).
      • Giữa: khung spread + thanh trang / thu phóng / nhiều spread, dưới là
        dải trang kéo-thả để đổi thứ tự.
-     • Bên phải: một bảng có 4 tab — Ảnh (thư viện Drive) · Bố cục (gợi ý /
-       của tôi / yêu thích) · Chèn (chữ, trang trí) · Chỉnh (trang đang xem +
+     • Bên phải: một bảng có 5 tab — Ảnh (thư viện Drive) · Mẫu (bộ mẫu
+       trang trí) · Bố cục (gợi ý / của tôi / yêu thích) · Chèn (chữ, trang trí) · Chỉnh (trang đang xem +
        ô đang chọn). Chọn một ô trên trang là bảng tự sang tab Chỉnh.
      • Điện thoại: một cột — thẻ đầu, khung spread, dải trang, rồi bảng tab.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-type Panel = "photos" | "layout" | "insert" | "edit";
+type Panel = "photos" | "tpl" | "layout" | "insert" | "edit";
 
 const BG_SWATCHES = ["#ffffff", "#faf6ef", "#f3ece2", "#efe7df", "#eef1ea", "#f7edf0", "#1a1a1c"];
 const BORDER_SWATCHES = ["#ffffff", "#000000", "#b08968", "#c98a86", "#d4af37"];
 const TINT_SWATCHES = ["#000000", "#ffffff", "#b08968", "#c98a86", "#3f5a4a", "#7a5c5c"];
 const TEXT_SWATCHES = ["#ffffff", "#1a1a1a", "#8a6d3b", "#b08968", "#7a5c5c", "#3f5a4a"];
 
-export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEditorProps) {
+export default function AlbumEditorV2({ size, tpl, onBack, initial, startOnTemplates }: AlbumEditorProps) {
   const ed = useAlbumDesignEditor({ size, tpl, initial });
   const {
     aspect, spreads, cur, setCur, setSel, spread, selCell, pickCount, laySrc, setLaySrc, laySearch, setLaySearch,
@@ -45,10 +46,10 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEdito
     saving, dirty, dragPage, stageRef, hist, fut, undo, redo, patchCell, spreadPxH, onThumbClick, usedIds, applyRects,
     curPhotoSig, chooseCount, addText, addDeco, delCell, clearPhoto, shuffle, delSpread, addSpread, dupSpread,
     moveSpread, dragLib, autoFill, openAuto, regenAuto, applyAutoPlan, reflowAll, toggleLock, setSpreadBg,
-    reorderSpread, save, cellDpi, exportPages, scenesUsed, railLayouts, nbW, nbH,
+    reorderSpread, save, cellDpi, exportPages, scenesUsed, railLayouts, nbW, nbH, clearDecor, samplePages,
   } = ed;
 
-  const [panel, setPanel] = useState<Panel>("photos");
+  const [panel, setPanel] = useState<Panel>(startOnTemplates ? "tpl" : "photos");
   // Chọn một ô trên trang → mở tab Chỉnh (trừ khi đang ở tab Ảnh: ở đó bấm ô
   // là để chọn ô đích cho ảnh sắp bấm trong thư viện).
   const selUid = selCell?.uid ?? null;
@@ -223,9 +224,10 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEdito
 
         {/* ── Bảng bên phải ────────────────────────────────────────────── */}
         <aside className="v2-card flex min-w-0 flex-col overflow-hidden lg:sticky lg:top-[80px] lg:max-h-[calc(100vh-100px)]">
-          <div role="tablist" aria-label="Công cụ dàn trang" className="grid flex-none grid-cols-4 gap-1 p-1.5" style={{ borderBottom: "1px solid var(--bd2)" }}>
+          <div role="tablist" aria-label="Công cụ dàn trang" className="grid flex-none grid-cols-5 gap-1 p-1.5" style={{ borderBottom: "1px solid var(--bd2)" }}>
             {([
               ["photos", "Ảnh", Images],
+              ["tpl", "Mẫu", Sparkles],
               ["layout", "Bố cục", LayoutGrid],
               ["insert", "Chèn", Shapes],
               ["edit", "Chỉnh", SlidersHorizontal],
@@ -309,6 +311,8 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEdito
                 <p className="text-[12px]" style={{ color: "var(--tx3)" }}>Kéo ảnh thả vào ô · AI tự khớp ảnh ngang vào ô ngang, ảnh dọc vào ô dọc.</p>
               </div>
             )}
+
+            {panel === "tpl" && <TemplatePanel ed={ed} />}
 
             {panel === "layout" && (
               <div className="flex flex-col gap-3">
@@ -427,6 +431,9 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEdito
                     <button type="button" onClick={() => moveSpread(-1)} disabled={cur === 0} className={btn("ghost", "sm")}><ChevronLeft size={14} /> Dời lên</button>
                     <button type="button" onClick={() => moveSpread(1)} disabled={cur === spreads.length - 1} className={btn("ghost", "sm")}>Dời xuống <ChevronRight size={14} /></button>
                     <button type="button" onClick={shuffle} className={btn("ghost", "sm", "col-span-2")}><Shuffle size={14} /> Đổi vị trí ảnh trong trang</button>
+                    {spread?.cells.some((c) => c.type === "decor" && !c.decor?.paper) ? (
+                      <button type="button" onClick={clearDecor} className={btn("ghost", "sm", "col-span-2")}><Trash2 size={14} /> Bỏ trang trí của mẫu</button>
+                    ) : null}
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <p className="v2-label">Nền trang</p>
@@ -495,7 +502,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEdito
                     </div>
                     <div className="flex flex-col items-start gap-1.5">
                       <p className="v2-label">Khung ảnh</p>
-                      <Segmented<"rect" | "rounded" | "circle">
+                      <Segmented<"rect" | "rounded" | "circle" | "arch">
                         size="sm"
                         label="Khung ảnh"
                         value={selCell.shape || "rect"}
@@ -503,7 +510,8 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEdito
                         options={[
                           { value: "rect", label: "Vuông" },
                           { value: "rounded", label: "Bo góc" },
-                          { value: "circle", label: "Tròn / elip" },
+                          { value: "circle", label: "Elip" },
+                          { value: "arch", label: "Vòm" },
                         ]}
                       />
                     </div>
@@ -552,7 +560,7 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEdito
                         style={{ height: "auto", minHeight: 64, paddingTop: 8, paddingBottom: 8 }}
                       />
                     </Field>
-                    <RangeV2 label="Cỡ chữ" min={10} max={72} step={1} value={selCell.size || ROLE_SIZE[selCell.role]} onChange={(v) => patchCell(selCell.uid, { size: v })} />
+                    <RangeV2 label="Cỡ chữ" min={selCell.font ? 4 : 10} max={selCell.font ? 200 : 72} step={1} value={Math.round(selCell.size || ROLE_SIZE[selCell.role])} onChange={(v) => patchCell(selCell.uid, { size: v })} />
                     <div className="flex flex-col gap-1.5">
                       <p className="v2-label">Màu chữ</p>
                       <div className="flex flex-wrap gap-1.5">
@@ -612,6 +620,11 @@ export default function AlbumEditorV2({ size, tpl, onBack, initial }: AlbumEdito
         }
       >
         <div className="flex flex-col gap-3">
+          {samplePages.length ? (
+            <p role="status" className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: "var(--amS)", color: "var(--am)" }}>
+              Còn tên hoặc ngày minh hoạ của mẫu chưa sửa ở: {samplePages.map(pageLabel).join(", ")}. Điền ở thẻ Mẫu → “Tên và ngày in trên mẫu”, hoặc bấm vào dòng chữ để sửa.
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Định dạng">
               <Segmented<"pdf" | "jpg" | "png">

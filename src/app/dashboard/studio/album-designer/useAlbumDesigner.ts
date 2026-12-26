@@ -18,6 +18,8 @@ export function useAlbumDesigner() {
   // Trạng thái mở editor.
   const [edSize, setEdSize] = useState<ADSize | null>(null);
   const [edTpl, setEdTpl] = useState<ADTpl | null>(null);
+  // Mở trình dàn trang ngay ở thẻ Mẫu (đi từ thẻ "Bộ mẫu trang trí").
+  const [startOnTemplates, setStartOnTemplates] = useState(false);
   const [initial, setInitial] = useState<SavedDesign | null>(null);
   // Album đã lưu.
   const [saved, setSaved] = useState<SavedRow[]>([]);
@@ -42,7 +44,7 @@ export function useAlbumDesigner() {
       if (!res.ok || !d.design) return;
       const dg = d.design as { id: string; name: string; size: ADSize; tpl: ADTpl; spreads: unknown[]; folder?: string };
       setEdSize(dg.size); setEdTpl(dg.tpl);
-      setInitial({ id: dg.id, name: dg.name, folder: dg.folder, spreads: dg.spreads as SavedDesign["spreads"] });
+      setStartOnTemplates(false); setInitial({ id: dg.id, name: dg.name, folder: dg.folder, spreads: dg.spreads as SavedDesign["spreads"] });
       setStep("editor");
     } finally { setOpening(null); }
   }
@@ -54,10 +56,10 @@ export function useAlbumDesigner() {
 
   function startNew() { setInitial(null); setEdSize(null); setEdTpl(null); setStep("size"); }
   function chooseSize(s: Size) { setEdSize({ name: s.name, w: s.w, h: s.h }); setStep("template"); }
-  function chooseTpl(t: Tpl) { setEdTpl({ id: t.id, name: t.name, page: t.page, ink: t.ink, font: t.font }); setStep("editor"); }
+  function chooseTpl(t: Tpl, onTemplates = false) { setStartOnTemplates(onTemplates); setEdTpl({ id: t.id, name: t.name, page: t.page, ink: t.ink, font: t.font }); setStep("editor"); }
 
   return {
-    step, setStep, customW, setCustomW, customH, setCustomH, cat, setCat, edSize, edTpl, initial, saved, loadingSaved,
+    step, setStep, customW, setCustomW, customH, setCustomH, cat, setCat, edSize, edTpl, initial, startOnTemplates, saved, loadingSaved,
     opening, openSaved, del, startNew, chooseSize, chooseTpl,
   };
 }

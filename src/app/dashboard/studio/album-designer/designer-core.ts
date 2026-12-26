@@ -6,12 +6,24 @@
 
 /* ── Types ──────────────────────────────────────────────────────────────── */
 export type ADSize = { name: string; w: number; h: number };
-export type ADTpl = { id: string; name: string; page: string; ink: string; font: string };
+/** Tên cô dâu, chú rể, ngày cưới — điền vào chữ của bộ mẫu trang trí (lưu kèm album). */
+export type ADVars = { bride?: string; groom?: string; date?: string };
+export type ADTpl = { id: string; name: string; page: string; ink: string; font: string; vars?: ADVars };
 export type Lib = { id: string; thumb: string; full: string; name: string; w?: number | null; h?: number | null };
 export type Orient = "l" | "p" | "s";
-export type CellShape = "rect" | "rounded" | "circle";
+export type CellShape = "rect" | "rounded" | "circle" | "arch";
+/** Kiểu chữ riêng của dòng chữ đến từ bộ mẫu trang trí (cỡ chữ vẫn ở Cell.size). */
+export type CellFont = { family: string; weight: number; italic: boolean; spacing: number; lh: number; stroke?: number; shadow?: number };
+/** Mảng trang trí của mẫu: mảng màu, đường viền hoặc hoạ tiết. Độ dài theo px thiết kế. */
+export type CellDecor = {
+  color: string; alpha?: number; fade?: boolean; line?: number; art?: string; shade?: number;
+  /** Nền giấy của trang: màu gốc theo mẫu (đổi "Nền trang" thì `color` đổi, chọn "Theo mẫu" thì về màu này). */
+  paper?: string;
+  /** Đi theo ô ảnh khi dời / đổi cỡ: wrap = viền ôm quanh, cover = phủ lên ảnh. */
+  host?: { uid: number; x: number; y: number; w: number; h: number; mode: "wrap" | "cover" };
+};
 export type Cell = {
-  uid: number; type: "photo" | "text"; x: number; y: number; w: number; h: number;
+  uid: number; type: "photo" | "text" | "decor"; x: number; y: number; w: number; h: number;
   photo: string | null; full: string | null; scale: number; posX: number; posY: number; filter: string;
   text: string; role: "title" | "sub" | "body" | "deco"; align: "left" | "center" | "right";
   size: number | null; color: string | null; overlay: boolean; upper: boolean;
@@ -24,6 +36,15 @@ export type Cell = {
   blur?: number;       // làm mờ ảnh (px thiết kế)
   tint?: string | null; // phủ màu lên ảnh
   tintA?: number;      // độ đậm phủ màu 0..100
+  // Chỉ có ở ô đến từ bộ mẫu trang trí (vns-core.ts):
+  tplId?: string;      // mã mẫu — đổi bố cục khác thì chữ và trang trí của mẫu bỏ theo
+  side?: "left" | "right"; // mẫu nằm ở trang nào của spread
+  tilt?: number;       // góc nghiêng (độ)
+  mat?: { color: string; side: number; bottom: number }; // viền kiểu ảnh dán
+  cut?: string;        // cắt theo hình giấy rách: tên file trong /vns/art
+  font?: CellFont;
+  sample?: string;     // chữ minh hoạ (tên, ngày…) chưa sửa — nhắc trước khi in
+  decor?: CellDecor;
 };
 export type Spread = { id: number; layout: string; cells: Cell[]; bg?: string };
 /** Album đã lưu trên server, dùng để mở lại trong editor. */
@@ -36,6 +57,7 @@ export const FILTERS = [
   { k: "warm", label: "Ấm", css: "saturate(1.18) sepia(.12)" },
   { k: "bw", label: "Đen trắng", css: "grayscale(1) contrast(1.05)" },
   { k: "cine", label: "Điện ảnh", css: "contrast(1.12) saturate(1.12) brightness(.98)" },
+  { k: "sepia", label: "Hoài cổ", css: "sepia(.45) saturate(.8)" },
   { k: "dream", label: "Mơ", css: "brightness(1.05) contrast(.94) saturate(1.05)" },
 ];
 export type Rect = [number, number, number, number];
@@ -197,8 +219,13 @@ export const ROLE_SIZE = { title: 26, sub: 12, body: 13, deco: 24 } as const;
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const filterCss = (k: string) => FILTERS.find((f) => f.k === k)?.css || "none";
 /** border-radius CSS cho ô ảnh (k = hệ số quy đổi px thiết kế → px hiển thị). */
-export const cellRadius = (c: Cell, k: number) =>
-  c.shape === "circle" ? "9999px" : c.shape === "rounded" ? `${Math.max(0, c.radius ?? 24) * k}px` : "0";
+export const cellRadius = (c: Cell, k: number, aspect = 2) =>
+  c.shape === "arch" ? archRadius((c.w / c.h) * aspect) : c.shape === "circle" ? "50%" : c.shape === "rounded" ? `${Math.max(0, c.radius ?? 24) * k}px` : "0";
+/** Vòm: nửa vòng tròn ở hai góc trên. ratio = rộng / cao thật của ô. */
+const archRadius = (ratio: number) => {
+  const rx = Math.min(50, 100 / ratio), ry = Math.min(100, ratio * 50);
+  return `${rx}% ${rx}% 0 0 / ${ry}% ${ry}% 0 0`;
+};
 /** filter tổng hợp: bộ lọc màu + làm mờ (blur tính theo px thiết kế). */
 export const cellFilter = (c: Cell, k: number) => {
   const base = filterCss(c.filter);
@@ -208,9 +235,10 @@ export const cellFilter = (c: Cell, k: number) => {
   return parts.length ? parts.join(" ") : "none";
 };
 /** Vẽ đường bao ô (rect / bo góc / tròn-elip) lên canvas — dùng để clip & viền. */
-export function cellPath(ctx: CanvasRenderingContext2D, c: Cell, x: number, y: number, w: number, h: number, k: number) {
+export function cellPath(ctx: CanvasRenderingContext2D, c: Pick<Cell, "shape" | "radius">, x: number, y: number, w: number, h: number, k: number) {
   ctx.beginPath();
   if (c.shape === "circle") { ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); return; }
+  if (c.shape === "arch") { const v = Math.min(w / 2, h); ctx.roundRect(x, y, w, h, [v, v, 0, 0]); return; }
   const r = c.shape === "rounded" ? Math.min((c.radius ?? 24) * k, w / 2, h / 2) : 0;
   if (r > 0) {
     ctx.moveTo(x + r, y);

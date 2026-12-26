@@ -5,8 +5,14 @@ import { buildPdf, cmToPt, type PdfPageSpec } from "@/lib/album-pdf";
 import { fetchPublicDriveBytes } from "@/lib/google-picker";
 import {
   DECOS, ROLE_SIZE, SEED_PLAN, bumpUid, buildSpread, cellFilter, cellPath, clamp, layoutVariants, nextUid, sig,
-  type ADSize, type ADTpl, type Cell, type Lib, type Orient, type Rect, type SavedDesign, type Spread,
+  type ADSize, type ADTpl, type ADVars, type Cell, type Lib, type Orient, type Rect, type SavedDesign, type Spread,
 } from "./designer-core";
+import {
+  buildVnsCells, cloneCells, decorBox, isBlankSeed, isUnsaved, onSide, ownTexts, placeVns, planVnsSpreads, refillVars, toVnsVars,
+  type VnsPhoto, type VnsRow, type VnsSide,
+} from "./vns-core";
+import { loadCellFonts, measureText, vnsTemplate } from "./vns-data";
+import { drawDecor, drawFontText, drawStyledPhoto, needsStyledDraw } from "./vns-draw";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Phần LOGIC dùng chung của trình dàn trang album (bản cũ AlbumEditor và bản
@@ -15,7 +21,9 @@ import {
    xuất JPG/PNG/PDF in. Hai bản chỉ khác cách vẽ — mọi thao tác nằm ở đây.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-export type AlbumEditorProps = { size: ADSize; tpl: ADTpl; onBack: () => void; initial?: SavedDesign | null };
+export type AlbumEditorProps = { size: ADSize; tpl: ADTpl; onBack: () => void; initial?: SavedDesign | null; startOnTemplates?: boolean };
+
+const pickBox = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) => ({ x, y, w, h });
 
 export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorProps, "size" | "tpl" | "initial">) {
   const aspect = (2 * size.w) / size.h; // spread = two pages wide
@@ -67,6 +75,10 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const spread = spreads[cur];
+  // Bản mới nhất cho các thao tác phải chờ tải (dùng mẫu): trong lúc chờ người
+  // dùng vẫn sửa được, không được ghi đè bằng bản chụp lúc bấm.
+  const latest = useRef(spreads);
+  useEffect(() => { latest.current = spreads; }, [spreads]);
   const selCell = spread?.cells.find((c) => c.uid === sel) || null;
 
   const showToast = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2400); };
@@ -182,7 +194,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   function applyRects(rects: Rect[]) {
     snapshot();
     const placed = spread.cells.filter((c) => c.type === "photo" && c.photo);
-    const texts = spread.cells.filter((c) => c.type === "text");
+    const texts = ownTexts(spread);
     let pi = 0;
     const photoCells: Cell[] = rects.map(([x, y, w, h]) => {
       const base: Cell = { uid: nextUid(), type: "photo", x, y, w, h, photo: null, full: null, scale: 1, posX: 50, posY: 50, filter: "none", text: "", role: "body", align: "center", size: null, color: null, overlay: false, upper: false };
@@ -211,7 +223,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
   };
   const delSpread = () => { if (spreads.length <= 1) return; snapshot(); setSpreads((sp) => sp.filter((_, i) => i !== cur)); setCur((c) => Math.max(0, c - 1)); setSel(null); };
   const addSpread = () => { snapshot(); setSpreads((sp) => [...sp, buildSpread("duo", (sp.at(-1)?.id ?? 0) + 1)]); setCur(spreads.length); };
-  const dupSpread = () => { snapshot(); const clone: Spread = { ...spread, id: (spreads.at(-1)?.id ?? 0) + 1, cells: spread.cells.map((c) => ({ ...c, uid: nextUid() })) }; setSpreads((sp) => { const n = sp.slice(); n.splice(cur + 1, 0, clone); return n; }); setCur(cur + 1); setSel(null); };
+  const dupSpread = () => { snapshot(); const clone: Spread = { ...spread, id: (spreads.at(-1)?.id ?? 0) + 1, cells: cloneCells(spread.cells) }; setSpreads((sp) => { const n = sp.slice(); n.splice(cur + 1, 0, clone); return n; }); setCur(cur + 1); setSel(null); };
   const moveSpread = (dir: -1 | 1) => { const j = cur + dir; if (j < 0 || j >= spreads.length) return; snapshot(); setSpreads((sp) => { const n = sp.slice(); [n[cur], n[j]] = [n[j], n[cur]]; return n; }); setCur(j); };
   // Drag a photo from the library onto a cell (fill / replace).
   const dragLib = useRef<Lib | null>(null);
@@ -287,6 +299,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     snapshot();
     setSpreads((sp) => sp.map((s, idx) => {
       const photos = s.cells.filter((c) => c.type === "photo" && c.photo);
+      if (s.cells.some((c) => c.tplId)) return s; // trang dùng bộ mẫu trang trí: giữ nguyên thiết kế
       const texts = s.cells.filter((c) => c.type === "text");
       const n = Math.max(1, s.cells.filter((c) => c.type === "photo").length);
       const vs = layoutVariants(n, aspect);
@@ -304,9 +317,74 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     showToast("Đã dàn lại bố cục toàn album.");
   }
 
+  /* ── Bộ mẫu trang trí (vns-core) ────────────────────────────────────── */
+  const [vars, setVarsState] = useState<ADVars>(tpl.vars ?? {});
+  const [tplBusy, setTplBusy] = useState(false);
+  const libPhoto = (p: Lib): VnsPhoto => { const d = dims.current[p.id]; return { thumb: p.thumb, full: p.full, r: d ? d.w / d.h : 0 }; };
+  const unusedPhotos = (all: Spread[]): VnsPhoto[] => {
+    const used = new Set(all.flatMap((s) => s.cells.map((c) => c.photo)));
+    return lib.filter((p) => !used.has(p.thumb)).map(libPhoto);
+  };
+  /** Ghi một thay đổi dựa trên bản MỚI NHẤT, có hoàn tác. */
+  const commit = (next: Spread[]) => {
+    hist.current.push(JSON.stringify(latest.current)); if (hist.current.length > 40) hist.current.shift();
+    fut.current = []; dirty.current = true;
+    setSpreads(next);
+  };
+  /** Dùng một mẫu cho trang trái / phải của spread đang mở: giữ ảnh đang có trên trang, thiếu thì lấy ảnh chưa dùng. */
+  async function applyTemplate(row: VnsRow, side: VnsSide) {
+    if (tplBusy || !spread) return;
+    const id = spread.id;
+    setTplBusy(true);
+    try {
+      const t = await vnsTemplate(row);
+      const all = latest.current, s = all.find((x) => x.id === id);
+      if (!s) return;
+      const byThumb = new Map(lib.map((p) => [p.thumb, p]));
+      const mine = s.cells.filter((c) => c.type === "photo" && c.photo && c.full && onSide(c, side)).map((c): VnsPhoto => {
+        const p = byThumb.get(c.photo!);
+        return { thumb: c.photo!, full: c.full!, r: p ? libPhoto(p).r : (c.w / c.h) * aspect };
+      });
+      const n = t.slots.length;
+      const photos = [...mine, ...(mine.length < n ? unusedPhotos(all) : [])].slice(0, n);
+      const cells = buildVnsCells(row[0], t, aspect, side, photos, measureText, toVnsVars(vars));
+      commit(all.map((x) => (x.id === id ? placeVns(x, side, cells) : x)));
+      setSel(null);
+      const empty = n - photos.length, dropped = mine.length - n;
+      showToast(`Đã dùng mẫu “${row[1]}”${empty > 0 ? ` · còn ${empty} khung trống` : dropped > 0 ? ` · ${dropped} ảnh về lại thư viện` : ""}`);
+    } catch (e) { showToast(e instanceof Error ? e.message : "Không dùng được mẫu này."); }
+    finally { setTplBusy(false); }
+  }
+  /** Dàn mọi ảnh chưa dùng thành các spread mới theo danh sách mẫu; trang trống lúc mới tạo được thay luôn. */
+  async function autoTemplates(rows: VnsRow[]) {
+    if (tplBusy) return;
+    if (!lib.length) { showToast("Hãy nạp thư viện ảnh trước (thẻ Ảnh)."); return; }
+    if (!unusedPhotos(latest.current).length) { showToast("Mọi ảnh trong thư viện đã được dùng."); return; }
+    setTplBusy(true);
+    try {
+      const list = await Promise.all(rows.map(async (r) => ({ id: r[0], t: await vnsTemplate(r) })));
+      const all = latest.current, keep = all.filter((s) => !isBlankSeed(s));
+      const plan = planVnsSpreads(list, unusedPhotos(all), aspect, measureText, toVnsVars(vars), Math.max(0, ...all.map((s) => s.id)) + 1);
+      if (!plan.spreads.length) { showToast("Số ảnh còn lại không vừa mẫu nào đang lọc. Đổi bộ lọc rồi thử lại."); return; }
+      commit([...keep, ...plan.spreads]);
+      setCur(keep.length); setSel(null);
+      showToast(`Đã dàn ${plan.spreads.length} spread theo mẫu${plan.left ? ` · còn ${plan.left} ảnh chưa dùng` : ""}.`);
+    } catch (e) { showToast(e instanceof Error ? e.message : "Không dàn được theo mẫu."); }
+    finally { setTplBusy(false); }
+  }
+  /** Đổi tên cô dâu / chú rể / ngày: điền luôn vào chữ mẫu chưa sửa trên các trang đã dàn. */
+  const setVars = (v: ADVars) => {
+    setVarsState(v); dirty.current = true;
+    const next = refillVars(latest.current, toVnsVars(v));
+    if (next.some((s, i) => s !== latest.current[i] && s.cells.some((c, k) => c !== latest.current[i].cells[k]))) commit(next);
+  };
+  const clearDecor = () => { snapshot(); setSpreads((sp) => sp.map((s, i) => i !== cur ? s : { ...s, cells: s.cells.filter((c) => c.type !== "decor" || c.decor?.paper) })); };
+  /** Các trang còn chữ minh hoạ của mẫu (tên, ngày của người khác) — nhắc trước khi in. */
+  const samplePages = spreads.flatMap((s, i) => (s.cells.some(isUnsaved) ? [i] : []));
+
   /* ── Khóa layer ─────────────────────────────────────────────────────── */
   const toggleLock = (uid: number) => patchCell(uid, { locked: !spread.cells.find((c) => c.uid === uid)?.locked });
-  const setSpreadBg = (bg?: string) => { snapshot(); setSpreads((sp) => sp.map((s, i) => i !== cur ? s : { ...s, bg })); };
+  const setSpreadBg = (bg?: string) => { snapshot(); setSpreads((sp) => sp.map((s, i) => i !== cur ? s : { ...s, bg, cells: s.cells.map((c) => (c.decor?.paper ? { ...c, decor: { ...c.decor, color: bg ?? c.decor.paper } } : c)) })); };
 
   /* ── Sắp xếp lại trang bằng kéo-thả (dải trang dưới cùng) ───────────── */
   function reorderSpread(from: number, to: number) {
@@ -323,7 +401,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     try {
       const res = await fetch("/api/album-designer/designs", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: designId, name, size, tpl, spreads, folder }),
+        body: JSON.stringify({ id: designId, name, size, tpl: { ...tpl, vars }, spreads, folder }),
       });
       const d = await res.json();
       if (!res.ok) { if (!silent) showToast(d.error === "too_large" ? "Album quá lớn để lưu." : "Lưu thất bại."); return; }
@@ -332,7 +410,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
       if (!silent) showToast("Đã lưu album.");
     } catch { if (!silent) showToast("Lỗi mạng khi lưu."); }
     finally { setSaving(false); }
-  }, [saving, designId, name, size, tpl, spreads, folder]);
+  }, [saving, designId, name, size, tpl, vars, spreads, folder]);
 
   // Tự lưu mỗi 20s nếu có thay đổi VÀ album đã từng được lưu (có id) —
   // tránh tạo bản nháp rác khi người dùng chỉ xem thử.
@@ -377,19 +455,30 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const ctx = cv.getContext("2d")!; ctx.fillStyle = s.bg || tpl.page; ctx.fillRect(0, 0, W, H);
     const kpx = trimH / baseH; // px thiết kế → px export (bo góc/viền/blur)
-    for (const c of s.cells) {
+    await loadCellFonts(s.cells);
+    for (const c0 of s.cells) {
+      const c = c0.type === "decor" ? { ...c0, ...pickBox(decorBox(c0, s.cells)) } : c0;
+      // Ô nghiêng, có hình riêng: giữ đúng khung, không giãn ra bleed.
+      const free = !!(c.tplId && (c.tilt || c.cut || c.mat || (c.shape && c.shape !== "rect")));
       let cx = bl + (c.x / 100) * trimW, cy = bl + (c.y / 100) * trimH;
       let cw = (c.w / 100) * trimW, ch = (c.h / 100) * trimH;
-      if (bl > 0 && c.type === "photo") {
+      if (bl > 0 && c.type !== "text" && !free) {
         // Kéo ô sát mép trim ra tận mép giấy (bleed) để tránh viền trắng khi xén.
         if (c.x <= 0.5) { cx -= bl; cw += bl; }
         if (c.y <= 0.5) { cy -= bl; ch += bl; }
         if (c.x + c.w >= 99.5) cw += bl;
         if (c.y + c.h >= 99.5) ch += bl;
       }
-      if (c.type === "photo" && c.full) {
+      const box = { x: cx, y: cy, w: cw, h: ch };
+      if (c.type === "decor") {
+        const mid = bl + trimW / 2;
+        await drawDecor(ctx, c, box, { x: c.side === "right" ? mid : 0, y: 0, w: c.side ? W - mid : W, h: H }, kpx);
+      } else if (c.font && c.text) {
+        drawFontText(ctx, c, box, kpx);
+      } else if (c.type === "photo" && c.full) {
         try {
           const im = await loadOriginal(c.full);
+          if (needsStyledDraw(c)) { await drawStyledPhoto(ctx, c, im, box, kpx); continue; }
           ctx.save(); cellPath(ctx, c, cx, cy, cw, ch, kpx); ctx.clip(); ctx.filter = cellFilter(c, kpx);
           const s0 = Math.max(cw / im.width, ch / im.height) * c.scale, dw = im.width * s0, dh = im.height * s0;
           const dx = cx + (cw - dw) * (c.posX / 100), dy = cy + (ch - dh) * (c.posY / 100);
@@ -474,6 +563,7 @@ export function useAlbumDesignEditor({ size, tpl, initial }: Pick<AlbumEditorPro
     chooseCount, addText, addDeco, delCell, clearPhoto, shuffle, delSpread, addSpread, dupSpread, moveSpread, dragLib,
     autoFill, openAuto, regenAuto, applyAutoPlan, reflowAll, toggleLock, setSpreadBg, reorderSpread, save, cellDpi,
     exportPages, scenesUsed, railLayouts, nbW, nbH, designId,
+    vars, setVars, tplBusy, applyTemplate, autoTemplates, clearDecor, samplePages,
   };
 }
 
