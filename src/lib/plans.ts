@@ -102,6 +102,15 @@ export function studioTier(plan: Plan, isAdmin = false): StudioTier {
   return "none";
 }
 
+/**
+ * HỢP ĐỒNG (tạo, gửi, khách ký online): Photographer Plus và Studio. Cổng khách
+ * dùng đúng luật này để khoá khi gói hết hạn — đừng so `=== "full"` tại chỗ: làm
+ * vậy khách của studio gói Plus CÒN hạn vẫn bị báo "gói đã hết hạn".
+ */
+export function planAllowsContracts(plan: Plan, isAdmin = false): boolean {
+  return STUDIO_TIER_RANK[studioTier(plan, isAdmin)] >= STUDIO_TIER_RANK.plus;
+}
+
 /** Tên miền riêng (custom domain): Photographer Plus & Studio (không có ở Photographer). */
 export function planAllowsCustomDomain(plan: Plan, isAdmin = false): boolean {
   return isAdmin || plan === "photographer_plus" || plan === "studio";

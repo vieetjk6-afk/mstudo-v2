@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkPortalKey } from "@/lib/portal-key-server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { effectivePlan, studioTier } from "@/lib/plans";
+import { effectivePlan, planAllowsContracts } from "@/lib/plans";
 import { getStudioBrand } from "@/lib/studio-brand";
 import { getFeatureFlags, plannerComingSoon } from "@/lib/feature-flags";
 import { limitByIpDurable } from "@/lib/rate-limit";
@@ -83,7 +83,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     return NextResponse.json({ error: "coming_soon" }, { status: 403 });
   }
   const planLocked =
-    studioTier(effectivePlan(ownerObj?.plan, ownerObj?.plan_expires_at), ownerObj?.role === "admin") !== "full";
+    !planAllowsContracts(effectivePlan(ownerObj?.plan, ownerObj?.plan_expires_at), ownerObj?.role === "admin");
   const combo = weddingGiftCombo(ownerObj?.role);
 
   const read = await readPlan(db, cId, null);
