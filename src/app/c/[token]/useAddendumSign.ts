@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { signErrorCode, signErrorText } from "./sign-errors";
 
 /**
  * Ký phụ lục hợp đồng trên trang khách — dùng chung cho bản cũ (ClientAddenda)
@@ -45,9 +46,11 @@ export function useAddendumSign({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "sign_addendum", phone, addendum_id: id, name: name.trim(), signature }),
     }).catch(() => null);
+    const code = res?.ok ? null : await signErrorCode(res);
     setBusyId(null);
-    if (res?.ok) onSigned();
-    else setErr(vi ? "Có lỗi xảy ra, thử lại nhé." : "Something went wrong.");
+    // Lượt trước đã lưu nhưng khách không nhận được trả lời → coi như xong.
+    if (!code || code === "already_signed") onSigned();
+    else setErr(signErrorText(code, lang));
   }
 
   return { vi, name, setName, setSignatureFor, busyId, err, sign };

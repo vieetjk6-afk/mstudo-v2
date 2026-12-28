@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { checkPortalKey } from "@/lib/portal-key-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { effectivePlan, planAllowsWatermark, studioTier, type Plan } from "@/lib/plans";
@@ -23,6 +23,8 @@ import { todayVN } from "@/lib/date";
 import { loadTransferNoteMode } from "@/lib/transfer-note-mode";
 
 export const dynamic = "force-dynamic";
+// Ký xong còn dựng thư mục Drive + đẩy lịch trong after() — cần nhiều hơn mặc định.
+export const maxDuration = 60;
 
 
 type OwnerRow = {
@@ -285,7 +287,8 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     // Chữ ký PHẢI là data-URL ảnh base64 hợp lệ — chặn nhồi HTML/JS (XSS vào bản
     // in hợp đồng mà chủ studio mở). Không hợp lệ → bỏ chữ ký (vẫn ký được).
     const validSig = !!signature && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/.test(signature);
-    const { error } = await db
+    // `is null`: hai lượt ký cùng lúc (bấm đúp, mạng gửi lại) chỉ một lượt thắng.
+    const { data: claimed, error } = await db
       .from("studio_contracts")
       .update({
         client_signed_name: name,
@@ -293,13 +296,29 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
         client_signed_at: new Date().toISOString(),
         status: contract.status === "draft" || contract.status === "sent" ? "approved" : contract.status,
       })
-      .eq("id", contract.id);
-    if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
-    await notify("signed", `${name} đã ký hợp đồng “${contract.title}”`, true);
+      .eq("id", contract.id)
+      .is("client_signed_at", null)
+      .select("id");
+    if (error) {
+      console.error(`[ky-hop-dong] ${cId}: ${error.code ?? ""} ${error.message}`);
+      return NextResponse.json({ error: "server_error" }, { status: 500 });
+    }
+    if (!claimed?.length) return NextResponse.json({ error: "already_signed" }, { status: 409 });
+    // Chữ ký đã lưu → trả lời khách NGAY, việc còn lại chạy sau. Trước đây khách
+    // phải chờ push + email + hàng chục lượt gọi Google Drive/Lịch nối tiếp; quá
+    // giờ hay rớt mạng giữa chừng là khách thấy "Có lỗi xảy ra" dù đã ký xong.
+    after(() => afterSign(name));
+    return NextResponse.json({ ok: true });
+  }
+
+  async function afterSign(name: string) {
+    await notify("signed", `${name} đã ký hợp đồng “${contract!.title}”`, true).catch((e) =>
+      console.error(`[ky-hop-dong] ${cId}: báo studio hỏng:`, (e as Error)?.message || e)
+    );
     // Tự tạo thư mục Drive + album ngay khi ký (nếu studio đã kết nối Drive).
     // Thư mục trên MÁY do app desktop tạo. Lỗi Drive không được chặn việc ký.
     try {
-      await autoCreateContractDriveOnSign(contract.owner_id as string, contract.id as string);
+      await autoCreateContractDriveOnSign(cOwnerId, cId);
     } catch {
       /* studio chưa nối Drive / lỗi tạm — app desktop sẽ tạo bù khi chạy */
     }
@@ -308,8 +327,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     // (khách ký ở cổng công khai), nên lối đồng bộ cũ đi từ trình duyệt chủ
     // studio không thể chạy. Đó là lý do lịch trước đây chỉ lên khi mở hợp đồng
     // sửa tay một lần nữa. Hàm này tự nuốt lỗi: Google hỏng thì việc ký vẫn xong.
-    await syncContractCalendar(contract.owner_id as string, contract.id as string);
-    return NextResponse.json({ ok: true });
+    await syncContractCalendar(cOwnerId, cId);
   }
 
   if (body.action === "sign_addendum") {
@@ -327,7 +345,12 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       owner_id: cOwnerId, actor_id: null, action: "addendum.sign", entity: "contract", entity_id: cId, contract_id: cId,
       summary: `Khách ${name} ký ${addendumLabel(target)}`, after: { lines: target.lines },
     }).then(undefined, () => undefined);
-    await notify("signed", `${name} đã ký ${addendumLabel(target)} của HĐ “${contract.title}”`, true);
+    // Như ký hợp đồng: phụ lục đã lưu thì không bắt khách chờ push + email.
+    after(() =>
+      notify("signed", `${name} đã ký ${addendumLabel(target)} của HĐ “${contract.title}”`, true).catch((e) =>
+        console.error(`[ky-phu-luc] ${cId}: báo studio hỏng:`, (e as Error)?.message || e)
+      )
+    );
     return NextResponse.json({ ok: true });
   }
 

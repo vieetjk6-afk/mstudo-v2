@@ -7,6 +7,7 @@ import type { PortalLoyalty } from "./PortalVoucher";
 import { usePaymentWatch, type PaidEvent } from "./PaidConfirm";
 import { compressImage, checkImageFile } from "@/lib/image";
 import { contractTotal, sumAmounts, type ShootType, type ContractStatus, type PaymentKind } from "@/lib/types";
+import { SIGN_RECHECK, signErrorCode, signErrorText } from "./sign-errors";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    TRẠNG THÁI + THAO TÁC của trang hợp đồng gửi khách (/c/<token>) — dùng CHUNG
@@ -285,15 +286,15 @@ export function useContractPortal(
 
   async function fetchContract(pw: string) {
     const res = await post({ phone: pw });
-    if (!res) return { ok: false, error: "network" };
+    if (!res) return { ok: false, error: "network", signed: false };
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      return { ok: false, error: j.error as string };
+      return { ok: false, error: j.error as string, signed: false };
     }
     const j = (await res.json().catch(() => null)) as PortalPayload | null;
-    if (!j) return { ok: false, error: "network" };
+    if (!j) return { ok: false, error: "network", signed: false };
     apply(j);
-    return { ok: true };
+    return { ok: true, signed: !!j.contract?.client_signed_at };
   }
 
   async function unlock(e: React.FormEvent) {
@@ -406,14 +407,22 @@ export function useContractPortal(
       setErr(t("needName"));
       return;
     }
+    setErr(null);
     setSigning(true);
-    const res = await post({ action: "sign", phone, name: signName.trim(), signature });
-    setSigning(false);
-    if (res?.ok) await fetchContract(phone);
-    else if (res && (await res.clone().json().catch(() => null))?.error === "awaiting_studio") {
-      setErr("Studio đang hoàn thiện hợp đồng — bạn sẽ ký được khi studio gửi lại.");
-      await fetchContract(phone).catch(() => undefined);
-    } else setErr(t("genericErr"));
+    try {
+      const res = await post({ action: "sign", phone, name: signName.trim(), signature });
+      if (res?.ok) {
+        await fetchContract(phone);
+        return;
+      }
+      const code = await signErrorCode(res);
+      // Rớt mạng / máy chủ quá giờ / đã ký ở lượt trước: chữ ký có thể ĐÃ lưu.
+      // Hỏi lại hợp đồng trước khi báo lỗi — đã ký thì trang tự chuyển sang "đã ký".
+      if (SIGN_RECHECK.has(code) && (await fetchContract(phone)).signed) return;
+      setErr(signErrorText(code, lang));
+    } finally {
+      setSigning(false);
+    }
   }
 
   // Tiền về (SePay tự ghi thu, hoặc studio ghi tay) khi khách đang mở trang →
