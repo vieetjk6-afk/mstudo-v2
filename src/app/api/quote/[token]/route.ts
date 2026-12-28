@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { convertQuoteToContract } from "@/lib/quote-convert";
 import { applyDefaultAlbumMode } from "@/lib/studio-drive";
-import { effectivePlan, studioTier } from "@/lib/plans";
+import { effectivePlan, planAllowsContracts } from "@/lib/plans";
 import { sendEmail } from "@/lib/email";
 import { sendPushToOwner } from "@/lib/push";
 import { rateLimit } from "@/lib/rate-limit";
@@ -169,14 +169,11 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       }).catch(() => {});
     }
 
-    // 4) If the client ticked auto-create AND the studio is on the full tier,
+    // 4) If the client ticked auto-create AND the studio's plan has contracts (Plus / Studio),
     //    spawn the contract right away. Photographers (booking tier) only get
     //    the quote acceptance — they don't have the contract feature.
     if (autoCreate) {
-      const tier = owner
-        ? studioTier(effectivePlan(owner.plan, owner.plan_expires_at), owner.role === "admin")
-        : "none";
-      if (tier === "full") {
+      if (owner && planAllowsContracts(effectivePlan(owner.plan, owner.plan_expires_at), owner.role === "admin")) {
         const result = await convertQuoteToContract(db, quote.id);
         if (result.ok) {
           // Chế độ album mặc định theo kết nối mstudo desktop / Drive của studio.

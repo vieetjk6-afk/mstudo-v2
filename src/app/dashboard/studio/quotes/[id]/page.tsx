@@ -47,7 +47,8 @@ export default async function QuoteDetailPage(props: { params: Promise<{ id: str
       quote={quote as StudioQuote}
       initialItems={(items ?? []) as QuoteItem[]}
       initialAdjustments={(adjustments ?? []) as QuoteAdjustment[]}
-      canConvert={profile.studioTier === "full"}
+      // requireStudio("plus") ở trên: vào được màn này là gói có hợp đồng.
+      canConvert
       studioHost={studioHost}
       // ?? chứ không phải ||: studio đặt 0 ngày nghĩa là CỐ Ý không đặt hạn.
       quoteValidDays={(profile as { quote_valid_days?: number }).quote_valid_days ?? 15}

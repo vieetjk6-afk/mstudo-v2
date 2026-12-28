@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { quoteExpiryFrom } from "@/lib/quote-expiry";
 import { getStudioBrand } from "@/lib/studio-brand";
-import { effectivePlan, studioTier } from "@/lib/plans";
+import { effectivePlan, planAllowsContracts } from "@/lib/plans";
 import QuoteClientView from "./QuoteClientView";
 import QuoteClientViewV2 from "./QuoteClientViewV2";
 import { customerUiV2 } from "@/lib/ui-server";
@@ -74,7 +74,7 @@ export default async function QuoteClientPage(props: { params: Promise<{ token: 
   // Photographers (booking tier) don't have the contract feature, so we hide
   // the "tự động tạo hợp đồng" checkbox for their quotes.
   const studioCanContract = owner
-    ? studioTier(effectivePlan(owner.plan, owner.plan_expires_at), owner.role === "admin") === "full"
+    ? planAllowsContracts(effectivePlan(owner.plan, owner.plan_expires_at), owner.role === "admin")
     : false;
 
   const [brand, v2] = await Promise.all([getStudioBrand(db, quote.owner_id), customerUiV2(quote.owner_id)]);
