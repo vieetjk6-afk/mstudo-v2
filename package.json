@@ -56,6 +56,7 @@
     "test:lifecycle": "node --experimental-strip-types desktop/test/lifecycle.mjs",
     "test:hau-ky": "node --experimental-strip-types desktop/test/hau-ky.mjs",
     "test:phan-loai-hop-dong": "node --experimental-strip-types desktop/test/phan-loai-hop-dong.mjs",
+    "test:hop-dong-cong-goi": "node --experimental-strip-types desktop/test/hop-dong-cong-goi.mjs",
     "test:thue-do-cong-goi": "node --experimental-strip-types desktop/test/thue-do-cong-goi.mjs",
     "test:referral-deposit": "node --experimental-strip-types desktop/test/referral-deposit.mjs",
     "test:pricelist-label": "node --experimental-strip-types desktop/test/pricelist-label.mjs",

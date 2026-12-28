@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { checkPortalKey } from "@/lib/portal-key-server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { effectivePlan, planAllowsWatermark, studioTier, type Plan } from "@/lib/plans";
+import { effectivePlan, planAllowsContracts, planAllowsWatermark, type Plan } from "@/lib/plans";
 import { brandFrom, type StudioBrandInfo } from "@/lib/studio-brand";
 import { sendEmail } from "@/lib/email";
 import { sendPushToOwner } from "@/lib/push";
@@ -166,7 +166,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
   // Gói Studio hết hạn → hợp đồng bị KHÓA: khách vẫn xem được nhưng mọi thao tác
   // ghi từ cổng khách (ký, yêu cầu sửa, gửi brief, chọn gói...) đều bị chặn.
   const planLocked =
-    studioTier(effectivePlan(ownerObj?.plan, ownerObj?.plan_expires_at), ownerObj?.role === "admin") !== "full";
+    !planAllowsContracts(effectivePlan(ownerObj?.plan, ownerObj?.plan_expires_at), ownerObj?.role === "admin");
   if (planLocked && isWrite) {
     return NextResponse.json(
       { error: "plan_locked", message: "Hợp đồng tạm khóa do gói dịch vụ của studio đã hết hạn. Vui lòng liên hệ studio." },
