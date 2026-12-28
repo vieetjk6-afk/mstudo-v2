@@ -36,6 +36,13 @@ for (const f of ["src/app/api/c/[token]/route.ts", "src/app/api/c/[token]/ke-hoa
   ok(`${f} khoá theo planAllowsContracts`, /planLocked =\s*!planAllowsContracts\(/.test(s) && !s.includes("studioTier("));
 }
 
+// Báo giá → hợp đồng: mở cho mọi gói có hợp đồng, không riêng gói Studio.
+for (const f of ["src/app/q/[token]/page.tsx", "src/app/api/quote/[token]/route.ts"]) {
+  const s = doc(f);
+  ok(`${f} theo planAllowsContracts`, s.includes("planAllowsContracts(effectivePlan(") && !s.includes("studioTier("));
+}
+ok("màn báo giá không đòi riêng gói Studio", !/canConvert=\{[^}]*"full"/.test(doc("src/app/dashboard/studio/quotes/[id]/page.tsx")));
+
 if (fail) {
   console.error(`\n${fail} bài hỏng`);
   process.exit(1);
