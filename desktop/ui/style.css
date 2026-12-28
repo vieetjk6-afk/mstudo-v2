@@ -233,6 +233,8 @@ table.kv td { padding: 5px 0; color: var(--ink); word-break: break-word; }
 .form-modal { min-width: 420px; }
 .form-modal input[type="text"] { width: 100%; box-sizing: border-box; }
 .form-modal label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 4px; }
+.form-modal label.check { display: flex; font-size: 13.5px; margin: 12px 0 0; }
+.form-modal label.check .hint { display: inline; }
 .folder-pick { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .folder-pick .muted { font-size: 12px; word-break: break-all; }
 .rec-actions { display: flex; flex-direction: column; gap: 6px; align-items: start; flex-shrink: 0; }

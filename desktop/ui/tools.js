@@ -150,7 +150,8 @@
     return { base, photo: abs(t.photo), raw: abs(t.raw), video: abs(t.video) };
   }
   /** Hộp thoại nhỏ có nội dung tự dựng (cùng kiểu với dialog() của app). */
-  function formModal(title, body, okText) {
+  // onOk (tuỳ chọn): chạy khi bấm nút chính, trả false thì giữ hộp thoại mở.
+  function formModal(title, body, okText, onOk) {
     return new Promise((resolve) => {
       const ov = document.createElement("div");
       ov.className = "dmodal-overlay msgbox";
@@ -161,7 +162,12 @@
       const close = (v) => { document.removeEventListener("keydown", onKey, true); ov.remove(); resolve(v); };
       document.addEventListener("keydown", onKey, true);
       ov.querySelector('[data-x="0"]').onclick = () => close(false);
-      ov.querySelector('[data-x="1"]').onclick = () => close(true);
+      const okBtn = ov.querySelector('[data-x="1"]');
+      okBtn.onclick = async () => {
+        if (!onOk) return close(true);
+        okBtn.disabled = true;
+        try { if (await onOk()) close(true); } finally { okBtn.disabled = false; }
+      };
       ov.onclick = (e) => { if (e.target === ov) close(false); };
     });
   }
