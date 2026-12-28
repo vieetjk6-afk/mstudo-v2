@@ -557,34 +557,33 @@
       a = albums[i];
     }
     const body = document.createElement("div");
-    const check = (k, label, hint, on) => `<label class="check"><input type="checkbox" data-s="${k}" ${on ? "checked" : ""} /><span>${label}<br><span class="hint">${hint}</span></span></label>`;
-    body.innerHTML = `<label>Tên album</label><input type="text" data-s="title" maxlength="200" />
-      ${a.delivery ? "" : `<label>Số ảnh khách được chọn tối đa</label><input type="text" inputmode="numeric" data-s="limit" placeholder="Không giới hạn" />`}
-      ${check("download", "Cho phép khách tải ảnh xuống", "Tắt thì khách chỉ xem được.", a.download)}
-      ${a.canWatermark ? check("watermark", "Đóng dấu watermark", "Chữ gắn lên ảnh khi khách xem.", a.watermark) + `<input type="text" data-s="watermarkText" maxlength="120" placeholder="Chữ watermark, VD tên studio" />` : ""}
-      ${check("published", "Xuất bản", "Tắt thì khách chưa mở được link album.", a.published)}
-      <label>${a.hasPassword ? "Đổi mật khẩu (đang có mật khẩu)" : "Đặt mật khẩu"}</label><input type="text" data-s="password" autocomplete="off" placeholder="${a.hasPassword ? "Để trống là giữ mật khẩu cũ" : "Để trống là không cần mật khẩu"}" />
-      ${a.hasPassword ? check("removePassword", "Gỡ mật khẩu", "Ai có link cũng xem được.", false) : ""}
-      ${a.pinned ? `<p class="hint">Album đang hiện ở trang chủ công khai nên khách xem không cần mật khẩu.</p>` : ""}
+    const sw = (k, label, on) => `<label class="sw-row"><span>${label}</span><input type="checkbox" class="sw" role="switch" data-s="${k}" ${on ? "checked" : ""} /></label>`;
+    body.innerHTML = `<input type="text" data-s="title" maxlength="200" aria-label="Tên album" placeholder="Tên album" />
+      ${a.delivery ? "" : `<label class="sw-row"><span>Số ảnh được chọn</span><input type="text" inputmode="numeric" class="sw-num" data-s="limit" placeholder="Không giới hạn" /></label>`}
+      ${sw("download", "Cho tải ảnh", a.download)}
+      ${a.canWatermark ? sw("watermark", "Watermark", a.watermark) + `<input type="text" data-s="watermarkText" maxlength="120" aria-label="Chữ watermark" placeholder="Chữ watermark" />` : ""}
+      ${sw("locked", "Mật khẩu", a.hasPassword)}<input type="text" data-s="password" autocomplete="off" aria-label="Mật khẩu" placeholder="${a.hasPassword ? "Mật khẩu mới (để trống là giữ cũ)" : "Nhập mật khẩu"}" />
+      ${sw("published", "Xuất bản", a.published)}
       <p class="hint" data-s="err" style="color:var(--danger)"></p>
-      <button type="button" class="btn small" data-s="web">Mở cài đặt trên mstudo ↗</button>
-      <p class="hint">Mô tả, đường dẫn, loại album, ảnh bìa và các mục khác chỉnh trên web.</p>`;
+      <button type="button" class="btn small" data-s="web">Mở cài đặt trên mstudo ↗</button>`;
     const el = (k) => body.querySelector(`[data-s="${k}"]`);
     el("title").value = a.title || "";
     if (el("limit")) el("limit").value = a.selectionLimit || "";
-    if (el("watermark")) {
-      el("watermarkText").value = a.watermarkText || "";
-      const paint = () => el("watermarkText").classList.toggle("hidden", !el("watermark").checked);
-      el("watermark").onchange = paint; paint();
+    if (el("watermark")) el("watermarkText").value = a.watermarkText || "";
+    // Bật công tắc thì mới hiện ô nhập đi kèm.
+    for (const [k, field] of [["watermark", "watermarkText"], ["locked", "password"]]) {
+      if (!el(k)) continue;
+      const paint = () => el(field).classList.toggle("hidden", !el(k).checked);
+      el(k).onchange = paint; paint();
     }
-    if (el("removePassword")) el("removePassword").onchange = () => { el("password").disabled = el("removePassword").checked; };
     el("web").onclick = () => invoke("open_url", { url: `${cfg.server}/dashboard/albums/${a.id}?tab=settings` }).catch((e) => say("Không mở được trình duyệt: " + (e?.message || e)));
     // Lỗi (nhập sai, mất mạng) thì giữ hộp thoại để studio khỏi nhập lại.
     await S.formModal(`Cài đặt album · ${a.delivery ? "giao khách" : "chọn ảnh"}`, body, "Lưu", async () => {
       const on = (k) => !!el(k)?.checked;
+      if (on("locked") && !a.hasPassword && !el("password").value.trim()) { el("err").textContent = "Nhập mật khẩu, hoặc tắt công tắc Mật khẩu."; return false; }
       const diff = P.settingsDiff(a, {
         title: el("title").value, limit: el("limit")?.value, download: on("download"), published: on("published"),
-        watermark: on("watermark"), watermarkText: el("watermarkText")?.value, password: el("password").value, removePassword: on("removePassword"),
+        watermark: on("watermark"), watermarkText: el("watermarkText")?.value, password: on("locked") ? el("password").value : "", removePassword: !on("locked"),
       });
       if (!diff) return true;
       if (diff.error) { el("err").textContent = diff.error; return false; }
