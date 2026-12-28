@@ -270,6 +270,28 @@ check("báo khách chọn xong: lần đầu không báo dồn", TC.picksFresh(P
 check("API album chọn xong kèm hợp đồng", /searchParams\.get\("done"\) === "1"[\s\S]{0,600}selection_done_at[\s\S]{0,900}selection_album_id/.test(rd("../../src/app/api/desktop/albums/route.ts")), true);
 check("album trên máy bỏ thư mục Khach Chon", /isPickCopy\(f\.path, sc\.abs\)/.test(rd("../ui/pro.js")), true);
 
+// ─── Cài đặt nhanh album ──────────────────────────────────────────────────────
+const AL = { id: "a", title: "Show", delivery: false, published: true, selectionLimit: 30, download: true, canWatermark: true, watermark: false, watermarkText: "Studio A", hasPassword: true };
+const FM = { title: "Show", limit: "30", download: true, published: true, watermark: false, watermarkText: "Studio A", password: "", removePassword: false };
+const df = (f, a) => globalThis.ProCore.settingsDiff({ ...AL, ...a }, { ...FM, ...f });
+check("cài đặt nhanh: không đổi → không gửi gì", df({}), null);
+check("cài đặt nhanh: chỉ gửi mục vừa đổi", df({ download: false, title: " Show 2 " }), { title: "Show 2", download: false });
+check("cài đặt nhanh: bỏ giới hạn số ảnh", [df({ limit: "" }), df({ limit: "0" })], [{ selectionLimit: null }, { selectionLimit: null }]);
+check("cài đặt nhanh: nhập sai thì báo", [df({ limit: "ba" }), df({ limit: "-1" }), df({ title: " " }), df({ password: "x".repeat(73) })].map((r) => !!r.error), [true, true, true, true]);
+check("cài đặt nhanh: bật watermark ghi luôn chữ gợi ý", df({ watermark: true }), { watermark: true, watermarkText: "Studio A" });
+check("cài đặt nhanh: gói không có watermark thì không gửi", df({ watermark: true }, { canWatermark: false }), null);
+check("cài đặt nhanh: mật khẩu đặt / gỡ", [df({ password: " 1234 " }), df({ password: "1234", removePassword: true }), df({ removePassword: true }, { hasPassword: false })], [{ password: "1234" }, { password: null }, null]);
+check("cài đặt nhanh: album giao khách không có hạn mức chọn", df({ limit: undefined }, { delivery: true, selectionLimit: 30 }), null);
+const { quickSettingsPatch: QP } = await import("../../src/lib/album-quick-settings.ts");
+const cap = { delivery: false, canWatermark: true };
+check("máy chủ: đổi đúng cột, bỏ qua trường lạ", QP({ id: "x", owner_id: "hack", slug: "y", selectionLimit: 20, download: false, published: false }, cap), { patch: { selection_limit: 20, download_enabled: false, status: "draft" } });
+check("máy chủ: watermark theo giai đoạn", [QP({ watermark: true }, cap), QP({ watermark: true }, { ...cap, delivery: true })], [{ patch: { watermark_enabled: true } }, { patch: { watermark_delivery: true } }]);
+check("máy chủ: gói không có watermark → chặn bật, vẫn tắt được", [QP({ watermark: true }, { ...cap, canWatermark: false }), QP({ watermark: false }, { ...cap, canWatermark: false })], [{ error: "plan_watermark" }, { patch: { watermark_enabled: false } }]);
+check("máy chủ: chặn dữ liệu sai", [{ title: "" }, { selectionLimit: -1 }, { selectionLimit: "5" }, { download: "có" }, { password: "" }, { password: 5 }, { password: "ă".repeat(40) }].map((b) => QP(b, cap).error), ["bad_title", "bad_limit", "bad_limit", "bad_request", "bad_password", "bad_password", "bad_password"]);
+check("máy chủ: gỡ mật khẩu phải nói rõ (null), không gửi thì giữ", [QP({ password: null }, cap), "password" in QP({ title: "A" }, cap)], [{ patch: {}, password: null }, false]);
+const setRoute = rd("../../src/app/api/desktop/albums/settings/route.ts");
+check("máy chủ: mọi truy vấn album / hợp đồng lọc theo chủ studio", [...setRoute.matchAll(/from\("(albums|studio_contracts)"\)[^;]*;/g)].map((m) => m[0].includes('.eq("owner_id"')), [true, true, true]);
+
 // ─── Loại file khách xem trong album lấy từ máy ───────────────────────────────
 const PC = globalThis.ProCore;
 const mixDir = [{ dir: "_anh", role: "selection", rootName: "Show", files: [["a.JPG", "photo"], ["a.NEF", "raw"], ["b.png", "photo"], ["c.heic", "photo"], ["d.mp4", "video"], ["a.xmp", "sidecar"]].map(([name, kind]) => ({ name, rel: name, path: name, kind, size: 1, mtime_ms: 1 })) }];

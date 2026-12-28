@@ -233,6 +233,13 @@ table.kv td { padding: 5px 0; color: var(--ink); word-break: break-word; }
 .form-modal { min-width: 420px; }
 .form-modal input[type="text"] { width: 100%; box-sizing: border-box; }
 .form-modal label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 4px; }
+.form-modal label.sw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; margin: 0; font-size: 13.5px; color: var(--ink); text-transform: none; cursor: pointer; }
+.form-modal .sw-row input.sw-num { width: 140px; margin: 0; text-align: right; }
+input.sw { appearance: none; -webkit-appearance: none; flex: none; width: 38px; height: 22px; margin: 0; border-radius: 11px; background: var(--border); position: relative; cursor: pointer; transition: background .15s; }
+input.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px var(--shadow); transition: transform .15s; }
+input.sw:checked { background: var(--green); }
+input.sw:checked::after { transform: translateX(16px); }
+input.sw:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .folder-pick { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .folder-pick .muted { font-size: 12px; word-break: break-all; }
 .rec-actions { display: flex; flex-direction: column; gap: 6px; align-items: start; flex-shrink: 0; }

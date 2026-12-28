@@ -210,6 +210,37 @@
   // ─── Album từ máy studio ───────────────────────────────────────────────────
   const THUMB_EXTS = ["jpg", "jpeg", "png"];
   /** Loại file cho khách xem trong album lấy từ máy: "jpg" | "raw" | "both". */
+  /** Cài đặt nhanh album: chỉ lấy mục studio vừa đổi so với bản đang có (mục khác
+   *  có thể vừa sửa trên web). Trả null = không đổi gì, { error } = nhập sai. */
+  function settingsDiff(a, form) {
+    const out = {};
+    const title = String(form.title ?? "").trim();
+    if (!title) return { error: "Tên album không được để trống." };
+    if (title !== a.title) out.title = title;
+    if (!a.delivery) {
+      const s = String(form.limit ?? "").trim();
+      if (s && !/^\d{1,6}$/.test(s)) return { error: "Số ảnh tối đa phải là số, để trống là không giới hạn." };
+      const n = Number(s) || null;
+      if (n && n > 100000) return { error: "Số ảnh tối đa lớn quá (nhiều nhất 100.000)." };
+      if (n !== (a.selectionLimit || null)) out.selectionLimit = n;
+    }
+    if (form.download !== a.download) out.download = form.download;
+    if (form.published !== a.published) out.published = form.published;
+    if (a.canWatermark) {
+      if (form.watermark !== a.watermark) out.watermark = form.watermark;
+      const wt = String(form.watermarkText ?? "").trim();
+      // Vừa bật thì ghi luôn chữ đang hiện (có thể mới là tên studio gợi ý, chưa lưu).
+      if (form.watermark && (wt !== (a.watermarkText || "") || !a.watermark)) out.watermarkText = wt;
+    }
+    const pw = String(form.password ?? "").trim();
+    if (form.removePassword) { if (a.hasPassword) out.password = null; }
+    else if (pw) {
+      if (new TextEncoder().encode(pw).length > 72) return { error: "Mật khẩu dài quá." };
+      out.password = pw;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   const cleanKinds = (v) => (v === "raw" || v === "both" ? v : "jpg");
   const viewKindOk = (f, kinds) => {
     const k = cleanKinds(kinds);
@@ -379,5 +410,5 @@
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

@@ -485,6 +485,7 @@
           <option value="local" ${own?.link_mode === "local" ? "selected" : ""}>Link máy studio</option></select>
         ${isMain ? `<button class="btn small" data-dirs="${esc(c.id)}" title="Chọn thư mục ảnh trên máy cho album của hợp đồng">Thư mục…</button>` : ""}${mode === "local" && isMain ? `<button class="btn small primary" data-pub="${esc(c.id)}">Đăng ảnh</button>` : ""}
         ${selAlbumOf(c) ? `<button class="btn small" data-gather="${esc(c.id)}" title="Chép ảnh khách đã chọn sang thư mục khác">Chép ảnh khách chọn…</button>` : ""}
+        ${hasAlbum || c.has_album ? `<button class="btn small" data-set="${esc(c.id)}" title="Số ảnh được chọn, tải ảnh, watermark, mật khẩu…">Cài đặt album…</button>` : ""}
         ${hasAlbum ? `<button class="btn small" data-open="${esc(c.id)}">Mở album</button>` : ""}</div></div>`;
     }).join("");
     box.querySelectorAll("[data-mode]").forEach((sel) => {
@@ -500,6 +501,7 @@
         S.gatherPicks({ id: selAlbumOf(c).id, contractId: c.id, title: S.contractLabel(c) });
       };
     });
+    box.querySelectorAll("[data-set]").forEach((b) => { b.onclick = () => openSettings({ contract: b.dataset.set }); });
     box.querySelectorAll("[data-pub]").forEach((b) => {
       b.onclick = async () => {
         const c = contractsCache.find((x) => x.id === b.dataset.pub);
@@ -534,6 +536,70 @@
     }
     invoke("open_url", { url: albumLink(a) }).catch((e) => say("Không mở được trình duyệt: " + (e?.message || e)));
   }
+
+  // ─── Cài đặt nhanh album (chỉnh ngay trong app, hoặc mở trang cài đặt web) ──
+  const SET_ERR = {
+    not_found: "album không còn trên mstudo", plan_watermark: "watermark có ở gói Photographer Plus và Studio",
+    bad_title: "tên album không hợp lệ", bad_limit: "số ảnh tối đa không hợp lệ", bad_password: "mật khẩu không hợp lệ",
+    db_error: "máy chủ đang bận, thử lại sau",
+  };
+  const setErr = (r) => SET_ERR[r.j?.error] || r.j?.error || r.status;
+  /** src: { id } = một album, { contract } = album của hợp đồng (có hai thì hỏi). */
+  async function albumSettings(src) {
+    const r = await get("/api/desktop/albums/settings?" + (src.id ? `id=${encodeURIComponent(src.id)}` : `contract=${encodeURIComponent(src.contract)}`));
+    if (r.status >= 400) return say("Chưa mở được cài đặt album: " + setErr(r));
+    const albums = r.j.albums || [];
+    if (!albums.length) return say("Hợp đồng này chưa có album. Bấm “Thư mục…” để tạo album từ thư mục ảnh.");
+    let a = albums[0];
+    if (albums.length > 1) {
+      const i = await choose("Cài đặt album nào?", albums.map((x) => (x.delivery ? "Album giao khách" : "Album chọn ảnh")));
+      if (i < 0) return;
+      a = albums[i];
+    }
+    const body = document.createElement("div");
+    const sw = (k, label, on) => `<label class="sw-row"><span>${label}</span><input type="checkbox" class="sw" role="switch" data-s="${k}" ${on ? "checked" : ""} /></label>`;
+    body.innerHTML = `<input type="text" data-s="title" maxlength="200" aria-label="Tên album" placeholder="Tên album" />
+      ${a.delivery ? "" : `<label class="sw-row"><span>Số ảnh được chọn</span><input type="text" inputmode="numeric" class="sw-num" data-s="limit" placeholder="Không giới hạn" /></label>`}
+      ${sw("download", "Cho tải ảnh", a.download)}
+      ${a.canWatermark ? sw("watermark", "Watermark", a.watermark) + `<input type="text" data-s="watermarkText" maxlength="120" aria-label="Chữ watermark" placeholder="Chữ watermark" />` : ""}
+      ${sw("locked", "Mật khẩu", a.hasPassword)}<input type="text" data-s="password" autocomplete="off" aria-label="Mật khẩu" placeholder="${a.hasPassword ? "Mật khẩu mới (để trống là giữ cũ)" : "Nhập mật khẩu"}" />
+      ${sw("published", "Xuất bản", a.published)}
+      <p class="hint" data-s="err" style="color:var(--danger)"></p>
+      <button type="button" class="btn small" data-s="web">Mở cài đặt trên mstudo ↗</button>`;
+    const el = (k) => body.querySelector(`[data-s="${k}"]`);
+    el("title").value = a.title || "";
+    if (el("limit")) el("limit").value = a.selectionLimit || "";
+    if (el("watermark")) el("watermarkText").value = a.watermarkText || "";
+    // Bật công tắc thì mới hiện ô nhập đi kèm.
+    for (const [k, field] of [["watermark", "watermarkText"], ["locked", "password"]]) {
+      if (!el(k)) continue;
+      const paint = () => el(field).classList.toggle("hidden", !el(k).checked);
+      el(k).onchange = paint; paint();
+    }
+    el("web").onclick = () => invoke("open_url", { url: `${cfg.server}/dashboard/albums/${a.id}?tab=settings` }).catch((e) => say("Không mở được trình duyệt: " + (e?.message || e)));
+    // Lỗi (nhập sai, mất mạng) thì giữ hộp thoại để studio khỏi nhập lại.
+    await S.formModal(`Cài đặt album · ${a.delivery ? "giao khách" : "chọn ảnh"}`, body, "Lưu", async () => {
+      const on = (k) => !!el(k)?.checked;
+      if (on("locked") && !a.hasPassword && !el("password").value.trim()) { el("err").textContent = "Nhập mật khẩu, hoặc tắt công tắc Mật khẩu."; return false; }
+      const diff = P.settingsDiff(a, {
+        title: el("title").value, limit: el("limit")?.value, download: on("download"), published: on("published"),
+        watermark: on("watermark"), watermarkText: el("watermarkText")?.value, password: on("locked") ? el("password").value : "", removePassword: !on("locked"),
+      });
+      if (!diff) return true;
+      if (diff.error) { el("err").textContent = diff.error; return false; }
+      el("err").textContent = "";
+      let w;
+      try { w = await post("/api/desktop/albums/settings", { id: a.id, ...diff }); }
+      catch (e) { el("err").textContent = "Chưa lưu được: " + (e?.message || e); return false; }
+      if (w.status >= 400) { el("err").textContent = "Chưa lưu được: " + setErr(w); return false; }
+      const saved = w.j.album;
+      for (const f of Object.values(cfg.local.folders || {})) if (f.albumId === a.id && saved?.title) f.title = saved.title;
+      saveCfg(); renderFolders();
+      log(`Đã lưu cài đặt album “${saved?.title || a.title}”`);
+      return true;
+    });
+  }
+  const openSettings = (src) => albumSettings(src).catch((e) => say("Chưa mở được cài đặt album: " + (e?.message || e)));
 
   /** Chọn thư mục ảnh riêng cho hợp đồng (đè thư mục theo cây hợp đồng). */
   async function contractFoldersDialog(c) {
@@ -876,7 +942,7 @@
     if (!list.length) { box.innerHTML = `<p class="muted">${isMain ? "Chưa có album nào." : "Đặt máy này làm máy chính trước."}</p>`; return; }
     box.innerHTML = list.map(([k, f]) => `<div class="item"><div><div class="item-title">${esc(f.title)} <span class="hint">· ${f.role === "delivery" ? "giao khách" : "chọn ảnh"}${f.contract ? ` · hợp đồng ${esc(f.contract)}` : ""}</span></div>
       <div class="muted">${esc(shortPath(f.path))} · ${KIND_VI[P.cleanKinds(f.kinds)]} · ${f.at ? `${f.count || 0} ảnh · đăng lúc ${new Date(f.at).toLocaleString("vi-VN")}` : "chưa đăng"}</div></div>
-      <div class="row-gap">${isMain ? `<button class="btn small primary" data-fpub="${esc(k)}">Đăng lại</button><button class="btn small" data-fkind="${esc(k)}">Loại file…</button>` : ""}${f.role !== "delivery" ? `<button class="btn small" data-fgather="${esc(k)}" title="Chép ảnh khách đã chọn sang thư mục khác">Chép ảnh khách chọn…</button>` : ""}<button class="btn small" data-fcopy="${esc(k)}">Sao chép link</button><button class="btn small" data-fopen="${esc(k)}">Mở album</button><button class="btn small danger" data-fdel="${esc(k)}">Bỏ</button></div></div>`).join("");
+      <div class="row-gap">${isMain ? `<button class="btn small primary" data-fpub="${esc(k)}">Đăng lại</button><button class="btn small" data-fkind="${esc(k)}">Loại file…</button>` : ""}${f.role !== "delivery" ? `<button class="btn small" data-fgather="${esc(k)}" title="Chép ảnh khách đã chọn sang thư mục khác">Chép ảnh khách chọn…</button>` : ""}<button class="btn small" data-fset="${esc(k)}" title="Số ảnh được chọn, tải ảnh, watermark, mật khẩu…">Cài đặt album…</button><button class="btn small" data-fcopy="${esc(k)}">Sao chép link</button><button class="btn small" data-fopen="${esc(k)}">Mở album</button><button class="btn small danger" data-fdel="${esc(k)}">Bỏ</button></div></div>`).join("");
     box.querySelectorAll("[data-fpub]").forEach((b) => {
       b.onclick = async () => {
         b.disabled = true;
@@ -898,6 +964,7 @@
     box.querySelectorAll("[data-fgather]").forEach((b) => {
       b.onclick = () => { const f = cfg.local.folders[b.dataset.fgather]; S.gatherPicks({ id: f.albumId, title: f.title }); };
     });
+    box.querySelectorAll("[data-fset]").forEach((b) => { b.onclick = () => openSettings({ id: cfg.local.folders[b.dataset.fset].albumId }); });
     const linkOf = (k) => { const f = cfg.local.folders[k]; return albumLink({ id: f.albumId, slug: f.slug, role: f.role }); };
     box.querySelectorAll("[data-fopen]").forEach((b) => { b.onclick = () => invoke("open_url", { url: linkOf(b.dataset.fopen) }).catch(() => {}); });
     box.querySelectorAll("[data-fcopy]").forEach((b) => {
@@ -969,7 +1036,10 @@
     saveCfg();
     await S.allow(path);
     renderFolders();
-    try { say(`${await publishFolder(key, true)}\n\nLink album: ${albumLink({ id: r.j.albumId, slug: r.j.slug, role })}`); }
+    try {
+      const msg = `${await publishFolder(key, true)}\n\nLink album: ${albumLink({ id: r.j.albumId, slug: r.j.slug, role })}`;
+      dialog(msg, { ok: "Cài đặt album…", cancel: "Đóng" }).then((go) => { if (go) openSettings({ id: r.j.albumId }); });
+    }
     catch (e) { say("Đã tạo album nhưng chưa đăng được ảnh: " + (e?.message || e)); }
     renderFolders();
   };

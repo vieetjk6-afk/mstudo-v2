@@ -120,7 +120,7 @@ export async function GET(req: Request) {
   }
   if (driveReady) {
     contracts = contracts.map((c) => {
-      const out: Record<string, unknown> = { ...c, tree_key: treeKey(c) };
+      const out: Record<string, unknown> = { ...c, tree_key: treeKey(c), has_album: !!(c.selection_album_id || c.gallery_album_id) };
       // Cột chỉ dùng để băm — không gửi về desktop cho nhẹ.
       for (const f of TREE_COLS.split(", ")) delete out[f];
       return out as typeof c;

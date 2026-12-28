@@ -155,6 +155,12 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - **Hợp đồng mới không tự có album** (`autoCreatesAlbum`, `src/lib/album-mode.ts`): mọi hợp đồng có `album_mode` (desktop / manual) chờ studio tự thêm — dán link Drive hoặc “Tạo từ thư mục hợp đồng” ở tab Sản phẩm, hoặc trong app bấm “Đăng ảnh” / “Thư mục…”. Hợp đồng cũ `album_mode = null` giữ cách tự động. `drive/prepare` trả `autoAlbum`; `/local/publish` không có `create: true` thì báo `waiting`, không tạo album.
 - Album từ thư mục **gắn vào hợp đồng** “Nhập link ảnh riêng”: `GET /api/desktop/local/folder-album` liệt kê hợp đồng còn thiếu album, `POST` nhận `contractId` (ô album đã có → 409 `has_album`). Album loại này không nhận link Drive; dán link ảnh hoàn thiện sẽ tạo album giao khách riêng.
 
+**Bổ sung 1.6.0 — cài đặt album ngay trong app**
+- Nút **Cài đặt album…** ở từng album thư mục và từng hợp đồng đã có album (kể cả link Drive; `has_album` trong `/api/desktop/contracts?drive=1`); hợp đồng có hai album thì hỏi chọn. Sau khi tạo album từ thư mục cũng mở được ngay.
+- Chỉnh nhanh: tên, số ảnh chọn tối đa (album chọn ảnh), cho tải ảnh, watermark + chữ (theo gói; album giao khách ghi `watermark_delivery`), xuất bản, đặt / đổi / gỡ mật khẩu. App chỉ gửi mục vừa đổi (`ProCore.settingsDiff`) → không đè phần đang sửa trên web.
+- API `GET/POST /api/desktop/albums/settings` (`?id=` / `?contract=`), luật ở `src/lib/album-quick-settings.ts`, luôn lọc theo chủ studio của máy; chỉ báo có / không có mật khẩu, không trả mã băm.
+- Nút **Mở cài đặt trên mstudo** mở `/dashboard/albums/<id>?tab=settings` cho các mục còn lại.
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 
