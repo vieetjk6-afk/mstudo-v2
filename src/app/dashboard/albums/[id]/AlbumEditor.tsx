@@ -235,7 +235,7 @@ function AlbumEditorV1({
               {manualContract
                 ? "Hợp đồng dùng link ảnh riêng: dán link Drive ảnh chọn ở “Nguồn ảnh” (loại Ảnh chọn), link ảnh hoàn thiện ở “Giao khách”. Cùng album này dùng để khách chọn ảnh rồi nhận ảnh hoàn thiện."
                 : linkedContract.albumMode === "desktop"
-                  ? "Album mặc định — ảnh tự đồng bộ từ mstudo desktop qua thư mục Drive của hợp đồng."
+                  ? "Ảnh tự đồng bộ từ mstudo desktop qua thư mục Drive của hợp đồng."
                   : "Album gắn với hợp đồng này."}
             </p>
             {manualContract && linkedContract.status === "completed" && phase !== "delivery" && (

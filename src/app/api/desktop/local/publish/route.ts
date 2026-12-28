@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
-import { CONTRACT_DRIVE_COLS, ensureContractDriveTree, insertContractAlbum, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
+import { CONTRACT_DRIVE_COLS, contractAlbumMode, ensureContractDriveTree, insertContractAlbum, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
+import { autoCreatesAlbum } from "@/lib/album-mode";
 import { revalidateAlbumData } from "@/lib/album-data-cache";
 import { cleanLocalId, cleanPending, cleanSection, isFolderAlbum, loadStudioLocal, publishFallback, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
 
@@ -15,8 +16,9 @@ const MAX_FILES = 20_000;
  * Body { contractId, files: [{ local_id, role: "selection"|"delivery", name, thumb_id?, section? }] }
  * (section = thư mục con trên máy → mục riêng trong album, chỉ với ảnh lấy từ máy)
  * — hoặc { albumId, files } cho album tạo từ thư mục (không hợp đồng).
- * `create: true` (studio bấm "Đăng ảnh"): hợp đồng kiểu Drive chưa có album thì
- * tạo album từ thư mục Drive ngay, không chờ hợp đồng sang "đang thực hiện".
+ * `create: true` (studio bấm "Đăng ảnh"): hợp đồng chưa có album thì tạo
+ * ngay. Thiếu cờ này (app tự đăng định kỳ) thì hợp đồng mới KHÔNG được tạo album,
+ * ảnh nằm ở `waiting` cho tới khi studio tự bấm.
  * `thumbRoles`: vai dùng thư mục riêng trên máy → album lấy ảnh từ máy, kèm ảnh
  * thu nhỏ (thumb_id) trên Drive mstudo làm dự phòng, kể cả khi bật đồng bộ Drive.
  * `pending`: đăng dần — app gửi ảnh đã xong trong lúc còn chuẩn bị tiếp, kèm số
@@ -98,7 +100,7 @@ export async function POST(req: Request) {
         clientPhone: contract.client_phone,
         eventDate: contract.event_date,
       }),
-      { thumbRoles, pending }
+      { thumbRoles, pending, create: body.create === true, autoAlbum: autoCreatesAlbum(await contractAlbumMode(db, contract.id)) }
     );
     if ("error" in r) return NextResponse.json(r, { status: 409 });
     for (const a of r.albums) revalidateAlbumData(a.id);

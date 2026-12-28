@@ -11,7 +11,7 @@ import { qrUrl, type BankInfo } from "@/components/VietQR";
 import { transferNote, DEFAULT_TRANSFER_NOTE_MODE, type TransferNoteMode } from "@/lib/vietqr";
 import { nextContractCode } from "@/lib/contract-code";
 import { defaultDepositDue } from "@/lib/payment-plan-due";
-import { contractKind } from "@/lib/contract-kind";
+import { contractKind, kindHasPhotoWork } from "@/lib/contract-kind";
 import type { CrewRoleRow } from "@/lib/crew-roles";
 import { contractPreamble, contractPrintDocument, signVerifyLine, vnSignDate, type ContractPrintData } from "@/lib/contract-print";
 import { receiptNo, receiptPrintData, yearOf } from "@/lib/accounting";
@@ -975,7 +975,7 @@ export function useContractEditor(props: ContractEditorProps) {
     setF((p) => ({ ...p, status }));
     const revert = () => setF((p) => (p.status === status ? { ...p, status: prevStatus } : p));
     // Đổi qua route server tập trung: nó đóng dấu completed_at và khi "completed"
-    // sẽ tự tạo album giao khách (album chọn ảnh đã tạo lúc khách ký).
+    // sẽ chốt album giao khách (hợp đồng mới chưa có album thì không tự tạo).
     try {
       const res = await fetch("/api/studio/contract-status", {
         method: "POST",
@@ -989,6 +989,8 @@ export function useContractEditor(props: ContractEditorProps) {
       if (status === "completed" && data?.deliveryAlbum) {
         setDeliveryDone(true);
         toast(`Đã hoàn thành · đã tạo album giao khách${sentNote}`);
+      } else if (status === "completed" && data?.deliveryReason === "no_album") {
+        toast(`Đã hoàn thành · hợp đồng chưa có album, thêm ở tab Sản phẩm${sentNote}`);
       } else if (status === "completed" && data?.deliveryReason === "manual_no_link") {
         toast(`Đã hoàn thành · dán link ảnh hoàn thiện ở tab Sản phẩm để giao khách${sentNote}`);
       } else if (status === "completed" && data?.deliveryWaiting) {
@@ -1993,10 +1995,14 @@ export function useContractEditor(props: ContractEditorProps) {
     // kế hoạch thanh toán. KHÔNG chép ngày chụp, hạn giao, thanh toán, chữ ký —
     // đó là của buổi cũ.
     const code = await nextContractCode(supabase, contract.owner_id).catch(() => null);
+    // Bản sao là hợp đồng MỚI → có chế độ album (không tự tạo album). Hợp đồng gốc
+    // chưa có chế độ (cũ) thì dùng nhập link riêng. Cột chưa có → bỏ qua.
+    const newMode = "album_mode" in contract && kindHasPhotoWork(contractKind(f.shoot_type)) ? { album_mode: albumMode ?? "manual" } : {};
     const { data, error } = await supabase
       .from("studio_contracts")
       .insert({
         owner_id: contract.owner_id,
+        ...newMode,
         ...(code ? { code } : {}),
         title: `${f.title} (bản sao)`,
         service_id: f.service_id || null,

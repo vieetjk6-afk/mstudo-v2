@@ -181,7 +181,17 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
       ),
       action: { label: "Kiểm tra ê-kíp", run: () => ctx.go("crew") },
     });
-  if (f.status === "completed" && !ed.deliveryDone && kindHasPhotoWork(ed.kind) && ed.albumMode !== "manual")
+  const noAlbum = !!ed.albumMode && !f.selection_album_id && !f.gallery_album_id;
+  if (f.status === "completed" && !ed.deliveryDone && kindHasPhotoWork(ed.kind) && noAlbum)
+    todos.push({
+      key: "deliver",
+      tone: "blue",
+      icon: PackageCheck,
+      title: "Đã hoàn thành nhưng hợp đồng chưa có album",
+      sub: "Dán link ảnh hoặc chọn thư mục để tạo album cho khách.",
+      action: { label: "Thêm album", run: () => ctx.go("album") },
+    });
+  else if (f.status === "completed" && !ed.deliveryDone && kindHasPhotoWork(ed.kind) && ed.albumMode !== "manual")
     todos.push({
       key: "deliver",
       tone: "blue",

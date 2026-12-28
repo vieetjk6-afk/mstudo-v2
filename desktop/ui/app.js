@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.4.9"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.5.0"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -694,6 +694,8 @@ async function getPlan(id, updatedAt, force = false) {
     tree: plan.tree, folderId: plan.folderId, folderName: plan.folderName, pathSegments: segments, updatedAt: updatedAt || null, at: Date.now(),
     driveSync: plan.driveSync !== false, linkMode: plan.linkMode === "local" ? "local" : "drive",
     selectionAlbumId: plan.selectionAlbumId || null, galleryAlbumId: plan.galleryAlbumId || null,
+    // false: hợp đồng mới — không tự tạo album, studio tự chọn thư mục / link.
+    autoAlbum: plan.autoAlbum !== false,
   };
   planCache.set(id, entry);
   savePlanCache();

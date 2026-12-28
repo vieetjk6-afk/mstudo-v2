@@ -268,7 +268,19 @@ const PA = [{ id: "a", doneAt: "t1" }, { id: "b", doneAt: "t2" }, { id: "c", don
 check("báo khách chọn xong: chỉ album mới / chọn lại", TC.picksFresh(PA, { a: "t1", b: "t0" }, false).map((a) => a.id), ["b", "c"]);
 check("báo khách chọn xong: lần đầu không báo dồn", TC.picksFresh(PA, {}, true), []);
 check("API album chọn xong kèm hợp đồng", /searchParams\.get\("done"\) === "1"[\s\S]{0,600}selection_done_at[\s\S]{0,900}selection_album_id/.test(rd("../../src/app/api/desktop/albums/route.ts")), true);
-check("album trên máy bỏ thư mục Khach Chon", /inPickDir\(f\.path\)/.test(rd("../ui/pro.js")), true);
+check("album trên máy bỏ thư mục Khach Chon", /isPickCopy\(f\.path, sc\.abs\)/.test(rd("../ui/pro.js")), true);
+
+// ─── Loại file khách xem trong album lấy từ máy ───────────────────────────────
+const PC = globalThis.ProCore;
+const mixDir = [{ dir: "_anh", role: "selection", rootName: "Show", files: [["a.JPG", "photo"], ["a.NEF", "raw"], ["b.png", "photo"], ["c.heic", "photo"], ["d.mp4", "video"], ["a.xmp", "sidecar"]].map(([name, kind]) => ({ name, rel: name, path: name, kind, size: 1, mtime_ms: 1 })) }];
+const kindsOut = (kinds) => PC.publishFiles(mixDir, { thumbMode: true, kinds, now: 1e9 }).map((f) => f.name);
+check("album từ máy: mặc định chỉ JPG", [kindsOut(undefined), kindsOut("la")], [["a.JPG", "b.png"], ["a.JPG", "b.png"]]);
+check("album từ máy: chỉ RAW / cả hai", [kindsOut("raw"), kindsOut("both")], [["a.NEF"], ["a.JPG", "a.NEF", "b.png"]]);
+check("máy chủ ảnh đọc ảnh nhúng trong RAW, không gửi RAW làm ảnh xem", /extract_raw_jpeg\(path\)/.test(rd("../src-tauri/src/localsrv.rs")) && /Err\(_\) if is_raw\(&name\) => plain\(404/.test(rd("../src-tauri/src/localsrv.rs")) && /media::Kind::Photo \| media::Kind::Raw/.test(mainRs), true);
+const rawExts = /RAW_EXTS: &\[&str\] = &\[([\s\S]*?)\];/.exec(rd("../src-tauri/src/media.rs"))[1].match(/[a-z0-9]+/g);
+const webRaw = /const RAW_FILE = \/(.*)\/i;/.exec(rd("../../src/app/a/[slug]/LocalAlbumImg.tsx"))[1];
+check("trang khách nhận đủ đuôi RAW của app", rawExts.filter((e) => !new RegExp(webRaw, "i").test("x." + e)), []);
+check("tự đăng: hợp đồng chưa có album thì không tải ảnh nhỏ", /!manual && plan\.autoAlbum === false && !hadAlbums/.test(rd("../ui/pro.js")), true);
 
 // ─── Ổ cứng: cảnh báo + dọn an toàn ───────────────────────────────────────────
 const NOW = Date.parse("2026-12-09");

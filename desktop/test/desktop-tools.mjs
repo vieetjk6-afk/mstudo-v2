@@ -103,6 +103,29 @@ check("đếm tên khớp", [m1.matched, m1.wanted], [2, 3]);
 const m2 = T.matchNames(folder, ["IMG_1"], { xmp: false, kinds: { photo: true, raw: false, video: true } });
 check("tuỳ chọn bỏ xmp + bỏ RAW", m2.picked.map((f) => f.path), ["a"]);
 
+/* ── Chép ảnh khách chọn (chọn thư mục + loại file) ─────────────────────── */
+const pf = [
+  { path: "D:/A/1.JPG", name: "1.JPG", kind: "photo" }, { path: "D:/A/1.NEF", name: "1.NEF", kind: "raw" }, { path: "D:/A/1.xmp", name: "1.xmp", kind: "sidecar" },
+  { path: "D:/A/2.JPG", name: "2.JPG", kind: "photo" }, { path: "D:/A/3.NEF", name: "3.NEF", kind: "raw" }, { path: "D:/A/9.JPG", name: "9.JPG", kind: "photo" },
+];
+const pn = ["1.JPG", "2.JPG", "3.JPG", "4.JPG"];
+const plan = (k) => { const p = T.pickPlan(pf, pn, k); return [p.picked.map((f) => f.name), p.photos, p.raws, p.matched, p.lacking, p.missing]; };
+check("chép cả hai: JPG + RAW + xmp", plan("both"), [["1.JPG", "1.NEF", "1.xmp", "2.JPG", "3.NEF"], 2, 2, 3, [], ["4.JPG"]]);
+check("chỉ JPG: không RAW, không xmp; báo ảnh chỉ có RAW", plan("jpg"), [["1.JPG", "2.JPG"], 2, 0, 2, ["3.JPG"], ["4.JPG"]]);
+check("chỉ RAW: kèm xmp; báo ảnh chỉ có JPG", plan("raw"), [["1.NEF", "1.xmp", "3.NEF"], 0, 2, 2, ["2.JPG"], ["4.JPG"]]);
+check("bản chép không tính là ảnh gốc", [
+  T.isPickCopy("D:\\A\\Khach Chon\\1.JPG", "D:/A", []), T.isPickCopy("D:/A/Chinh/1.JPG", "D:/A", ["D:\\A\\Chinh"]),
+  T.isPickCopy("D:/A/1.JPG", "D:/A", ["D:/A/Chinh"]), T.isPickCopy("D:/A/Chinh 2/1.JPG", "D:/A", ["D:/A/Chinh"]),
+], [true, true, false, false]);
+check("chọn chính thư mục bản chép làm album → vẫn lấy ảnh", [T.isPickCopy("D:/A/Khach Chon/1.JPG", "D:/A/Khach Chon", []), T.isPickCopy("D:/A/Chinh/1.JPG", "D:/A/Chinh", ["D:/A/Chinh"])], [false, false]);
+check("chỗ chép: trùng ảnh gốc / thư mục con đang có ảnh → chặn", [
+  T.pickDestProblem("D:/A/", ["D:\\A"]), T.pickDestProblem("D:/A/RAW", ["D:/A"], { fileCount: 5 }), T.pickDestProblem("D:/A/Moi", ["D:/A"], { fileCount: 0 }),
+  T.pickDestProblem("D:/A/Chinh", ["D:/A"], { fileCount: 5, used: ["D:/A/Chinh"] }), T.pickDestProblem("D:/A/Khach Chon", ["D:/A"], { fileCount: 5 }), T.pickDestProblem("E:/X", ["D:/A"], { fileCount: 9 }),
+], ["same", "has_files", null, null, null, null]);
+const tjs = readFileSync(resolve(dir, "../ui/tools.js"), "utf8");
+check("hỏi khi cắm thẻ: mặc định tắt, bản cũ tắt một lần", /ask: false, suggest/.test(tjs) && /if \(!cfg\.card\.askReset\) \{ cfg\.card\.ask = false; cfg\.card\.askReset = 1; \}/.test(tjs), true);
+check("chép ảnh khách chọn mặc định cả JPG và RAW", /segButtons\(el\("kinds"\), "both"\)/.test(tjs), true);
+
 /* ── Xuất JPG từ RAW ────────────────────────────────────────────────────── */
 const rawDir = [
   { path: "R/A.NEF", rel: "A.NEF", name: "A.NEF", kind: "raw" },

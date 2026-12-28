@@ -172,9 +172,16 @@ export function useBookings({ ownerId, token, initial, studioHost = null, assign
       { ...core, source: b.source ?? null, booking_id: b.id },
       core,
     ];
+    // Hợp đồng mới phải có chế độ album (để trống = hợp đồng cũ, máy chủ sẽ tự tạo
+    // album). Chưa có cột album_mode thì lượt sau của cùng dòng bỏ nó ra.
+    const albumMode = await fetch("/api/studio/album-mode-status", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => (j?.defaultMode === "desktop" ? "desktop" : "manual"))
+      .catch(() => "manual");
+    const rows = attempts.flatMap((row) => [{ ...row, album_mode: albumMode }, row]);
     let data: { id: string } | null = null;
     let error: { message: string } | null = null;
-    for (const row of attempts) {
+    for (const row of rows) {
       ({ data, error } = await insert(row));
       if (!error) break;
     }

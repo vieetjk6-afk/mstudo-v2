@@ -13,6 +13,8 @@ import { useLangOptional } from "@/lib/i18n";
  *   /t/<ảnh>  ảnh lưới (≤ 480px, máy studio cache sẵn)
  *   /m/<ảnh>  ảnh xem lớn (≤ 2048px)
  *   /f/<ảnh>  ảnh gốc        /d/<ảnh>  tải ảnh gốc
+ * File RAW (studio cho khách xem RAW): trình duyệt không đọc được RAW → luôn
+ * xem bằng /m/ (ảnh JPEG nhúng trong RAW); chỉ tải về mới là file RAW.
  * Máy studio tắt (ping hỏng, hoặc một ảnh từ máy lỗi) → MỌI ảnh lùi về Drive:
  * fallback "drive" = ảnh đầy đủ trên Drive studio; "thumb" = ảnh thu nhỏ trên
  * Drive mstudo, kèm dải báo khách máy studio đang tắt.
@@ -26,6 +28,7 @@ export type LocalAlbumView = {
   pending?: number;
 };
 
+const RAW_FILE = /\.(cr2|cr3|crw|nef|nrw|arw|sr2|srf|raf|orf|rw2|dng|pef|srw|x3f|3fr|fff|iiq|rwl|raw|erf|mef|mrw|kdc|dcr|mos|gpr)$/i;
 const enc = (lid: string) => lid.split("/").map(encodeURIComponent).join("/");
 
 /**
@@ -170,11 +173,11 @@ function LocalProvider({ local, children }: { local: LocalAlbumView | null; chil
       },
       full: (id, w) => {
         const l = lid(id);
-        return l ? `${local.base}/${w > 2048 ? "f" : "m"}/${enc(l)}` : fullImageUrl(id, w);
+        return l ? `${local.base}/${w > 2048 && !RAW_FILE.test(l) ? "f" : "m"}/${enc(l)}` : fullImageUrl(id, w);
       },
       original: (id) => {
         const l = lid(id);
-        return l ? `${local.base}/f/${enc(l)}` : originalImageUrl(id);
+        return l ? `${local.base}/${RAW_FILE.test(l) ? "m" : "f"}/${enc(l)}` : originalImageUrl(id);
       },
       // Byte cùng miền cho canvas (ghép ảnh, watermark) vẫn lấy qua Drive.
       raw: rawImageUrl,

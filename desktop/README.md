@@ -15,7 +15,7 @@ tính chỉ giữ những việc trình duyệt không làm được:
 | Xuất Excel + sao lưu JSON hằng ngày, dọn file > 30 ngày | Như trên — chạy ngầm mỗi ngày, không cần mở web |
 | Quét thư mục ảnh/video trên máy → tải lên Google Drive | Trình duyệt không đọc/theo dõi thư mục trên máy |
 | Chạy ngầm dưới khay, tự cập nhật | Để các việc trên chạy cả khi không mở cửa sổ |
-| Chép ảnh từ thẻ nhớ (hỏi khi cắm thẻ, xếp theo ngày chụp, kiểm tra lại) | Trình duyệt không thấy thẻ nhớ, không ghi được vào ổ |
+| Chép ảnh từ thẻ nhớ (tuỳ chọn hỏi khi cắm thẻ, xếp theo ngày chụp, kiểm tra lại) | Trình duyệt không thấy thẻ nhớ, không ghi được vào ổ |
 | Lọc ảnh theo tên — chép ảnh khách chọn từ thư mục trên máy | Chép file trên ổ cứng (kèm RAW, .xmp) |
 | Xuất JPG từ RAW (lấy JPG nhúng, không nén lại) | Đọc file RAW lớn ngay trên máy |
 | Album từ máy studio — khách xem/tải ảnh thẳng từ máy qua Cloudflare Tunnel | Trình duyệt không mở được máy chủ ảnh trên máy |

@@ -230,7 +230,7 @@ export default function AlbumEditorV2({
                   {e.manualContract
                     ? "Hợp đồng dùng link ảnh riêng: link ảnh chọn ở “Nguồn ảnh Drive”, link ảnh hoàn thiện ở tab Giao khách. Cùng album này dùng để khách chọn rồi nhận ảnh."
                     : linkedContract.albumMode === "desktop"
-                      ? "Album mặc định, ảnh tự đồng bộ từ mstudo desktop qua thư mục Drive của hợp đồng."
+                      ? "Ảnh tự đồng bộ từ mstudo desktop qua thư mục Drive của hợp đồng."
                       : "Album gắn với hợp đồng này."}
                 </p>
                 {e.manualContract && linkedContract.status === "completed" && !isDelivery && (

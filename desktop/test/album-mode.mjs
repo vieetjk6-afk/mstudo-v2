@@ -5,12 +5,13 @@
  *   1. Chỉ chọn được (A) khi đủ: kết nối desktop + Drive + thư mục gốc (+ gói).
  *      Thiếu thì mặc định (B) và nói rõ thiếu gì.
  *   2. (B) KHÔNG dựng cây thư mục Drive; hợp đồng cũ (null) và (A) vẫn dựng.
- *   3. (B) khách xác nhận (đã duyệt / đang làm / hậu kỳ / hoàn thành) → có album.
+ *   3. Hợp đồng mới (A và B) KHÔNG tự có album ở bất kỳ trạng thái nào.
  *   4. (B) hoàn thành: có link hoàn thiện + có ảnh → chuyển CHÍNH album sang giao
  *      khách; chưa có → nhắc dán link, KHÔNG tạo album mới.
  *
  * Nạp thẳng code thật.
  */
+import { readFileSync } from "node:fs";
 import {
   normalizeAlbumMode,
   isDesktopReady,
@@ -18,8 +19,7 @@ import {
   defaultAlbumMode,
   resolveAlbumMode,
   shouldCreateDriveTree,
-  isConfirmedStatus,
-  shouldEnsureManualAlbum,
+  autoCreatesAlbum,
   manualCompletionAction,
   needsDesktopWarning,
   isDriveLink,
@@ -81,22 +81,22 @@ check("nhập link riêng → KHÔNG tạo cây Drive", shouldCreateDriveTree("m
 check("album mặc định → tạo cây Drive", shouldCreateDriveTree("desktop"), true);
 check("hợp đồng cũ → giữ hành vi cũ (tạo cây)", shouldCreateDriveTree(null), true);
 
-// ── Khách xác nhận → có album ─────────────────────────────────────────────
-for (const st of ["approved", "in_progress", "post_production", "completed"]) {
-  check(`${st} = đã xác nhận`, isConfirmedStatus(st), true);
-}
-for (const st of ["draft", "sent", "cancelled", null]) {
-  check(`${st} = chưa xác nhận`, isConfirmedStatus(st), false);
-}
-check("manual + approved → tạo album", shouldEnsureManualAlbum("manual", "approved"), true);
-check("manual + nháp → chưa", shouldEnsureManualAlbum("manual", "draft"), false);
-check("manual + makeup (không hậu kỳ ảnh) → không", shouldEnsureManualAlbum("manual", "approved", false), false);
-check("desktop → không tạo album trống", shouldEnsureManualAlbum("desktop", "approved"), false);
-check("hợp đồng cũ → không", shouldEnsureManualAlbum(null, "completed"), false);
+// ── Hợp đồng mới KHÔNG tự tạo album ───────────────────────────────────────
+check("nhập link riêng → không tự tạo", autoCreatesAlbum("manual"), false);
+check("thư mục hợp đồng → không tự tạo", autoCreatesAlbum("desktop"), false);
+check("hợp đồng cũ (chưa có chế độ) → giữ cách tự động", [autoCreatesAlbum(null), autoCreatesAlbum(undefined)], [true, true]);
+const src = (f) => readFileSync(new URL("../../" + f, import.meta.url), "utf8");
+const drive = src("src/lib/studio-drive.ts");
+const body = (name) => drive.slice(drive.indexOf(`export async function ${name}(`)).split("\n}\n")[0];
+check("khách ký: chỉ dựng thư mục, không tạo album", /ensureManualContractAlbum|wireContractAlbums|insertContractAlbum/.test(body("autoCreateContractDriveOnSign").replace(/\/\/.*/g, "")), false);
+check("sang đang thực hiện: dừng khi là hợp đồng mới", /if \(!autoCreatesAlbum\(await contractAlbumMode\(db, contractId\)\)\) return false;/.test(body("autoCreateContractSelectionOnProduction")), true);
+check("đổi trạng thái không gọi tạo album trống", /ensureManualContractAlbum/.test(src("src/app/api/studio/contract-status/route.ts")), false);
+check("app tự đăng ảnh: máy chủ hỏi autoAlbum trước khi tạo", /const allowed = opts\?\.create \|\| opts\?\.autoAlbum/.test(src("src/lib/local-album.ts")), true);
+check("nhân bản + tạo từ đặt lịch: ghi album_mode", [/album_mode: albumMode \?\? "manual"/.test(src("src/app/dashboard/studio/contracts/[id]/useContractEditor.ts")), /album_mode: albumMode/.test(src("src/app/dashboard/studio/bookings/useBookings.ts"))], [true, true]);
 
 // ── Hoàn thành ở chế độ nhập link riêng ──────────────────────────────────
 const st = (o) => ({ exists: true, isDelivery: false, deliverySources: 0, deliveryPhotos: 0, ...o });
-check("chưa có album → tạo (rồi nhắc)", manualCompletionAction(st({ exists: false })), "create");
+check("chưa có album → nhắc, KHÔNG tạo", manualCompletionAction(st({ exists: false })), "remind");
 check("đã giao khách → thôi", manualCompletionAction(st({ isDelivery: true })), "already");
 check("chưa dán link hoàn thiện → nhắc, KHÔNG tạo album", manualCompletionAction(st({})), "remind");
 check("chưa có link mà bấm giao ngay → vẫn nhắc", manualCompletionAction(st({}), { force: true }), "remind");

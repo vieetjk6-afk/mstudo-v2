@@ -3,14 +3,17 @@
  * (supabase/migrations/che_do_album_hop_dong.sql).
  *
  *   • "desktop" — Album mặc định: app MStudo Desktop đổ ảnh lên cây thư mục
- *     Drive của hợp đồng (JPG Goc → chọn ảnh, File ChinhSua → giao khách), máy
- *     chủ tự tạo album + tự chuyển sang giao khách (@/lib/studio-drive).
- *   • "manual"  — Nhập link riêng: KHÔNG dựng cây Drive. Khách xác nhận hợp đồng
- *     (ký / nhận cọc / studio duyệt) thì tạo MỘT album trống; studio có link ảnh
- *     lúc nào thì dán vào album đó (link chọn ảnh → stage 'selection', link ảnh
+ *     Drive của hợp đồng (JPG Goc → chọn ảnh, File ChinhSua → giao khách). Studio
+ *     bấm tạo album từ thư mục hợp đồng; đã có album thì ảnh tự cập nhật và tự
+ *     chuyển sang giao khách khi hoàn thành (@/lib/studio-drive).
+ *   • "manual"  — Nhập link riêng: KHÔNG dựng cây Drive. Studio có link ảnh lúc
+ *     nào thì dán — lúc đó mới có MỘT album (link chọn ảnh → stage 'selection', link ảnh
  *     hoàn thiện → stage 'delivery'). Cùng một album đi từ chọn ảnh sang giao
  *     khách — không bao giờ đẻ album giao riêng.
  *   • null      — hợp đồng cũ (trước khi có cột): giữ y hành vi tự động cũ.
+ *
+ * Hợp đồng mới (desktop / manual) KHÔNG tự tạo album ở bất kỳ bước nào: studio
+ * tự thêm sau bằng thư mục hoặc link (tab Sản phẩm / app MStudo Desktop).
  *
  * File này THUẦN (không import gì) để kiểm thử bằng Node:
  * desktop/test/album-mode.mjs.
@@ -19,7 +22,7 @@
 export type AlbumMode = "desktop" | "manual";
 
 export const ALBUM_MODE_LABEL: Record<AlbumMode, string> = {
-  desktop: "Album mặc định — tự đồng bộ từ mstudo desktop",
+  desktop: "Thư mục hợp đồng — tự đồng bộ từ mstudo desktop",
   manual: "Nhập link ảnh riêng",
 };
 
@@ -101,23 +104,13 @@ export function shouldCreateDriveTree(mode: AlbumMode | null | undefined): boole
   return mode !== "manual";
 }
 
-/** Trạng thái coi như KHÁCH ĐÃ XÁC NHẬN hợp đồng (ký / nhận cọc / studio duyệt). */
-const CONFIRMED = new Set(["approved", "in_progress", "post_production", "completed"]);
-
-export function isConfirmedStatus(status: string | null | undefined): boolean {
-  return CONFIRMED.has(status || "");
-}
-
 /**
- * Chế độ nhập link riêng: hợp đồng ở trạng thái này thì phải có album chưa.
- * Hợp đồng cũ / album mặc định: không áp dụng (luồng Drive tự lo).
+ * Hợp đồng chưa có album thì máy chủ có được TỰ tạo không (khách ký, đổi trạng
+ * thái, app đồng bộ, cron…). Chỉ hợp đồng cũ (chưa có chế độ) giữ cách tự động;
+ * hợp đồng mới chờ studio tự chọn thư mục / link.
  */
-export function shouldEnsureManualAlbum(
-  mode: AlbumMode | null | undefined,
-  status: string | null | undefined,
-  hasPhotoWork = true
-): boolean {
-  return mode === "manual" && hasPhotoWork && isConfirmedStatus(status);
+export function autoCreatesAlbum(mode: AlbumMode | null | undefined): boolean {
+  return !mode;
 }
 
 /** Tình trạng album của hợp đồng tại lúc hoàn thành. */
@@ -135,16 +128,16 @@ export type ManualAlbumState = {
 /**
  * Hoàn thành hợp đồng ở chế độ nhập link riêng thì làm gì với album:
  *   • "already"  — album đã giao khách, không làm gì.
- *   • "create"   — chưa có album: tạo album trống rồi nhắc dán link hoàn thiện.
  *   • "promote"  — đã có link hoàn thiện VÀ đã có ảnh (hoặc studio bấm giao
  *                  ngay) → chuyển CHÍNH album sang giao khách.
  *   • "remind"   — chưa có link / link chưa ra ảnh → giữ chọn ảnh, nhắc studio
- *                  "Dán link ảnh hoàn thiện để giao khách". KHÔNG tạo album mới.
+ *                  "Dán link ảnh hoàn thiện để giao khách". KHÔNG tạo album
+ *                  mới, kể cả khi hợp đồng chưa có album.
  */
-export type ManualCompletionAction = "already" | "create" | "promote" | "remind";
+export type ManualCompletionAction = "already" | "promote" | "remind";
 
 export function manualCompletionAction(s: ManualAlbumState, opts?: { force?: boolean }): ManualCompletionAction {
-  if (!s.exists) return "create";
+  if (!s.exists) return "remind";
   if (s.isDelivery) return "already";
   if (s.deliverySources === 0) return "remind";
   if (s.deliveryPhotos > 0 || opts?.force) return "promote";

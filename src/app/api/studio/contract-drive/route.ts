@@ -57,7 +57,7 @@ export async function POST(req: Request) {
             res.error === "not_connected"
               ? "Chưa kết nối Google Drive của studio — vào Đồng bộ Drive để kết nối."
               : res.error === "manual_album_mode"
-                ? "Hợp đồng này dùng link ảnh riêng nên không tạo thư mục Drive. Đổi sang “Album mặc định” ở tab Sản phẩm nếu muốn đồng bộ từ mstudo desktop."
+                ? "Hợp đồng này dùng link ảnh riêng nên không tạo thư mục Drive. Đổi sang “Thư mục hợp đồng” ở tab Sản phẩm nếu muốn đồng bộ từ mstudo desktop."
                 : res.error,
         },
         { status: 400 },

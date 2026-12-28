@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
-import { ensureContractDriveTree, localContractTree, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
+import { contractAlbumMode, ensureContractDriveTree, localContractTree, wireContractAlbums, type ContractForDrive } from "@/lib/studio-drive";
 import { contractFolderName, contractLinkMode, loadStudioLocal } from "@/lib/local-album";
+import { autoCreatesAlbum } from "@/lib/album-mode";
 import { requestContractResync } from "@/lib/desktop/album-resync";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
 import { contractBaseName } from "@/lib/desktop/contract-doc";
@@ -22,7 +23,8 @@ const recentFail = new Map<string, { at: number; error: string }>();
 /**
  * Chuẩn bị đồng bộ Drive cho 1 hợp đồng ĐÃ KÝ:
  *  - Tạo cây thư mục trên Drive studio (idempotent) + đặt JPG Goc/File ChinhSua công khai.
- *  - Tạo album chọn ảnh + gallery giao khách và gắn vào hợp đồng.
+ *  - Hợp đồng cũ: tạo album chọn ảnh + gallery giao khách và gắn vào hợp đồng.
+ *    Hợp đồng mới không tự có album (`autoAlbum: false`) — studio tự chọn sau.
  *  - Trả sơ đồ cây { path, id, role, excluded } để client tạo thư mục local + upload.
  * Body: { contractId, resync?: boolean }. resync=true → đồng bộ lại ảnh 2 album
  * (gọi sau khi client tải xong ảnh vào JPG Goc / File ChinhSua).
@@ -58,6 +60,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "not_signed" }, { status: 409 });
   }
 
+  const autoAlbum = autoCreatesAlbum(await contractAlbumMode(db, contract.id));
+
   // Album từ máy studio: studio TẮT đồng bộ Drive → chỉ trả cây thư mục để app
   // tạo trên máy (không tạo gì trên Drive, không tải lên). Album do app đăng ảnh
   // tạo ra (POST /api/desktop/local/publish). linkMode cho app biết hợp đồng nào
@@ -72,6 +76,7 @@ export async function POST(req: Request) {
     if ("error" in lt) return NextResponse.json({ error: lt.error }, { status: 409 });
     return NextResponse.json({
       driveSync: false,
+      autoAlbum,
       linkMode,
       folderId: null,
       folderName: await contractFolderName(db, auth.ownerId, contract),
@@ -134,6 +139,7 @@ export async function POST(req: Request) {
     folderId: tree.folderId,
     folderName: tree.pathSegments[tree.pathSegments.length - 1] || contractBaseName(contract as Parameters<typeof contractBaseName>[0]),
     driveSync: true,
+    autoAlbum,
     linkMode,
     // Đường dẫn tương đối [Gốc, Loại dịch vụ, Thang N, Tên hợp đồng] để desktop
     // lồng thư mục local y hệt cấu trúc trên Drive.

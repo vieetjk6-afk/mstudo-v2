@@ -7,7 +7,7 @@ import AlbumModePicker from "@/components/AlbumModePicker";
 import { Badge, Callout, Field, Section, btn, iconBtn, inputCls } from "@/components/v2/kit";
 import { Modal } from "@/components/v2/kit-client";
 import { ALBUM_MODE_LABEL, needsDesktopWarning, readinessHints, type AlbumMode } from "@/lib/album-mode";
-import { ALBUM_MODE_MANUAL_CONFIRM, useContractAlbumMode, type AlbumSource, type ContractAlbumModeProps } from "./ContractAlbumModeCard";
+import { ALBUM_FROM_FOLDER_HINT, ALBUM_MODE_MANUAL_CONFIRM, LOCAL_ALBUM_HINT, useContractAlbumMode, type AlbumSource, type ContractAlbumModeProps } from "./ContractAlbumModeCard";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    "ALBUM ẢNH CỦA HỢP ĐỒNG" — giao diện mới (tab Sản phẩm). Cùng logic với thẻ
@@ -49,7 +49,7 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
   if (!snap.migrated)
     return shell(
       <Callout tone="amber" icon={AlertTriangle} title="Cần cập nhật cơ sở dữ liệu">
-        Muốn chọn “Album mặc định” hay “Nhập link ảnh riêng” cho từng hợp đồng: chạy <code>supabase/migrations/che_do_album_hop_dong.sql</code> (hoặc{" "}
+        Muốn chọn “Thư mục hợp đồng” hay “Nhập link ảnh riêng” cho từng hợp đồng: chạy <code>supabase/migrations/che_do_album_hop_dong.sql</code> (hoặc{" "}
         <code>cap-nhat.sql</code>) trên Supabase.
       </Callout>,
     );
@@ -68,7 +68,7 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
             <Callout
               tone="amber"
               icon={AlertTriangle}
-              title="Album mặc định đang không đồng bộ được"
+              title="Thư mục hợp đồng đang không đồng bộ được"
               action={
                 <button type="button" className={btn("secondary", "sm")} disabled={!!busy} onClick={() => setMode("manual")}>
                   Chuyển sang nhập link riêng
@@ -90,21 +90,51 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
             onChange={setMode}
           />
 
-          {snap.mode === "manual" &&
+          {snap.mode && (snap.mode === "manual" || !al) &&
             (!al ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-[12px] px-3.5 py-3" style={{ background: "var(--sf2)" }}>
-                <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[10px]" style={{ background: "var(--sf)", color: "var(--tx3)" }}>
-                  <Images size={18} />
-                </span>
-                <div className="min-w-0 flex-[1_1_240px]">
-                  <p className="text-[14px] font-semibold">Chưa có album</p>
-                  <p className="text-[12.5px]" style={{ color: "var(--tx3)" }}>
-                    Album tự tạo khi khách xác nhận hợp đồng (ký, chuyển cọc hoặc bạn chuyển sang “Khách đã duyệt”). Cần sớm hơn thì tạo ngay.
-                  </p>
+              <div className="flex flex-col gap-3 rounded-[12px] px-3.5 py-3" style={{ background: "var(--sf2)" }}>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[10px]" style={{ background: "var(--sf)", color: "var(--tx3)" }}>
+                    <Images size={18} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-semibold">Chưa có album</p>
+                    <p className="text-[12.5px]" style={{ color: "var(--tx3)" }}>
+                      Hợp đồng không tự tạo album. Có ảnh lúc nào thì chọn một cách bên dưới.
+                    </p>
+                  </div>
                 </div>
-                <button type="button" className={btn("secondary", "sm")} disabled={!!busy} onClick={() => post("create_album", {}, "Đã tạo album cho hợp đồng")}>
-                  <Plus size={15} /> {busy === "create_album" ? "Đang tạo…" : "Tạo album"}
-                </button>
+                <LinkStage
+                  id="am-new"
+                  label="Tạo album từ link Google Drive"
+                  placeholder="https://drive.google.com/drive/folders/…"
+                  hint="Thư mục cần chia sẻ “Bất kỳ ai có đường liên kết”. Dán xong là khách xem được ảnh để chọn."
+                  sources={[]}
+                  value={h.selUrl}
+                  onChange={h.setSelUrl}
+                  busy={busy === "add_link:selection"}
+                  disabled={!!busy}
+                  icon={<ImagePlus size={15} />}
+                  addLabel="Tạo album"
+                  onAdd={async () => {
+                    if (await post("add_link", { stage: "selection", url: h.selUrl.trim() }, "Đã tạo album từ link")) h.setSelUrl("");
+                  }}
+                />
+                {snap.mode === "desktop" && (
+                  <div>
+                    <button
+                      type="button"
+                      className={btn("secondary", "sm")}
+                      disabled={!!busy}
+                      onClick={() => post("create_album", {}, "Đã tạo album từ thư mục hợp đồng")}
+                    >
+                      <Plus size={15} /> {busy === "create_album" ? "Đang tạo…" : "Tạo từ thư mục hợp đồng trên Drive"}
+                    </button>
+                  </div>
+                )}
+                <p className="flex gap-2 text-[12.5px] leading-relaxed" style={{ color: "var(--tx3)" }}>
+                  <FolderOpen size={15} className="mt-0.5 flex-none" /> {ALBUM_FROM_FOLDER_HINT[snap.mode]}
+                </p>
               </div>
             ) : (
               <>
@@ -124,8 +154,14 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
                   </Link>
                 </div>
 
+                {al.local && (
+                  <p className="text-[12.5px] leading-relaxed" style={{ color: "var(--tx3)" }}>
+                    {LOCAL_ALBUM_HINT}
+                  </p>
+                )}
+
                 {/* Link ảnh chọn (stage 'selection'). */}
-                <LinkStage
+                {!al.local && <LinkStage
                   id="am-sel"
                   label="Link Drive ảnh để khách chọn"
                   placeholder="https://drive.google.com/drive/folders/…"
@@ -139,10 +175,10 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
                   onAdd={async () => {
                     if (await post("add_link", { stage: "selection", url: h.selUrl.trim() }, "Đã thêm link ảnh chọn")) h.setSelUrl("");
                   }}
-                />
+                />}
 
                 {/* Hoàn thành mà chưa giao: nhắc dán link hoàn thiện, KHÔNG tạo album mới. */}
-                {completed && al.phase !== "delivery" && (
+                {completed && al.phase !== "delivery" && !snap.gallery && (
                   <Callout tone="amber" icon={AlertTriangle} title="Dán link ảnh hoàn thiện để giao khách">
                     Hợp đồng đã hoàn thành — album vẫn ở giai đoạn Chọn ảnh tới khi có ảnh hoàn thiện, rồi chuyển sang Giao khách trên cùng link khách đang
                     giữ.
@@ -150,16 +186,18 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
                 )}
 
                 {/* Link ảnh hoàn thiện (stage 'delivery') + chuyển giai đoạn. */}
-                <LinkStage
+                {!snap.gallery?.local && <LinkStage
                   id="am-del"
                   label="Link ảnh hoàn thiện (giao khách)"
                   placeholder="Link thư mục Google Drive ảnh đã chỉnh sửa…"
                   hint={
-                    completed
+                    al.local
+                      ? "Link này vào một album giao khách riêng, khách xem được ngay sau khi dán."
+                      : completed
                       ? "Hợp đồng đã hoàn thành: dán link xong là album tự chuyển sang Giao khách và báo khách."
                       : "Dán sẵn được; album chỉ chuyển sang Giao khách khi hợp đồng hoàn thành hoặc khi bạn bấm chuyển."
                   }
-                  sources={delSources}
+                  sources={al.local ? (snap.gallery?.sources ?? []) : delSources}
                   value={h.delUrl}
                   onChange={h.setDelUrl}
                   busy={busy === "add_link:delivery"}
@@ -168,7 +206,21 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
                   onAdd={async () => {
                     if (await post("add_link", { stage: "delivery", url: h.delUrl.trim() }, "Đã thêm link ảnh hoàn thiện")) h.setDelUrl("");
                   }}
-                />
+                />}
+                {snap.gallery && (
+                  <div className="flex items-center gap-3 rounded-[12px] px-3.5 py-3" style={{ background: "var(--sf2)" }}>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14px] font-semibold">{snap.gallery.title}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]" style={{ color: "var(--tx3)" }}>
+                        <Badge tone="green">Giao khách</Badge>
+                        <span>{snap.gallery.photoCount} ảnh/video</span>
+                      </div>
+                    </div>
+                    <Link href={`/dashboard/albums/${snap.gallery.id}`} className={btn("secondary", "sm")}>
+                      <ExternalLink size={15} /> <span className="hidden sm:inline">Mở album</span>
+                    </Link>
+                  </div>
+                )}
                 {al.phase !== "delivery" && delSources.length > 0 && (
                   <div>
                     <button
@@ -239,6 +291,7 @@ function LinkStage({
   busy,
   disabled,
   icon,
+  addLabel = "Thêm & đồng bộ",
 }: {
   id: string;
   label: string;
@@ -251,6 +304,7 @@ function LinkStage({
   busy: boolean;
   disabled: boolean;
   icon: React.ReactNode;
+  addLabel?: string;
 }) {
   return (
     <Field label={label} htmlFor={id} hint={hint}>
@@ -272,7 +326,7 @@ function LinkStage({
       <div className="flex flex-col gap-2 sm:flex-row">
         <input id={id} className={`${inputCls} min-w-0 sm:flex-1`} inputMode="url" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
         <button type="button" className={btn("secondary", "md", "whitespace-nowrap")} disabled={disabled || !value.trim()} onClick={onAdd}>
-          {icon} {busy ? "Đang đồng bộ…" : "Thêm & đồng bộ"}
+          {icon} {busy ? "Đang đồng bộ…" : addLabel}
         </button>
       </div>
     </Field>

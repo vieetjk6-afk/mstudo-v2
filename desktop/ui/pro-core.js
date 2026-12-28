@@ -209,6 +209,13 @@
 
   // ─── Album từ máy studio ───────────────────────────────────────────────────
   const THUMB_EXTS = ["jpg", "jpeg", "png"];
+  /** Loại file cho khách xem trong album lấy từ máy: "jpg" | "raw" | "both". */
+  const cleanKinds = (v) => (v === "raw" || v === "both" ? v : "jpg");
+  const viewKindOk = (f, kinds) => {
+    const k = cleanKinds(kinds);
+    if (f.kind === "raw") return k !== "jpg";
+    return k !== "raw" && f.kind === "photo" && THUMB_EXTS.includes(ext(f.name));
+  };
   const ext = (n) => (/\.([^.]+)$/.exec(n || "") || [])[1]?.toLowerCase() || "";
 
   /**
@@ -227,12 +234,13 @@
 
   /**
    * Ảnh để đăng: scans = [{ dir: "Photo/JPG Goc", role, files: [{ name, rel?, kind, size, mtime_ms, path }] }].
-   * Bỏ file đang chép dở (sửa < settleMs), bỏ file ẩn; thumbMode chỉ lấy JPG/PNG.
+   * Bỏ file đang chép dở (sửa < settleMs), bỏ file ẩn; thumbMode lấy loại file
+   * studio chọn cho khách xem (`kinds`): "jpg" (mặc định, JPG/PNG) | "raw" | "both".
    * Quét cả thư mục con (scan.rootName có giá trị): mỗi thư mục con cấp 1 là
    * một MỤC của album (như thư mục con trên Drive); ảnh nằm ngay thư mục gốc vào
    * mục mang tên thư mục gốc. Không có thư mục con nào → album một mục (section null).
    */
-  function publishFiles(scans, { thumbMode = false, now = Date.now(), settleMs = 60_000 } = {}) {
+  function publishFiles(scans, { thumbMode = false, kinds = "jpg", now = Date.now(), settleMs = 60_000 } = {}) {
     const out = [];
     const seen = new Set();
     const natural = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
@@ -248,7 +256,7 @@
         const rel = relOf(f);
         if (!f.name || rel.split("/").some((p) => !p || p.startsWith(".") || p.startsWith("~"))) continue;
         if (now - (+f.mtime_ms || 0) < settleMs) continue;
-        const okKind = thumbMode ? f.kind === "photo" && THUMB_EXTS.includes(ext(f.name)) : f.kind === "photo" || f.kind === "video";
+        const okKind = thumbMode ? viewKindOk(f, kinds) : f.kind === "photo" || f.kind === "video";
         if (!okKind) continue;
         const local_id = `${s.dir}/${rel}`;
         if (seen.has(local_id.toLowerCase())) continue;
@@ -371,5 +379,5 @@
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

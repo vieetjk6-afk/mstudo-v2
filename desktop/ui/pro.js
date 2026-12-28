@@ -434,6 +434,27 @@
   });
   $("localMore").onclick = () => { listLimit += 60; renderLocalContracts(); };
 
+  const selAlbumOf = (c) => (cfg.local.published[c.id]?.albums || []).find((a) => a.role === "selection") || null;
+  /** Chọn thư mục trên máy cho hợp đồng = hợp đồng đó dùng link máy studio. */
+  async function useLocalLink(c) {
+    if (modeOf(c) === "local") return;
+    const r = await post("/api/desktop/local/settings", { contractId: c.id, contractLinkMode: "local" });
+    if (r.status >= 400) throw new Error(r.j?.error || r.status);
+    planCache.delete(c.id); savePlanCache();
+    await loadLocalState();
+  }
+
+  const KIND_VI = { jpg: "chỉ JPG", raw: "chỉ RAW", both: "JPG và RAW" };
+  /** Ô chọn loại file khách xem — thư mục có cả JPG lẫn RAW. Trả hàm đọc giá trị. */
+  function kindsField(body, value) {
+    const box = document.createElement("div");
+    box.innerHTML = `<label>Khách xem loại file nào</label>
+      <div class="seg"><button data-v="jpg">Chỉ JPG</button><button data-v="raw">Chỉ RAW</button><button data-v="both">Cả JPG và RAW</button></div>
+      <p class="hint">Thư mục có thể để chung JPG và RAW. Với RAW, khách xem ảnh JPG có sẵn bên trong file; bấm tải thì nhận file RAW.</p>`;
+    body.appendChild(box);
+    return S.segButtons(box.querySelector(".seg"), P.cleanKinds(value));
+  }
+
   function renderLocalContracts() {
     const box = $("localContracts");
     if (!contractsCache.length) { box.innerHTML = `<p class="muted">Chưa có hợp đồng đã ký.</p>`; $("localCount").textContent = ""; $("localMoreBox").classList.add("hidden"); return; }
@@ -462,7 +483,8 @@
           <option value="" ${!own ? "selected" : ""}>Mặc định (${localState?.settings?.linkMode === "local" ? "máy studio" : "Drive"})</option>
           <option value="drive" ${own?.link_mode === "drive" ? "selected" : ""}>Link Drive</option>
           <option value="local" ${own?.link_mode === "local" ? "selected" : ""}>Link máy studio</option></select>
-        ${mode === "local" && isMain ? `<button class="btn small" data-dirs="${esc(c.id)}">Thư mục…</button><button class="btn small primary" data-pub="${esc(c.id)}">Đăng ảnh</button>` : ""}
+        ${isMain ? `<button class="btn small" data-dirs="${esc(c.id)}" title="Chọn thư mục ảnh trên máy cho album của hợp đồng">Thư mục…</button>` : ""}${mode === "local" && isMain ? `<button class="btn small primary" data-pub="${esc(c.id)}">Đăng ảnh</button>` : ""}
+        ${selAlbumOf(c) ? `<button class="btn small" data-gather="${esc(c.id)}" title="Chép ảnh khách đã chọn sang thư mục khác">Chép ảnh khách chọn…</button>` : ""}
         ${hasAlbum ? `<button class="btn small" data-open="${esc(c.id)}">Mở album</button>` : ""}</div></div>`;
     }).join("");
     box.querySelectorAll("[data-mode]").forEach((sel) => {
@@ -470,6 +492,12 @@
         await post("/api/desktop/local/settings", { contractId: sel.dataset.mode, contractLinkMode: sel.value || null });
         planCache.delete(sel.dataset.mode);
         await loadLocalState(); renderLocalContracts();
+      };
+    });
+    box.querySelectorAll("[data-gather]").forEach((b) => {
+      b.onclick = () => {
+        const c = contractsCache.find((x) => x.id === b.dataset.gather);
+        S.gatherPicks({ id: selAlbumOf(c).id, contractId: c.id, title: S.contractLabel(c) });
       };
     });
     box.querySelectorAll("[data-pub]").forEach((b) => {
@@ -483,7 +511,11 @@
     box.querySelectorAll("[data-dirs]").forEach((b) => {
       b.onclick = async () => {
         const c = contractsCache.find((x) => x.id === b.dataset.dirs);
-        if (await contractFoldersDialog(c)) { renderLocalContracts(); publishContract(c, true).then(say).catch((e) => say("Chưa đăng được: " + (e?.message || e))).finally(renderLocalContracts); }
+        const chosen = await contractFoldersDialog(c);
+        if (!chosen) return;
+        try { if (chosen.hasFolder) await useLocalLink(c); } catch (e) { say("Chưa đổi được sang link máy studio: " + (e?.message || e)); return; }
+        renderLocalContracts();
+        if (modeOf(c) === "local") { publishContract(c, true).then(say).catch((e) => say("Chưa đăng được: " + (e?.message || e))).finally(renderLocalContracts); }
       };
     });
     box.querySelectorAll("[data-open]").forEach((b) => {
@@ -503,29 +535,12 @@
     invoke("open_url", { url: albumLink(a) }).catch((e) => say("Không mở được trình duyệt: " + (e?.message || e)));
   }
 
-  /** Hộp thoại nhỏ có nội dung tự dựng (cùng kiểu với dialog() của app). */
-  function formModal(title, body, okText) {
-    return new Promise((resolve) => {
-      const ov = document.createElement("div");
-      ov.className = "dmodal-overlay msgbox";
-      ov.innerHTML = `<div class="dmodal"><div class="dmodal-head"><div class="dmodal-title">${esc(title)}</div></div><div class="dmodal-body form-modal"></div><div class="msgbox-actions"><button class="btn" data-x="0">Huỷ</button><button class="btn primary" data-x="1">${esc(okText)}</button></div></div>`;
-      ov.querySelector(".form-modal").appendChild(body);
-      document.body.appendChild(ov);
-      const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(false); } };
-      const close = (v) => { document.removeEventListener("keydown", onKey, true); ov.remove(); resolve(v); };
-      document.addEventListener("keydown", onKey, true);
-      ov.querySelector('[data-x="0"]').onclick = () => close(false);
-      ov.querySelector('[data-x="1"]').onclick = () => close(true);
-      ov.onclick = (e) => { if (e.target === ov) close(false); };
-    });
-  }
-
   /** Chọn thư mục ảnh riêng cho hợp đồng (đè thư mục theo cây hợp đồng). */
   async function contractFoldersDialog(c) {
     const cur = { ...(cfg.local.custom[c.id] || {}) };
     const body = document.createElement("div");
     const row = (role, label) => `<div class="folder-pick"><div><b>${label}</b><div class="muted" data-path="${role}"></div></div><div class="row-gap"><button class="btn small" data-pick="${role}">Chọn…</button><button class="btn small" data-clear="${role}">Mặc định</button></div></div>`;
-    body.innerHTML = `<p class="muted">Khách xem ảnh <b>thẳng từ thư mục này trên máy</b> — không cần tải lên Drive (máy tắt thì xem ảnh thu nhỏ). Lấy ảnh JPG/PNG trong thư mục và <b>các thư mục con</b> — mỗi thư mục con thành một mục trong album (như thư mục con trên Drive). Để “Mặc định” = thư mục theo cây hợp đồng (JPG Goc / File ChinhSua).</p>${row("selection", "Ảnh cho khách chọn")}${row("delivery", "Ảnh giao khách")}`;
+    body.innerHTML = `<p class="muted">Khách xem ảnh <b>thẳng từ thư mục này trên máy</b> — không cần tải lên Drive (máy tắt thì xem ảnh thu nhỏ). Lấy ảnh trong thư mục và <b>các thư mục con</b> — mỗi thư mục con thành một mục trong album (như thư mục con trên Drive). Để “Mặc định” = thư mục theo cây hợp đồng (JPG Goc / File ChinhSua).</p>${row("selection", "Ảnh cho khách chọn")}${row("delivery", "Ảnh giao khách")}`;
     const paint = () => body.querySelectorAll("[data-path]").forEach((el) => { el.textContent = cur[el.dataset.path] || "Mặc định — thư mục theo hợp đồng"; });
     paint();
     body.querySelectorAll("[data-pick]").forEach((b) => {
@@ -535,12 +550,18 @@
       };
     });
     body.querySelectorAll("[data-clear]").forEach((b) => { b.onclick = () => { delete cur[b.dataset.clear]; paint(); }; });
-    if (!(await formModal(`Thư mục ảnh · ${S.contractLabel(c)}`, body, "Lưu và đăng ảnh"))) return false;
-    if (cur.selection || cur.delivery) cfg.local.custom[c.id] = { selection: cur.selection || null, delivery: cur.delivery || null };
-    else delete cfg.local.custom[c.id];
-    saveCfg();
+    const kinds = kindsField(body, cur.kinds);
+    if (!(await S.formModal(`Thư mục ảnh · ${S.contractLabel(c)}`, body, "Lưu và đăng ảnh"))) return false;
+    setCustom(c.id, { ...cur, kinds: kinds() });
     await S.allow(cur.selection, cur.delivery);
-    return true;
+    return { hasFolder: !!(cur.selection || cur.delivery) };
+  }
+  /** Lưu thư mục riêng + loại file khách xem của hợp đồng. */
+  function setCustom(id, v) {
+    const kinds = P.cleanKinds(v.kinds);
+    if (v.selection || v.delivery || kinds !== "jpg") cfg.local.custom[id] = { selection: v.selection || null, delivery: v.delivery || null, kinds };
+    else delete cfg.local.custom[id];
+    saveCfg();
   }
 
   async function localEnter(force) {
@@ -564,10 +585,11 @@
   const SAME = "Không có gì mới.";
   const ROLE_VI = { selection: "chọn ảnh", delivery: "giao khách" };
   /** Báo rõ đã xem thư mục nào — studio biết vì sao app không thấy ảnh. */
-  const emptyMsg = (scans, thumbMode) => scans.length
-    ? `${EMPTY}${thumbMode ? " JPG/PNG" : ""} (đã xem: ${scans.map((x) => shortPath(x.abs)).join(", ")}).`
+  const emptyMsg = (scans, thumbMode, kinds) => scans.length
+    ? `${EMPTY}${thumbMode ? { jpg: " JPG/PNG", raw: " RAW", both: " JPG hoặc RAW" }[P.cleanKinds(kinds)] : ""} (đã xem: ${scans.map((x) => shortPath(x.abs)).join(", ")}).`
     : `${EMPTY}: hợp đồng không có thư mục chọn ảnh / giao khách — bấm “Thư mục…” để chọn.`;
   const PUB_ERR = {
+    folder_album: "Hợp đồng này đang dùng album tạo từ thư mục — đăng lại ở mục “Album từ thư mục” bên dưới.",
     not_main_device: "Máy này không còn là máy chính.",
     drive_not_connected: "Chưa kết nối Google Drive của studio — kết nối ở trang Google Drive, hoặc tắt “Đồng bộ ảnh lên Google Drive của studio”.",
     manual_album_mode: "Hợp đồng này đang ở chế độ “Nhập link ảnh riêng” trên mstudo — không lấy ảnh từ máy được.",
@@ -656,8 +678,8 @@
     for (const sc of scans) {
       let files = [];
       try { files = await invoke("media_scan", { path: sc.abs, recursive: !!sc.sub, withMeta: false }); } catch { files = []; }
-      // Bản ảnh khách chọn đã gom cho thợ chỉnh (thư mục “Khach Chon”) — không đăng lại vào album.
-      files = files.filter((f) => !window.ToolsCore.inPickDir(f.path));
+      // Bản ảnh khách chọn đã chép cho thợ chỉnh (“Khach Chon” / thư mục studio chọn) — không đăng lại vào album.
+      files = files.filter((f) => !S.isPickCopy(f.path, sc.abs));
       // sub: thư mục tự chọn → thư mục con thành mục album (tên mục gốc = tên thư mục).
       out.push({ dir: sc.dir, role: sc.role, files, rootName: sc.sub ? String(sc.abs).split(/[\\/]/).filter(Boolean).pop() || "Ảnh" : null });
     }
@@ -705,7 +727,7 @@
     const isThumb = (x) => thumbRoles.includes(x.role);
     const files = [
       ...P.publishFiles(scanned.filter((x) => !isThumb(x)), { thumbMode: false }),
-      ...P.publishFiles(scanned.filter(isThumb), { thumbMode: true }),
+      ...P.publishFiles(scanned.filter(isThumb), { thumbMode: true, kinds: custom?.kinds }),
     ];
     // Album id trong chữ ký: hợp đồng vừa có album (sang "đang thực hiện") → đăng lại.
     const sig = P.signature(files) + "|" + roots.map((r) => r.base + (r.mount || "")).join(",") + "|" + (plan.selectionAlbumId || "") + (plan.galleryAlbumId || "");
@@ -716,7 +738,12 @@
     if (!files.length && !hadAlbums) {
       cfg.local.published[c.id] = { roots, albums: [], sig, at: Date.now() };
       saveCfg();
-      return emptyMsg(scans, thumbMode);
+      return emptyMsg(scans, thumbMode, custom?.kinds);
+    }
+    // Hợp đồng mới không tự có album: chờ studio bấm đăng / chọn thư mục / dán link —
+    // chưa có album thì chưa tải ảnh nhỏ lên.
+    if (!manual && plan.autoAlbum === false && !hadAlbums) {
+      return `${files.length} ảnh trên máy, hợp đồng chưa có album. Bấm “Đăng ảnh” hoặc “Thư mục…” khi muốn tạo album.`;
     }
 
     const tFiles = files.filter(isThumb);
@@ -772,7 +799,7 @@
     await restartServer();
     const skipped = tFiles.filter((f) => !hasThumb(f)).length;
     const parts = [];
-    if (!files.length) parts.push(emptyMsg(scans, thumbMode));
+    if (!files.length) parts.push(emptyMsg(scans, thumbMode, custom?.kinds));
     else if (albums.length) {
       const secsOf = (role) => [...new Set(list.filter((x) => x.role === role && x.section).map((x) => x.section))];
       parts.push(`Đã đăng — ${albums.map((a) => { const sc = secsOf(a.role); return `album ${ROLE_VI[a.role]}: ${a.matched}/${a.local ?? a.count} ảnh${sc.length ? ` (${sc.length} mục: ${sc.join(", ")})` : ""}`; }).join(", ")}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.`);
@@ -781,14 +808,14 @@
     if (waiting.length) {
       const n = files.filter((f) => waiting.includes(f.role)).length;
       parts.push(manual
-        ? `${n} ảnh ${waiting.map((w) => ROLE_VI[w]).join(" / ")} chưa có album: album giao khách tạo khi hợp đồng chuyển sang giao khách trên mstudo.`
-        : `${n} ảnh ${waiting.map((w) => ROLE_VI[w]).join(" / ")} trên máy nhưng hợp đồng chưa có album (album tự tạo khi hợp đồng sang “Đang thực hiện”). Bấm “Đăng ảnh” để tạo ngay.`);
+        ? `${n} ảnh ${waiting.map((w) => ROLE_VI[w]).join(" / ")} chưa lên album: album chuyển sang giao khách trên mstudo thì ảnh này mới hiện.`
+        : `${n} ảnh ${waiting.map((w) => ROLE_VI[w]).join(" / ")} trên máy nhưng hợp đồng chưa có album. Bấm “Đăng ảnh” để tạo.`);
     }
-    return parts.join(" ") || emptyMsg(scans, thumbMode);
+    return parts.join(" ") || emptyMsg(scans, thumbMode, custom?.kinds);
   }
 
   // ─── Album từ thư mục (không hợp đồng) ───────────────────────────────────
-  // cfg.local.folders[key] = { path, title, role, albumId, slug, sig, count, at }
+  // cfg.local.folders[key] = { path, title, role, kinds, albumId, slug, sig, count, at, contract? }
   function folderPublished() {
     const out = {};
     for (const [k, f] of Object.entries(cfg.local.folders || {})) {
@@ -803,7 +830,7 @@
     if (!f) return SAME;
     if (!cfg.local.secret) throw new Error("Máy này chưa là máy chính.");
     const scanned = await scanAll([{ abs: f.path, dir: P.MOUNT.folder, role: f.role, sub: true }]);
-    const files = P.publishFiles(scanned, { thumbMode: true });
+    const files = P.publishFiles(scanned, { thumbMode: true, kinds: f.kinds });
     const sig = P.signature(files);
     if (!manual && f.sig === sig) return SAME;
     const listOf = (known) => files
@@ -837,7 +864,7 @@
     await restartServer();
     const skipped = files.length - list.length;
     const secs = [...new Set(list.map((x) => x.section).filter(Boolean))];
-    return list.length ? `Đã đăng ${list.length} ảnh${secs.length ? ` · ${secs.length} mục: ${secs.join(", ")}` : ""}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.` : files.length ? "Chưa tải được ảnh thu nhỏ nào lên Drive mstudo — thử “Đăng lại” sau." : emptyMsg([{ abs: f.path }], true);
+    return list.length ? `Đã đăng ${list.length} ảnh${secs.length ? ` · ${secs.length} mục: ${secs.join(", ")}` : ""}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.` : files.length ? "Chưa tải được ảnh thu nhỏ nào lên Drive mstudo — thử “Đăng lại” sau." : emptyMsg([{ abs: f.path }], true, f.kinds);
   }
 
   function renderFolders() {
@@ -847,15 +874,29 @@
     $("localFolderAdd").disabled = !isMain;
     const list = Object.entries(cfg.local.folders || {});
     if (!list.length) { box.innerHTML = `<p class="muted">${isMain ? "Chưa có album nào." : "Đặt máy này làm máy chính trước."}</p>`; return; }
-    box.innerHTML = list.map(([k, f]) => `<div class="item"><div><div class="item-title">${esc(f.title)} <span class="hint">· ${f.role === "delivery" ? "giao khách" : "chọn ảnh"}</span></div>
-      <div class="muted">${esc(shortPath(f.path))} · ${f.at ? `${f.count || 0} ảnh · đăng lúc ${new Date(f.at).toLocaleString("vi-VN")}` : "chưa đăng"}</div></div>
-      <div class="row-gap">${isMain ? `<button class="btn small primary" data-fpub="${esc(k)}">Đăng lại</button>` : ""}<button class="btn small" data-fcopy="${esc(k)}">Sao chép link</button><button class="btn small" data-fopen="${esc(k)}">Mở album</button><button class="btn small danger" data-fdel="${esc(k)}">Bỏ</button></div></div>`).join("");
+    box.innerHTML = list.map(([k, f]) => `<div class="item"><div><div class="item-title">${esc(f.title)} <span class="hint">· ${f.role === "delivery" ? "giao khách" : "chọn ảnh"}${f.contract ? ` · hợp đồng ${esc(f.contract)}` : ""}</span></div>
+      <div class="muted">${esc(shortPath(f.path))} · ${KIND_VI[P.cleanKinds(f.kinds)]} · ${f.at ? `${f.count || 0} ảnh · đăng lúc ${new Date(f.at).toLocaleString("vi-VN")}` : "chưa đăng"}</div></div>
+      <div class="row-gap">${isMain ? `<button class="btn small primary" data-fpub="${esc(k)}">Đăng lại</button><button class="btn small" data-fkind="${esc(k)}">Loại file…</button>` : ""}${f.role !== "delivery" ? `<button class="btn small" data-fgather="${esc(k)}" title="Chép ảnh khách đã chọn sang thư mục khác">Chép ảnh khách chọn…</button>` : ""}<button class="btn small" data-fcopy="${esc(k)}">Sao chép link</button><button class="btn small" data-fopen="${esc(k)}">Mở album</button><button class="btn small danger" data-fdel="${esc(k)}">Bỏ</button></div></div>`).join("");
     box.querySelectorAll("[data-fpub]").forEach((b) => {
       b.onclick = async () => {
         b.disabled = true;
         try { say(await publishFolder(b.dataset.fpub, true)); } catch (e) { say("Chưa đăng được: " + (e?.message || e)); }
         finally { renderFolders(); }
       };
+    });
+    box.querySelectorAll("[data-fkind]").forEach((b) => {
+      b.onclick = async () => {
+        const f = cfg.local.folders[b.dataset.fkind];
+        const body = document.createElement("div");
+        const kinds = kindsField(body, f.kinds);
+        if (!(await S.formModal(`Loại file · ${f.title}`, body, "Lưu và đăng lại"))) return;
+        f.kinds = kinds(); saveCfg(); renderFolders();
+        try { say(await publishFolder(b.dataset.fkind, true)); } catch (e) { say("Chưa đăng được: " + (e?.message || e)); }
+        renderFolders();
+      };
+    });
+    box.querySelectorAll("[data-fgather]").forEach((b) => {
+      b.onclick = () => { const f = cfg.local.folders[b.dataset.fgather]; S.gatherPicks({ id: f.albumId, title: f.title }); };
     });
     const linkOf = (k) => { const f = cfg.local.folders[k]; return albumLink({ id: f.albumId, slug: f.slug, role: f.role }); };
     box.querySelectorAll("[data-fopen]").forEach((b) => { b.onclick = () => invoke("open_url", { url: linkOf(b.dataset.fopen) }).catch(() => {}); });
@@ -882,19 +923,49 @@
     const path = await S.pickFolder("Chọn thư mục ảnh để tạo album");
     if (!path) return;
     const name = String(path).split(/[\\/]/).filter(Boolean).pop() || "Album";
+    // Hợp đồng chưa có album: loại “nhập link riêng” do máy chủ liệt kê (không nằm
+    // trong danh sách đồng bộ), loại còn lại lấy từ danh sách hợp đồng của app.
+    const open = await get("/api/desktop/local/folder-album").catch(() => null);
+    const manualList = open && open.status < 400 && Array.isArray(open.j.contracts) ? open.j.contracts : [];
+    const treeList = contractsCache.filter((c) => !(cfg.local.published[c.id]?.albums || []).length);
     const body = document.createElement("div");
     body.innerHTML = `<p class="muted">${esc(path)}</p><label>Tên album</label><input type="text" id="fTitle" maxlength="120" /><label style="margin-top:10px">Loại album</label>
       <div class="seg" id="fRole"><button data-r="selection" class="active">Khách chọn ảnh</button><button data-r="delivery">Giao khách (tải ảnh)</button></div>
-      <p class="hint">Ảnh JPG/PNG nằm ngay trong thư mục. Bỏ thêm ảnh vào thư mục là app tự đăng lại (app đang chạy).</p>`;
+      <label>Gắn vào hợp đồng</label><select class="select" id="fContract"></select>
+      <p class="hint">Bỏ thêm ảnh vào thư mục là app tự đăng lại (app đang chạy).</p>`;
     body.querySelector("#fTitle").value = name;
     let role = "selection";
-    body.querySelectorAll("#fRole button").forEach((b) => { b.onclick = () => { role = b.dataset.r; body.querySelectorAll("#fRole button").forEach((x) => x.classList.toggle("active", x === b)); }; });
-    if (!(await formModal("Tạo album từ thư mục", body, "Tạo album"))) return;
+    const sel = body.querySelector("#fContract");
+    const fill = () => {
+      const cur = sel.value;
+      const opts = [
+        ...manualList.filter((c) => (role === "delivery" ? !c.hasGallery : !c.hasSelection)).map((c) => ["m:" + c.id, c]),
+        ...treeList.map((c) => ["t:" + c.id, c]),
+      ].sort((a, b) => String(b[1].event_date || "").localeCompare(String(a[1].event_date || "")));
+      sel.innerHTML = `<option value="">— Không gắn hợp đồng —</option>` + opts.map(([v, c]) => `<option value="${esc(v)}">${esc(S.contractLabel(c))}</option>`).join("");
+      sel.value = opts.some(([v]) => v === cur) ? cur : "";
+    };
+    fill();
+    body.querySelectorAll("#fRole button").forEach((b) => { b.onclick = () => { role = b.dataset.r; fill(); body.querySelectorAll("#fRole button").forEach((x) => x.classList.toggle("active", x === b)); }; });
+    const kindsOf = kindsField(body, "jpg");
+    if (!(await S.formModal("Tạo album từ thư mục", body, "Tạo album"))) return;
+    const kinds = kindsOf();
+    const pick = sel.value;
+    const picked = pick ? (pick[0] === "m" ? manualList : treeList).find((c) => c.id === pick.slice(2)) : null;
+    if (picked && pick[0] === "t") {
+      // Hợp đồng có cây thư mục: đặt thư mục riêng cho hợp đồng rồi đăng như thường.
+      setCustom(picked.id, { ...(cfg.local.custom[picked.id] || {}), [role]: path, kinds });
+      await S.allow(path);
+      try { await useLocalLink(picked); say(await publishContract(picked, true)); }
+      catch (e) { say("Chưa đăng được: " + (e?.message || e)); }
+      renderLocalContracts();
+      return;
+    }
     const title = body.querySelector("#fTitle").value.trim() || name;
-    const r = await post("/api/desktop/local/folder-album", { title, role });
-    if (r.status >= 400) return say("Chưa tạo được album: " + (r.j?.error === "not_main_device" ? "máy này không còn là máy chính" : r.j?.error || r.status));
+    const r = await post("/api/desktop/local/folder-album", { title, role, ...(picked ? { contractId: picked.id } : {}) });
+    if (r.status >= 400) return say("Chưa tạo được album: " + (r.j?.error === "not_main_device" ? "máy này không còn là máy chính" : r.j?.error === "has_album" ? "hợp đồng này vừa có album rồi" : r.j?.error || r.status));
     const key = Math.random().toString(36).slice(2, 10);
-    cfg.local.folders[key] = { path, title, role, albumId: r.j.albumId, slug: r.j.slug, sig: "", count: 0, at: 0 };
+    cfg.local.folders[key] = { path, title, role, kinds, albumId: r.j.albumId, slug: r.j.slug, sig: "", count: 0, at: 0, ...(picked ? { contract: S.contractLabel(picked) } : {}) };
     saveCfg();
     await S.allow(path);
     renderFolders();

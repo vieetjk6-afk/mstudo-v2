@@ -310,6 +310,7 @@ code, .folder-path { color: var(--ink); }
 .icon-btn.danger:hover { color: var(--danger); border-color: var(--danger-line); }
 #drvJob { margin: 0 0 10px; }
 .dmodal-body input[type="text"] { margin-top: 4px; }
+.dmodal-body p + .row { margin-top: 10px; }
 @media (max-width: 980px) { .drv-row { grid-template-columns: 36px minmax(0, 1fr) 70px auto; } .drv-row .drv-date { display: none; } }
 .net-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 0 26px; font-size: 13px; }
 .net-row input[type="number"] { width: 90px; height: 34px; padding: 0 10px; }

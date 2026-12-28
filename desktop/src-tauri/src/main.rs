@@ -1313,7 +1313,7 @@ async fn local_cache_clear(app: tauri::AppHandle) -> Result<u64, String> {
 #[tauri::command]
 async fn local_prepare(app: tauri::AppHandle, task: String, jobs: Vec<MediaJob>) -> Result<Vec<MediaJobResult>, String> {
     for j in &jobs {
-        if !path_allowed(&j.src) || media::kind_of(&j.src) != media::Kind::Photo {
+        if !path_allowed(&j.src) || !matches!(media::kind_of(&j.src), media::Kind::Photo | media::Kind::Raw) {
             return Err("bad_source".into());
         }
         if !j.dst_dir.is_empty() {

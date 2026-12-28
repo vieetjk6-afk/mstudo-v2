@@ -10,12 +10,13 @@
 //    trong các thư mục con của hợp đồng đã đăng (JPG Goc, File ChinhSua…).
 //  - Đường dẫn: không "..", không đường dẫn tuyệt đối, so thư mục sau khi
 //    chuẩn hoá (canonicalize) — symlink trỏ ra ngoài cũng bị chặn.
-//  - Chỉ file media (ảnh / video); ảnh thu nhỏ chỉ từ JPEG/PNG.
+//  - Chỉ file media (ảnh / video); ảnh thu nhỏ từ JPEG/PNG, hoặc từ ảnh JPEG
+//    nhúng sẵn trong file RAW (studio cho khách xem cả RAW).
 //
 //   GET /ping                                   → {"ok":true}
 //   GET /a/<album>/<khoá>/t/<đường dẫn>          → ảnh lưới ≤ 480px (cache)
 //   GET /a/<album>/<khoá>/m/<đường dẫn>          → ảnh xem ≤ 2048px (cache)
-//   GET /a/<album>/<khoá>/f/<đường dẫn>          → file gốc (có Range)
+//   GET /a/<album>/<khoá>/f/<đường dẫn>          → file gốc (có Range); RAW → ảnh JPEG nhúng
 //   GET /a/<album>/<khoá>/d/<đường dẫn>          → tải file gốc (attachment)
 
 use crate::media;
@@ -170,7 +171,11 @@ fn mime_of(name: &str) -> &'static str {
 }
 
 fn thumbable(name: &str) -> bool {
-    matches!(media::ext_lower(name).as_str(), "jpg" | "jpeg" | "png")
+    matches!(media::ext_lower(name).as_str(), "jpg" | "jpeg" | "png") || is_raw(name)
+}
+
+fn is_raw(name: &str) -> bool {
+    media::kind_of(name) == media::Kind::Raw
 }
 
 // ─── Ảnh thu nhỏ ───────────────────────────────────────────────────────────
@@ -203,12 +208,18 @@ impl Drop for Permit {
 }
 
 fn decode_oriented(path: &Path) -> Result<image::DynamicImage, String> {
-    let img = image::ImageReader::open(path)
-        .map_err(|e| e.to_string())?
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?;
+    let img = if is_raw(&path.to_string_lossy()) {
+        // RAW: trình duyệt không đọc được → dùng ảnh JPEG lớn nhất máy ảnh nhúng sẵn.
+        let jpeg = media::extract_raw_jpeg(path)?.bytes;
+        image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).map_err(|e| e.to_string())?
+    } else {
+        image::ImageReader::open(path)
+            .map_err(|e| e.to_string())?
+            .with_guessed_format()
+            .map_err(|e| e.to_string())?
+            .decode()
+            .map_err(|e| e.to_string())?
+    };
     let o = media::read_meta(path).orientation;
     Ok(match o {
         2 => img.fliph(),
@@ -512,9 +523,15 @@ fn route(url: &str, range: Option<&str>) -> Resp {
             }
             match thumb_cached(&cache, &file, if kind == "t" { THUMB_GRID } else { THUMB_VIEW }) {
                 Ok(b) => serve_bytes(b),
+                Err(_) if is_raw(&name) => plain(404, "no preview"),
                 Err(_) => serve_file(&file, range, false),
             }
         }
+        // Xem ảnh nét của RAW = JPEG nhúng (kèm EXIF hướng xoay); tải về ("d") mới là file RAW.
+        "f" if is_raw(&name) => match media::extract_raw_jpeg(&file) {
+            Ok(x) => serve_bytes(x.bytes),
+            Err(_) => plain(404, "no preview"),
+        },
         "f" => serve_file(&file, range, false),
         "d" => serve_file(&file, range, true),
         _ => plain(404, "not found"),
@@ -744,6 +761,29 @@ mod tests {
         assert_eq!(parse_range("bytes=0-5000", 1000), Some((0, 999)));
         assert_eq!(parse_range("bytes=1000-", 1000), None);
         assert_eq!(parse_range("bytes=0-1,5-6", 1000), None);
+    }
+
+    #[test]
+    fn raw_uses_embedded_jpeg() {
+        let dir = std::env::temp_dir().join(format!("mstudo-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(900, 600, |x, y| image::Rgb([(x % 251) as u8, (y % 241) as u8, 90])));
+        let jpeg = encode_jpeg(&img, 900, 90).unwrap();
+        // "RAW" tối thiểu: dữ liệu bất kỳ + ảnh JPEG nhúng ở giữa.
+        let mut raw = vec![0x11u8; 4096];
+        raw.extend_from_slice(&jpeg);
+        raw.extend(vec![0x22u8; 4096]);
+        let f = dir.join("A.NEF");
+        std::fs::write(&f, &raw).unwrap();
+        let t = thumb_cached(&dir.join("cache"), &f, THUMB_GRID).unwrap();
+        let t = image::load_from_memory(&t).unwrap();
+        assert_eq!((t.width(), t.height()), (480, 320));
+        assert!(prepare_variants(&dir.join("cache"), &f, true).unwrap().is_some());
+        // RAW không có ảnh nhúng: báo lỗi, không treo / không trả rác.
+        let bad = dir.join("B.CR3");
+        std::fs::write(&bad, vec![0u8; 2048]).unwrap();
+        assert!(thumb_cached(&dir.join("cache"), &bad, THUMB_GRID).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
