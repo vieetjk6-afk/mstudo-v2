@@ -1806,10 +1806,13 @@ function ContractEditorV1(props: ContractEditorProps) {
                       có ảnh; chưa có thì khách vẫn ở trang chọn ảnh. */}
                   {f.status === "completed" && !deliveryDone && albumMode !== "manual" && (
                     <div className="rounded-xl p-3.5" style={{ background: "var(--surface2)" }}>
-                      <p className="text-[13px] font-semibold">Đang ở giai đoạn Chọn ảnh</p>
+                      <p className="text-[13px] font-semibold">
+                        {albumMode && !f.selection_album_id && !f.gallery_album_id ? "Hợp đồng chưa có album" : "Đang ở giai đoạn Chọn ảnh"}
+                      </p>
                       <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--text3)" }}>
-                        Hợp đồng đã hoàn thành nhưng thư mục ảnh chỉnh sửa còn trống, nên khách vẫn ở trang
-                        chọn ảnh. Album sẽ tự chuyển sang Giao khách khi ảnh lên Drive — hoặc bấm giao ngay nếu bạn đã xong.
+                        {albumMode && !f.selection_album_id && !f.gallery_album_id
+                          ? "Hợp đồng đã hoàn thành. Bấm giao ngay để tạo album giao khách từ thư mục ảnh chỉnh sửa trên Drive, hoặc thêm album ở mục phía trên."
+                          : "Hợp đồng đã hoàn thành nhưng thư mục ảnh chỉnh sửa còn trống, nên khách vẫn ở trang chọn ảnh. Album sẽ tự chuyển sang Giao khách khi ảnh lên Drive — hoặc bấm giao ngay nếu bạn đã xong."}
                       </p>
                       <button type="button" onClick={deliverNow} disabled={deliverBusy} className="btn-ghost mt-2.5">
                         <PackageCheck size={15} /> {deliverBusy ? "Đang chuyển…" : "Giao khách ngay"}

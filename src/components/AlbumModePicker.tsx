@@ -100,15 +100,15 @@ function AlbumModePickerV1({ value, onChange, status, onStatus, disabled = false
       {option(
         "desktop",
         <Laptop size={17} />,
-        "Album mặc định — tự đồng bộ từ mstudo desktop",
-        "Thợ đổ ảnh vào thư mục hợp đồng trên máy, mstudo desktop tự đưa lên Google Drive; album chọn ảnh và giao khách tự tạo, tự cập nhật.",
+        "Thư mục hợp đồng — tự đồng bộ từ mstudo desktop",
+        "Thợ đổ ảnh vào thư mục hợp đồng trên máy, mstudo desktop tự đưa lên Google Drive. Album không tự tạo: khi nào cần, bạn tạo từ thư mục đó, từ thư mục khác trên máy hoặc từ link.",
         !ready
       )}
       {option(
         "manual",
         <Link2 size={17} />,
         "Nhập link ảnh riêng",
-        "Khách xác nhận hợp đồng thì tạo sẵn MỘT album. Có ảnh thì dán link Google Drive vào album đó — dùng để khách chọn ảnh, rồi giao ảnh hoàn thiện trên cùng album.",
+        "Chưa có album cho tới khi bạn dán link Google Drive hoặc chọn thư mục trên máy. Khách chọn ảnh rồi nhận ảnh hoàn thiện trên cùng một album.",
         false
       )}
 
@@ -123,7 +123,7 @@ function AlbumModePickerV1({ value, onChange, status, onStatus, disabled = false
           <AlertTriangle size={16} style={{ flex: "none", color: "var(--am)", marginTop: 1 }} />
           <div className="min-w-0 text-[12px] leading-relaxed" style={{ color: "var(--tx2)" }}>
             <p className="font-semibold" style={{ color: "var(--am)" }}>
-              Chưa dùng được album mặc định — tạm dùng cách nhập link ảnh riêng.
+              Chưa dùng được thư mục hợp đồng — tạm dùng cách nhập link ảnh riêng.
             </p>
             <ul className="mt-1 space-y-1">
               {hints.map((h) => (
@@ -196,15 +196,15 @@ function AlbumModePickerV2({ value, onChange, status, onStatus, disabled = false
       {option(
         "desktop",
         <Laptop size={17} />,
-        "Album mặc định — tự đồng bộ từ mstudo desktop",
-        "Thợ đổ ảnh vào thư mục hợp đồng trên máy, mstudo desktop tự đưa lên Google Drive; album chọn ảnh và giao khách tự tạo, tự cập nhật.",
+        "Thư mục hợp đồng — tự đồng bộ từ mstudo desktop",
+        "Thợ đổ ảnh vào thư mục hợp đồng trên máy, mstudo desktop tự đưa lên Google Drive. Album không tự tạo: khi nào cần, bạn tạo từ thư mục đó, từ thư mục khác trên máy hoặc từ link.",
         !ready
       )}
       {option(
         "manual",
         <Link2 size={17} />,
         "Nhập link ảnh riêng",
-        "Khách xác nhận hợp đồng thì tạo sẵn MỘT album. Có ảnh thì dán link Google Drive vào album đó — dùng để khách chọn ảnh, rồi giao ảnh hoàn thiện trên cùng album.",
+        "Chưa có album cho tới khi bạn dán link Google Drive hoặc chọn thư mục trên máy. Khách chọn ảnh rồi nhận ảnh hoàn thiện trên cùng một album.",
         false
       )}
 
@@ -215,7 +215,7 @@ function AlbumModePickerV2({ value, onChange, status, onStatus, disabled = false
           <CheckCircle2 size={14} /> Đã kết nối mstudo desktop và thư mục mặc định trên Google Drive.
         </p>
       ) : (
-        <Callout tone="amber" icon={AlertTriangle} title="Chưa dùng được album mặc định — tạm dùng cách nhập link ảnh riêng.">
+        <Callout tone="amber" icon={AlertTriangle} title="Chưa dùng được thư mục hợp đồng — tạm dùng cách nhập link ảnh riêng.">
           <ul className="mt-1 space-y-1 text-[12.5px] leading-relaxed">
             {hints.map((h) => (
               <li key={h.key}>

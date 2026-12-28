@@ -473,7 +473,7 @@ export type PublishResult = {
   albums: { id: string; role: "selection" | "delivery"; count: number; matched: number; local?: number; token: string; slug: string | null }[];
   fallback: "drive" | "thumb";
   hostname: string;
-  /** Vai có ảnh trên máy nhưng CHƯA có album (kiểu Drive: album tạo theo trạng thái hợp đồng). */
+  /** Vai có ảnh trên máy nhưng CHƯA có album (studio chưa bấm tạo / chưa chọn). */
   waiting?: ("selection" | "delivery")[];
 };
 
@@ -603,7 +603,14 @@ export async function publishLocal(
   files: PublishFile[],
   st: StudioLocalRow,
   createAlbum: (role: "selection" | "delivery") => Promise<{ id: string | null; error?: string }>,
-  opts?: { thumbRoles?: ("selection" | "delivery")[]; pending?: PendingCount }
+  opts?: {
+    thumbRoles?: ("selection" | "delivery")[];
+    pending?: PendingCount;
+    /** Studio bấm đăng tay → được tạo album. */
+    create?: boolean;
+    /** Hợp đồng cũ: app tự đăng cũng được tạo album (@/lib/album-mode → autoCreatesAlbum). */
+    autoAlbum?: boolean;
+  }
 ): Promise<PublishResult | { error: string }> {
   if (!st.secret || !st.hostname) return { error: "no_main_device" };
   const db = createAdminClient();
@@ -633,7 +640,7 @@ export async function publishLocal(
     if (del) groups.set(del, [...(groups.get(del) ?? []), "delivery"]);
     for (const [albumId, rs] of groups) {
       const mine = files.filter((f) => rs.includes(f.role));
-      if (!mine.length) continue;
+      if (!mine.length || (await isFolderAlbum(db, ownerId, albumId))) continue; // album từ thư mục khác: app đăng riêng, không đè
       const { rows, count, stages } = await mapDriveAlbum(db, albumId, mine);
       await replaceLocalMap(db, albumId, rows);
       await mark(albumId, "drive");
@@ -663,7 +670,19 @@ export async function publishLocal(
     // mà đem đồng bộ thì mất hết ảnh + lượt chọn của khách.
     let albumId: string | null = fallback === "thumb" ? await thumbSlotAlbum(db, contract.id, role, slot) : await localThumbAlbum(db, contract.id, role, slot);
     if (!mine.length && !albumId) continue;
+    // Ô này đang là album tạo từ một thư mục khác (mục "Album từ thư mục") → không đè.
+    if (slot && (await isFolderAlbum(db, ownerId, slot))) {
+      if (opts?.create) return { error: "folder_album" };
+      continue;
+    }
     if (!albumId) {
+      // Hợp đồng mới không tự có album. Đã có album chọn ảnh thì ảnh giao khách
+      // vẫn tự lên album giao như trước (studio đã chọn cách làm album).
+      const allowed = opts?.create || opts?.autoAlbum || (role === "delivery" && !!contract.selection_album_id);
+      if (!allowed) {
+        waiting.push(role);
+        continue;
+      }
       const created = await createAlbum(role);
       if (!created.id) return { error: created.error || "album_create_failed" };
       albumId = created.id;

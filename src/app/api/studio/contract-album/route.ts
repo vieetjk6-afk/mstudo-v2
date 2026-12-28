@@ -4,8 +4,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   addContractAlbumLink,
   albumModeReadiness,
+  CONTRACT_DRIVE_COLS,
+  ensureContractDriveTree,
+  ensureLinkGalleryAlbum,
   ensureManualContractAlbum,
+  isLocalPhotoAlbum,
+  wireContractAlbums,
+  type ContractForDrive,
 } from "@/lib/studio-drive";
+import { extractFileId, extractFolderId } from "@/lib/drive";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
 import { isDeliveryPhase } from "@/lib/album-phase";
 import { isMissingColumn } from "@/lib/missing-column";
@@ -16,7 +23,6 @@ import {
   isDesktopReady,
   normalizeAlbumMode,
   readinessHints,
-  shouldEnsureManualAlbum,
   type AlbumMode,
 } from "@/lib/album-mode";
 
@@ -29,8 +35,8 @@ export const maxDuration = 60;
  *
  *   GET  ?contractId=…  → { mode, readiness, album }
  *   POST { contractId, action: "set_mode", mode: "desktop" | "manual" }
- *   POST { contractId, action: "create_album" }        (chỉ chế độ nhập link riêng)
- *   POST { contractId, action: "add_link", stage, url } (dán link Drive vào album)
+ *   POST { contractId, action: "create_album" }        (thư mục hợp đồng trên Drive / album trống)
+ *   POST { contractId, action: "add_link", stage, url } (dán link Drive; chưa có album thì tạo)
  *   POST { contractId, action: "deliver" }              (chuyển album sang giao khách)
  *
  * Quyền: cùng luật đổi trạng thái hợp đồng (/api/studio/contract-status) — chủ
@@ -89,6 +95,8 @@ async function albumInfo(db: ReturnType<typeof createAdminClient>, albumId: stri
     phase: isDeliveryPhase(al) ? "delivery" : "selection",
     photoCount: photoCount ?? 0,
     deliveryPhotos,
+    // Ảnh lấy thẳng từ máy studio (MStudo Desktop) → không dán link vào album này được.
+    local: await isLocalPhotoAlbum(db, albumId),
     sources: sources.map((s) => ({ id: s.id, name: s.name, url: s.drive_url, stage: s.stage === "delivery" ? "delivery" : "selection" })),
   };
 }
@@ -105,6 +113,8 @@ async function snapshot(profile: Ctx, db: ReturnType<typeof createAdminClient>, 
     selectionAlbumId: (c?.selection_album_id as string | null) ?? null,
     galleryAlbumId: (c?.gallery_album_id as string | null) ?? null,
     album: await albumInfo(db, (c?.selection_album_id as string | null) ?? null),
+    /** Album giao khách riêng (nếu có). */
+    gallery: await albumInfo(db, (c?.gallery_album_id as string | null) ?? null),
   };
 }
 
@@ -132,7 +142,7 @@ export async function POST(req: Request) {
   const { db, contract } = r;
   const ownerId = profile.id as string;
   const mode = normalizeAlbumMode(contract.album_mode);
-  const hasPhotoWork = kindHasPhotoWork(contractKind(contract.shoot_type as never));
+  const noPhotoWork = "Hợp đồng makeup / thuê đồ không có album ảnh.";
 
   // ── Đổi chế độ album ───────────────────────────────────────────────────
   if (body.action === "set_mode") {
@@ -142,7 +152,7 @@ export async function POST(req: Request) {
       const ready = await albumModeReadiness(ownerId, profile.studioTier === "full");
       if (!isDesktopReady(ready)) {
         return NextResponse.json(
-          { error: "Chưa dùng được album mặc định: " + readinessHints(ready).map((h) => h.text).join(" "), hints: readinessHints(ready) },
+          { error: "Chưa dùng được thư mục hợp đồng: " + readinessHints(ready).map((h) => h.text).join(" "), hints: readinessHints(ready) },
           { status: 409 }
         );
       }
@@ -165,22 +175,34 @@ export async function POST(req: Request) {
         before: { album_mode: mode },
         after: { album_mode: wanted },
       });
-      // Sang nhập link riêng khi khách đã xác nhận → có album ngay để dán link.
-      if (shouldEnsureManualAlbum(wanted, contract.status as string, hasPhotoWork)) {
-        await ensureManualContractAlbum(ownerId, contract.id).catch(() => undefined);
-      }
     }
     return NextResponse.json({ ok: true, ...(await snapshot(profile, db, contract.id)) });
   }
 
-  // ── Tạo album trống cho hợp đồng (trước khi khách xác nhận) ─────────────
-  if (body.action === "create_album") {
-    if (mode !== "manual") {
-      return NextResponse.json({ error: "Chỉ hợp đồng “Nhập link ảnh riêng” mới tạo album tay ở đây." }, { status: 400 });
+  // ── Tạo album cho hợp đồng ──────────────────────────────────────────────
+  // Nhập link riêng: album trống. Còn lại: album chọn ảnh từ thư mục hợp đồng trên Drive.
+  if (body.action === "create_album" && mode !== "manual") {
+    if (!kindHasPhotoWork(contractKind(contract.shoot_type as never))) return NextResponse.json({ error: noPhotoWork }, { status: 400 });
+    if (!contract.selection_album_id) {
+      const { data: full } = await db.from("studio_contracts").select(CONTRACT_DRIVE_COLS).eq("id", contract.id).maybeSingle();
+      try {
+        const tree = full ? await ensureContractDriveTree(ownerId, full as ContractForDrive) : { error: "not_found" };
+        if ("error" in tree) {
+          const msg = tree.error === "not_connected" ? "Chưa kết nối Google Drive của studio." : `Không mở được thư mục hợp đồng: ${tree.error}`;
+          return NextResponse.json({ error: msg }, { status: 409 });
+        }
+        const w = await wireContractAlbums(ownerId, full as ContractForDrive, tree.tree, { phases: ["selection"] });
+        if (!w.selectionAlbumId) return NextResponse.json({ error: "Không tạo được album từ thư mục hợp đồng." }, { status: 400 });
+      } catch (e) {
+        return NextResponse.json({ error: `Google Drive đang lỗi: ${e instanceof Error ? e.message : "thử lại sau"}` }, { status: 502 });
+      }
     }
+    return NextResponse.json({ ok: true, created: !contract.selection_album_id, ...(await snapshot(profile, db, contract.id)) });
+  }
+  if (body.action === "create_album") {
     const e = await ensureManualContractAlbum(ownerId, contract.id);
     if (!e.albumId) {
-      const msg = e.error === "no_photo_work" ? "Hợp đồng makeup / thuê đồ không có album ảnh." : `Không tạo được album: ${e.error ?? "không rõ lỗi"}`;
+      const msg = e.error === "no_photo_work" ? noPhotoWork : `Không tạo được album: ${e.error ?? "không rõ lỗi"}`;
       return NextResponse.json({ error: msg }, { status: 400 });
     }
     return NextResponse.json({ ok: true, created: e.created, ...(await snapshot(profile, db, contract.id)) });
@@ -190,15 +212,24 @@ export async function POST(req: Request) {
   if (body.action === "add_link") {
     const stage = body.stage === "delivery" ? "delivery" : "selection";
     let albumId = (contract.selection_album_id as string | null) ?? null;
-    if (!albumId) {
-      if (mode !== "manual") return NextResponse.json({ error: "Hợp đồng chưa có album." }, { status: 400 });
-      const e = await ensureManualContractAlbum(ownerId, contract.id);
+    // Kiểm link TRƯỚC khi tạo album: dán nhầm link không để lại album rỗng.
+    if (!extractFolderId(body.url ?? "") && !extractFileId(body.url ?? "")) {
+      return NextResponse.json({ error: "Link không phải link Google Drive (thư mục hoặc ảnh)." }, { status: 400 });
+    }
+    // Album chọn ảnh lấy từ máy studio không nhận link → link ảnh hoàn thiện vào album giao khách riêng.
+    const separate = stage === "delivery" && !!albumId && (await isLocalPhotoAlbum(db, albumId));
+    if (!albumId || separate) {
+      const e = separate ? await ensureLinkGalleryAlbum(ownerId, contract.id) : await ensureManualContractAlbum(ownerId, contract.id);
       albumId = e.albumId;
-      if (!albumId) return NextResponse.json({ error: `Không tạo được album: ${e.error ?? "không rõ lỗi"}` }, { status: 400 });
+      if (!albumId) {
+        const msg = e.error === "no_photo_work" ? noPhotoWork : `Không tạo được album: ${e.error ?? "không rõ lỗi"}`;
+        return NextResponse.json({ error: msg }, { status: 400 });
+      }
     }
     const a = await addContractAlbumLink(ownerId, albumId, body.url ?? "", stage);
     if (!a.ok) {
-      const msg = a.error === "bad_link" ? "Link không phải link Google Drive (thư mục hoặc ảnh)." : a.error;
+      const msg = a.error === "bad_link" ? "Link không phải link Google Drive (thư mục hoặc ảnh)."
+        : a.error === "local_album" ? "Album này lấy ảnh thẳng từ máy studio, không dán link vào được. Thêm ảnh vào thư mục trên máy, app MStudo Desktop tự đăng lại." : a.error;
       return NextResponse.json({ error: msg }, { status: 400 });
     }
     // Link ảnh hoàn thiện của hợp đồng ĐÃ hoàn thành → giao khách luôn (cùng
@@ -227,7 +258,9 @@ export async function POST(req: Request) {
           ? "Dán link ảnh hoàn thiện trước khi chuyển sang giao khách."
           : d.reason === "waiting"
             ? "Thư mục ảnh hoàn thiện còn trống."
-            : `Chưa chuyển được sang giao khách${d.reason ? ` (${d.reason})` : ""}.`;
+            : d.reason === "no_album"
+              ? "Hợp đồng chưa có album — dán link ảnh hoặc chọn thư mục trước."
+              : `Chưa chuyển được sang giao khách${d.reason ? ` (${d.reason})` : ""}.`;
       return NextResponse.json({ error: msg, reason: d.reason ?? null }, { status: 400 });
     }
     return NextResponse.json({ ok: true, delivered: true, ...(await snapshot(profile, db, contract.id)) });

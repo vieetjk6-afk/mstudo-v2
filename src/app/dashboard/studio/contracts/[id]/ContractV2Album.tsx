@@ -41,6 +41,7 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
   const sel = find(f.selection_album_id);
   const gal = find(f.gallery_album_id);
   const shown = gal && gal.phase === "delivery" ? gal : sel ?? gal;
+  const noAlbum = !!ed.albumMode && !f.selection_album_id && !f.gallery_album_id;
   const count = shown ? albumPhotoCounts[shown.id] : undefined;
   const hasLinks = !!(contract.final_album_url || contract.final_video_urls || contract.final_originals_url);
   const pkgInput = {
@@ -96,14 +97,16 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
             <Callout
               tone="blue"
               icon={PackageCheck}
-              title="Đang ở giai đoạn Chọn ảnh"
+              title={noAlbum ? "Hợp đồng chưa có album" : "Đang ở giai đoạn Chọn ảnh"}
               action={
                 <button type="button" className={btn("secondary", "sm")} onClick={ed.deliverNow} disabled={ed.deliverBusy}>
                   {ed.deliverBusy ? "Đang chuyển…" : "Giao khách ngay"}
                 </button>
               }
             >
-              Hợp đồng đã hoàn thành nhưng thư mục ảnh chỉnh sửa còn trống. Album tự chuyển sang Giao khách khi ảnh lên Drive — hoặc bấm giao ngay nếu đã xong.
+              {noAlbum
+                ? "Hợp đồng đã hoàn thành. Bấm giao ngay để tạo album giao khách từ thư mục ảnh chỉnh sửa trên Drive, hoặc thêm album ở mục phía trên."
+                : "Hợp đồng đã hoàn thành nhưng thư mục ảnh chỉnh sửa còn trống. Album tự chuyển sang Giao khách khi ảnh lên Drive — hoặc bấm giao ngay nếu đã xong."}
             </Callout>
           )}
 

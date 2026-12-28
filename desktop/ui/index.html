@@ -240,7 +240,7 @@
 
         <!-- ═══ Trang: Chép ảnh từ thẻ nhớ ═══ -->
         <div class="page hidden" id="page-card">
-          <p class="lead">Cắm thẻ nhớ là app hỏi có chép không. Ảnh xếp theo ngày chụp: <code>2026/Thang 12/Ngay 06-12/Photo/JPG</code>, <code>Photo/RAW</code> và <code>Video</code>. Thẻ nhớ chỉ được đọc, không bao giờ bị xoá hay sửa.</p>
+          <p class="lead">Cắm thẻ nhớ rồi bấm <b>Chép ảnh</b>. Ảnh xếp theo ngày chụp: <code>2026/Thang 12/Ngay 06-12/Photo/JPG</code>, <code>Photo/RAW</code> và <code>Video</code>. Thẻ nhớ chỉ được đọc, không bao giờ bị xoá hay sửa.</p>
           <div class="card">
             <div class="row-between"><h2>Thẻ nhớ đang cắm</h2>
               <div class="row-gap"><button id="cardRefresh" class="btn small">↻ Tìm lại</button><button id="cardPickManual" class="btn small">Chọn thư mục thẻ…</button></div>
@@ -265,7 +265,7 @@
           <div class="card">
             <h2>An toàn &amp; tự động</h2>
             <label class="check"><input type="checkbox" id="cardVerify" /> Kiểm tra lại sau khi chép <span class="hint">— đọc lại từng bản chép và so với thẻ, để biết khi nào format thẻ được.</span></label>
-            <label class="check"><input type="checkbox" id="cardAsk" /> Hỏi khi cắm thẻ nhớ <span class="hint">— app đang mở hoặc ở khay, cắm thẻ có DCIM thì hỏi có chép không. Không bao giờ tự chép khi chưa hỏi.</span></label>
+            <label class="check"><input type="checkbox" id="cardAsk" /> Hỏi khi cắm thẻ nhớ <span class="hint">— mặc định tắt. Bật thì app (đang mở hoặc ở khay) tự hỏi có chép không mỗi khi cắm thẻ có DCIM. Không bao giờ tự chép khi chưa hỏi.</span></label>
             <label class="check"><input type="checkbox" id="cardSuggest" /> Gợi ý chép vào thư mục hợp đồng chụp cùng ngày</label>
           </div>
         </div>
@@ -275,7 +275,7 @@
           <p class="lead">Lấy danh sách ảnh khách chọn (từ album mstudo hoặc dán tên) rồi <b>chép</b> đúng những ảnh đó từ thư mục trên máy sang thư mục mới. Ảnh gốc không bị di chuyển.</p>
           <div class="card hidden" id="picksCard">
             <div class="row-between"><h2>Khách đã chọn xong</h2><label class="check inline"><input type="checkbox" id="picksNotify" /> Hiện thông báo khi khách chọn xong</label></div>
-            <p class="hint">Bấm <b>Gom ảnh</b>: app lấy tên ảnh khách chọn, tìm JPG + RAW (kèm .xmp) trong thư mục ảnh của hợp đồng / album trên máy rồi chép vào thư mục con <b>Khach Chon</b> cho thợ chỉnh. Ảnh gốc giữ nguyên.</p>
+            <p class="hint">Bấm <b>Chép ảnh…</b>: app lấy tên ảnh khách chọn, tìm file trong thư mục ảnh của hợp đồng / album trên máy rồi chép sang <b>thư mục bạn chọn</b>. Mặc định chép cả JPG và RAW (kèm .xmp), đổi được thành chỉ JPG hoặc chỉ RAW. Ảnh gốc giữ nguyên.</p>
             <div id="picksList" class="picks-list"></div>
           </div>
           <div class="card">
@@ -385,7 +385,7 @@
               <button data-kind="raw">Chỉ RAW</button>
               <button data-kind="both">Cả JPG và RAW</button>
             </div>
-            <p class="hint" style="margin:-4px 0 12px">File tải lên Drive (chung với trang Google Drive) — app tự phân loại theo đuôi file, JPG và RAW để chung thư mục cũng được. <b>Album khách xem luôn dùng ảnh JPG</b>; thư mục chỉ có RAW → “Xuất JPG từ RAW” trước.</p>
+            <p class="hint" style="margin:-4px 0 12px">File tải lên Drive (chung với trang Google Drive) — app tự phân loại theo đuôi file, JPG và RAW để chung thư mục cũng được. Album trên Drive cho khách xem ảnh JPG; thư mục chỉ có RAW → “Xuất JPG từ RAW” trước. Album lấy ảnh thẳng từ máy chọn loại file riêng ở “Thư mục…” của từng hợp đồng.</p>
             <label>Link album mặc định cho hợp đồng</label>
             <div class="seg" id="localModeSeg">
               <button data-mode="drive">Link Google Drive</button>
@@ -397,7 +397,7 @@
           </div>
           <div class="card">
             <div class="row-between"><h2>Hợp đồng</h2><button id="localReload" class="btn small">↻ Tải lại</button></div>
-            <p class="hint">Hợp đồng dùng <b>link máy studio</b> tự đăng ảnh mỗi khi thư mục ảnh thay đổi (app đang chạy). “Thư mục…” để chọn thư mục ảnh bất kỳ trên máy cho hợp đồng.</p>
+            <p class="hint">Hợp đồng dùng <b>link máy studio</b> tự đăng ảnh mỗi khi thư mục ảnh thay đổi (app đang chạy). “Thư mục…” để chọn thư mục ảnh bất kỳ trên máy cho hợp đồng. Hợp đồng mới <b>không tự có album</b>: bấm “Đăng ảnh” hoặc “Thư mục…” khi muốn tạo.</p>
             <div class="list-tools">
               <input type="search" id="localSearch" placeholder="Tìm mã hợp đồng, tên khách…" spellcheck="false" />
               <div class="seg" id="localFilter">
@@ -414,8 +414,8 @@
             </div>
           </div>
           <div class="card">
-            <div class="row-between"><h2>Album từ thư mục <span class="hint">— không có hợp đồng</span></h2><button id="localFolderAdd" class="btn small primary">+ Tạo album từ thư mục…</button></div>
-            <p class="hint">Buổi chụp lẻ, chụp thử, khách chưa làm hợp đồng: chọn một thư mục ảnh → mstudo tạo album và cho link gửi khách. Thư mục có thư mục con (vd “1”, “2”) → album chia thành các mục “1”, “2”. Khách xem ảnh thẳng từ máy này; máy tắt thì xem ảnh thu nhỏ.</p>
+            <div class="row-between"><h2>Album từ thư mục <span class="hint">— có hoặc không gắn hợp đồng</span></h2><button id="localFolderAdd" class="btn small primary">+ Tạo album từ thư mục…</button></div>
+            <p class="hint">Buổi chụp lẻ, chụp thử, khách chưa làm hợp đồng: chọn một thư mục ảnh → mstudo tạo album và cho link gửi khách. Hợp đồng “Nhập link ảnh riêng” chưa có album cũng gắn được ở đây. Thư mục có cả JPG và RAW: chọn loại file khách xem (mặc định chỉ JPG). Thư mục có thư mục con (vd “1”, “2”) → album chia thành các mục “1”, “2”. Khách xem ảnh thẳng từ máy này; máy tắt thì xem ảnh thu nhỏ.</p>
             <div id="localFolders" class="item-list"><p class="muted">Chưa có album nào.</p></div>
           </div>
           <div class="note">ⓘ Máy chủ ảnh chỉ <b>đọc</b>, chỉ trả ảnh trong thư mục album đã đăng (link có chữ ký theo album), chỉ nghe trong máy (127.0.0.1). Ảnh đi thẳng máy studio → Cloudflare → khách, không qua máy chủ mstudo. Tốn mạng <b>tải lên</b> của studio khi khách xem.</div>

@@ -9,7 +9,7 @@ import { syncAlbumPhotos } from "@/lib/album-sync";
 import { storageUntil } from "@/lib/storage-lifecycle";
 import { isMissingColumn } from "@/lib/missing-column";
 import { isDeliveryPhase } from "@/lib/album-phase";
-import { defaultAlbumMode, manualCompletionAction, normalizeAlbumMode, type AlbumMode, type AlbumModeReadiness } from "@/lib/album-mode";
+import { autoCreatesAlbum, defaultAlbumMode, manualCompletionAction, normalizeAlbumMode, shouldCreateDriveTree, type AlbumMode, type AlbumModeReadiness } from "@/lib/album-mode";
 import { effectivePlan, studioTier } from "@/lib/plans";
 import { extractFileId, extractFolderId, isFolderLink } from "@/lib/drive";
 
@@ -617,6 +617,7 @@ export type DeliveryReason =
   | "no_drive" // studio chưa nối Drive / hợp đồng chưa có cây thư mục
   | "no_delivery_folder" // cây thư mục không có thư mục vai trò "giao khách"
   | "waiting" // có thư mục giao khách nhưng còn trống
+  | "no_album" // hợp đồng chưa có album — studio chưa chọn thư mục / link
   | "manual_no_link" // chế độ nhập link riêng: chưa dán link ảnh hoàn thiện (hoặc link chưa ra ảnh)
   | `insert_failed:${string}` // database từ chối tạo album (trigger hạn mức / quyền gallery…)
   | `update_failed:${string}`; // không chuyển được album của hợp đồng sang giao khách
@@ -890,11 +891,15 @@ export async function wireContractAlbums(
      Chỉ chặn đường SUY RA MẶC ĐỊNH: chỗ nào truyền thẳng `opts.phases` là studio
      chủ động yêu cầu, vẫn làm như thường. */
   const coHauKyAnh = kindHasPhotoWork(contractKind(contract.shoot_type as never));
+  // Hợp đồng mới không tự có album (@/lib/album-mode → autoCreatesAlbum): đường
+  // suy ra mặc định chỉ chốt giao khách khi studio ĐÃ thêm album cho hợp đồng.
+  const auto = opts?.phases ? false : autoCreatesAlbum(await contractAlbumMode(db, contract.id));
+  const daCoAlbum = !!(contract.selection_album_id || contract.gallery_album_id);
   const phases =
     opts?.phases ??
     ([
-      ...(inProduction && coHauKyAnh ? ["selection"] : []),
-      ...(contract.status === "completed" && coHauKyAnh ? ["delivery"] : []),
+      ...(inProduction && coHauKyAnh && auto ? ["selection"] : []),
+      ...(contract.status === "completed" && coHauKyAnh && (auto || daCoAlbum) ? ["delivery"] : []),
     ] as ("selection" | "delivery")[]);
   const wantSel = phases.includes("selection");
   const wantDel = phases.includes("delivery");
@@ -993,12 +998,9 @@ export async function autoCreateContractDriveOnSign(ownerId: string, contractId:
     .eq("id", contractId)
     .maybeSingle();
   if (!c) return;
-  // Chế độ "Nhập link ảnh riêng": khách xác nhận = lúc tạo MỘT album trống cho
-  // hợp đồng (studio dán link ảnh vào sau). Không dựng cây Drive.
-  if ((await contractAlbumMode(db, contractId)) === "manual") {
-    await ensureManualContractAlbum(ownerId, contractId);
-    return;
-  }
+  // Chế độ "Nhập link ảnh riêng": không dựng cây Drive, không tạo album — studio
+  // dán link / chọn thư mục lúc nào thì có album lúc đó.
+  if (!shouldCreateDriveTree(await contractAlbumMode(db, contractId))) return;
   const tree = await ensureContractDriveTree(ownerId, c as ContractForDrive);
   if ("error" in tree) return; // not_connected → studio chưa nối Drive
   // Khi ký: chỉ dựng sẵn cây thư mục Drive, CHƯA tạo album nào. Album chọn ảnh
@@ -1013,6 +1015,7 @@ export async function autoCreateContractDriveOnSign(ownerId: string, contractId:
  * thư viện/danh sách. Idempotent (đã có selection_album_id thì bỏ qua). Studio
  * chưa nối Drive → bỏ qua im lặng (desktop sẽ tạo bù khi đồng bộ). Trả về true
  * nếu vừa tạo hoặc đã có album chọn ảnh.
+ * CHỈ hợp đồng cũ (chưa có chế độ album): hợp đồng mới chờ studio tự thêm.
  */
 export async function autoCreateContractSelectionOnProduction(ownerId: string, contractId: string): Promise<boolean> {
   const db = createAdminClient();
@@ -1023,10 +1026,7 @@ export async function autoCreateContractSelectionOnProduction(ownerId: string, c
     .maybeSingle();
   if (!c) return false;
   if ((c as ContractForDrive).selection_album_id) return true; // đã có album chọn ảnh
-  // Nhập link riêng: album trống (nếu khách xác nhận mà chưa tạo được) — không Drive.
-  if ((await contractAlbumMode(db, contractId)) === "manual") {
-    return !!(await ensureManualContractAlbum(ownerId, contractId)).albumId;
-  }
+  if (!autoCreatesAlbum(await contractAlbumMode(db, contractId))) return false;
   const tree = await ensureContractDriveTree(ownerId, c as ContractForDrive);
   if ("error" in tree) return false; // not_connected → studio chưa nối Drive
   const { selectionAlbumId } = await wireContractAlbums(ownerId, c as ContractForDrive, tree.tree, { phases: ["selection"] });
@@ -1053,7 +1053,8 @@ export type DeliveryAlbumResult = {
  *     ảnh nào thì đồng bộ lại (album tạo phía máy chủ trước đây không đồng bộ).
  *   • Đã có album của hợp đồng (selection_album_id) → chuyển CHÍNH nó sang giao
  *     khách (promoteLinkedAlbum), không tạo album thứ hai.
- *   • Không có gì → tạo album "Giao khách · …" từ thư mục File ChinhSua như cũ.
+ *   • Không có gì → hợp đồng cũ (hoặc studio bấm giao ngay): tạo album "Giao
+ *     khách · …" từ thư mục File ChinhSua; hợp đồng mới: reason "no_album".
  * Studio chưa nối Drive → reason "no_drive" (desktop sẽ tạo bù khi đồng bộ).
  */
 export async function autoCreateContractDeliveryOnComplete(
@@ -1075,8 +1076,11 @@ export async function autoCreateContractDeliveryOnComplete(
   }
   // Nhập link riêng: giao khách trên CHÍNH album của hợp đồng, theo link ảnh
   // hoàn thiện studio đã dán. Không bao giờ tạo album giao riêng.
-  if ((await contractAlbumMode(db, contractId)) === "manual") {
-    return deliverManualContractAlbum(ownerId, contractId, opts);
+  const mode = await contractAlbumMode(db, contractId);
+  if (mode === "manual") return deliverManualContractAlbum(ownerId, contract.selection_album_id ?? null, opts);
+  // Hợp đồng mới chưa có album: không tự tạo (studio bấm "Giao khách ngay" thì tạo).
+  if (!contract.selection_album_id && !autoCreatesAlbum(mode) && !opts?.force) {
+    return { album: false, created: false, waiting: false, reason: "no_album" };
   }
   // Album của hợp đồng đã ở giai đoạn giao khách → xong, khỏi gọi Drive.
   if (contract.selection_album_id) {
@@ -1128,8 +1132,9 @@ export async function contractAlbumMode(db: any, contractId: string): Promise<Al
 }
 
 /**
- * Bảo đảm hợp đồng (chế độ nhập link riêng) có MỘT album — tạo album trống
- * giai đoạn chọn ảnh nếu chưa có, gắn vào selection_album_id.
+ * Bảo đảm hợp đồng có MỘT album — tạo album trống giai đoạn chọn ảnh nếu chưa
+ * có, gắn vào selection_album_id. Chỉ gọi khi STUDIO chủ động (dán link / bấm
+ * tạo album), không gọi theo trạng thái hợp đồng.
  *
  * Idempotent kể cả khi hai sự kiện tới cùng lúc (khách ký + tiền cọc về): gắn
  * album bằng lệnh update CÓ ĐIỀU KIỆN `selection_album_id is null`; thua cuộc
@@ -1141,39 +1146,7 @@ export async function ensureManualContractAlbum(
   ownerId: string,
   contractId: string
 ): Promise<{ albumId: string | null; created: boolean; error?: string }> {
-  const db = createAdminClient();
-  const { data: c } = await db
-    .from("studio_contracts")
-    .select("id, owner_id, code, client_name, client_phone, event_date, shoot_type, selection_album_id")
-    .eq("id", contractId)
-    .maybeSingle();
-  if (!c || c.owner_id !== ownerId) return { albumId: null, created: false, error: "not_found" };
-  if (c.selection_album_id) return { albumId: c.selection_album_id as string, created: false };
-  if (!kindHasPhotoWork(contractKind(c.shoot_type as never))) return { albumId: null, created: false, error: "no_photo_work" };
-
-  const who = c.client_name || c.code || "Hợp đồng";
-  const ins = await insertContractAlbum(db, ownerId, {
-    title: `Chọn ảnh · ${who}`,
-    phase: "selection",
-    isGallery: false,
-    clientName: c.client_name,
-    clientPhone: c.client_phone,
-    eventDate: c.event_date,
-  });
-  if (!ins.id) return { albumId: null, created: false, error: ins.error };
-
-  const { data: won } = await db
-    .from("studio_contracts")
-    .update({ selection_album_id: ins.id })
-    .eq("id", contractId)
-    .is("selection_album_id", null)
-    .select("id");
-  if (!won?.length) {
-    await db.from("albums").delete().eq("id", ins.id);
-    const { data: again } = await db.from("studio_contracts").select("selection_album_id").eq("id", contractId).maybeSingle();
-    return { albumId: (again?.selection_album_id as string | null) ?? null, created: false };
-  }
-  return { albumId: ins.id, created: true };
+  return attachNewContractAlbum(ownerId, contractId, "selection", (db, opts) => insertContractAlbum(db, ownerId, opts));
 }
 
 /** Tình trạng album hợp đồng: giai đoạn + nguồn giao khách + số ảnh giao khách. */
@@ -1200,15 +1173,11 @@ async function manualAlbumState(db: any, albumId: string | null) {
  */
 async function deliverManualContractAlbum(
   ownerId: string,
-  contractId: string,
+  albumId: string | null,
   opts?: { force?: boolean }
 ): Promise<DeliveryAlbumResult> {
   const db = createAdminClient();
-  const ensured = await ensureManualContractAlbum(ownerId, contractId);
-  const albumId = ensured.albumId;
-  if (!albumId) {
-    return { album: false, created: false, waiting: false, reason: `insert_failed:${ensured.error ?? "không rõ lỗi"}` };
-  }
+  if (!albumId) return { album: false, created: false, waiting: false, reason: "no_album" };
   let state = await manualAlbumState(db, albumId);
   // Có link hoàn thiện mà chưa có ảnh nào → đồng bộ lại một lượt rồi mới quyết.
   if (!state.isDelivery && state.deliverySources > 0 && state.deliveryPhotos === 0) {
@@ -1224,6 +1193,65 @@ async function deliverManualContractAlbum(
   if (action !== "promote") return { album: false, created: false, waiting: true, reason: "manual_no_link" };
   const p = await promoteLinkedAlbum(db, ownerId, albumId, null, { force: true });
   return p ?? { album: false, created: false, waiting: true, reason: "manual_no_link" };
+}
+
+/** Album lấy ảnh thẳng từ máy studio (MStudo Desktop) — nguồn do app quản, không dán link vào được. */
+export async function isLocalPhotoAlbum(db: any, albumId: string): Promise<boolean> {
+  const { data } = await db.from("album_local").select("fallback").eq("album_id", albumId).maybeSingle();
+  return data?.fallback === "thumb";
+}
+
+/**
+ * Album GIAO KHÁCH riêng cho hợp đồng có album chọn ảnh lấy từ máy studio: album
+ * đó không nhận link, nên link ảnh hoàn thiện vào album này (gallery_album_id).
+ * Gắn có điều kiện `is null` như ensureManualContractAlbum.
+ */
+export async function ensureLinkGalleryAlbum(ownerId: string, contractId: string): Promise<{ albumId: string | null; error?: string }> {
+  return attachNewContractAlbum(ownerId, contractId, "delivery", (db, opts) => insertContractAlbum(db, ownerId, opts));
+}
+
+type NewAlbumOpts = Parameters<typeof insertContractAlbum>[2];
+
+/**
+ * Tạo một album mới cho ô chọn ảnh / giao khách CÒN TRỐNG của hợp đồng. Ô đã có
+ * album → trả album đó, `created: false`. Hai lượt cùng lúc → lượt thua xoá album
+ * vừa tạo. `make` cho phép tạo album kèm sổ khác (album từ thư mục trên máy).
+ */
+export async function attachNewContractAlbum(
+  ownerId: string,
+  contractId: string,
+  role: "selection" | "delivery",
+  make: (db: any, opts: NewAlbumOpts) => Promise<{ id: string | null; error?: string }>,
+  title?: string
+): Promise<{ albumId: string | null; created: boolean; error?: string }> {
+  const db = createAdminClient();
+  const col = role === "selection" ? "selection_album_id" : "gallery_album_id";
+  const { data: c } = await db
+    .from("studio_contracts")
+    .select("id, owner_id, code, client_name, client_phone, event_date, shoot_type, selection_album_id, gallery_album_id")
+    .eq("id", contractId)
+    .maybeSingle();
+  if (!c || c.owner_id !== ownerId) return { albumId: null, created: false, error: "not_found" };
+  const has = (c as Record<string, unknown>)[col] as string | null;
+  if (has) return { albumId: has, created: false };
+  if (!kindHasPhotoWork(contractKind(c.shoot_type as never))) return { albumId: null, created: false, error: "no_photo_work" };
+  const who = c.client_name || c.code || "Hợp đồng";
+  const ins = await make(db, {
+    title: title || `${role === "selection" ? "Chọn ảnh" : "Giao khách"} · ${who}`,
+    phase: role,
+    isGallery: role === "delivery",
+    clientName: c.client_name,
+    clientPhone: c.client_phone,
+    eventDate: c.event_date,
+  });
+  if (!ins.id) return { albumId: null, created: false, error: ins.error };
+  const { data: won } = await db.from("studio_contracts").update({ [col]: ins.id }).eq("id", contractId).is(col, null).select("id");
+  if (!won?.length) {
+    await db.from("albums").delete().eq("id", ins.id);
+    const { data: again } = await db.from("studio_contracts").select(col).eq("id", contractId).maybeSingle();
+    return { albumId: ((again as Record<string, unknown> | null)?.[col] as string | null) ?? null, created: false };
+  }
+  return { albumId: ins.id, created: true };
 }
 
 /**
@@ -1243,6 +1271,8 @@ export async function addContractAlbumLink(
   const db = createAdminClient();
   const { data: al } = await db.from("albums").select("id, owner_id").eq("id", albumId).maybeSingle();
   if (!al || al.owner_id !== ownerId) return { ok: false, error: "not_found" };
+  // Album lấy ảnh từ máy: lần app đăng lại sẽ thay sạch nguồn + ảnh → link dán vào mất.
+  if (await isLocalPhotoAlbum(db, albumId)) return { ok: false, error: "local_album" };
   const { data: srcRows } = await db.from("album_sources").select("id, drive_url, position").eq("album_id", albumId);
   const sources = (srcRows ?? []) as { id: string; drive_url: string | null; position: number | null }[];
   const kind = isFolderLink(clean) ? "folder" : "file";

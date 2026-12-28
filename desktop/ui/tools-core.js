@@ -243,6 +243,58 @@
   /** File nằm trong một thư mục “Khach Chon” (bản đã gom) — không gom lại lần nữa. */
   const inPickDir = (path) => normPath(path).split("/").includes(PICK_DIR.toLowerCase());
   /**
+   * File là BẢN CHÉP ảnh khách chọn chứ không phải ảnh gốc: nằm trong thư mục
+   * “Khach Chon”, hoặc trong thư mục studio đã chọn để chép (`dests`) — chỉ tính
+   * phần BÊN DƯỚI thư mục đang quét. Chọn chính thư mục đó làm album thì vẫn lấy.
+   */
+  function isPickCopy(path, scanRoot, dests) {
+    const p = normPath(path), r = normPath(scanRoot);
+    const rel = p.startsWith(r + "/") ? p.slice(r.length + 1) : p;
+    if (rel.split("/").slice(0, -1).includes(PICK_DIR.toLowerCase())) return true;
+    return (dests || []).some((d) => {
+      const n = normPath(d);
+      return n && n.startsWith(r + "/") && p.startsWith(n + "/");
+    });
+  }
+
+  /**
+   * Chỗ chép ảnh khách chọn có dùng được không: null = được; "same" = trùng thư
+   * mục ảnh gốc; "has_files" = thư mục con đang có ảnh sẵn (rất có thể là ảnh gốc
+   * — chép vào thì lẫn, và ảnh ở đó sẽ bị coi là bản chép, biến khỏi album).
+   */
+  function pickDestProblem(dest, srcs, { used = [], fileCount = 0 } = {}) {
+    const d = normPath(dest);
+    if ((srcs || []).some((s) => normPath(s) === d)) return "same";
+    const inside = (srcs || []).some((s) => d.startsWith(normPath(s) + "/"));
+    const known = d.split("/").pop() === PICK_DIR.toLowerCase() || used.some((u) => normPath(u) === d);
+    return inside && !known && fileCount > 0 ? "has_files" : null;
+  }
+
+  /**
+   * File cần chép cho danh sách ảnh khách chọn. kinds: "both" | "jpg" | "raw"
+   * (.xmp đi theo RAW). missing = không thấy file nào của ảnh; lacking = có ảnh
+   * nhưng không có loại file studio cần (vd chỉ chép RAW mà ảnh chỉ có JPG).
+   */
+  function pickPlan(files, names, kinds) {
+    const raw = kinds !== "jpg", photo = kinds !== "raw";
+    const m = matchNames(files, names, { kinds: { photo, raw, video: false }, xmp: raw });
+    const main = m.picked.filter((f) => f.kind !== "sidecar");
+    const have = new Set(main.map((f) => matchKey(f.name)));
+    const gone = new Set(m.missing.map(matchKey));
+    const lacking = [];
+    const seen = new Set();
+    for (const n of names) {
+      const k = matchKey(n);
+      if (!k || seen.has(k) || have.has(k) || gone.has(k)) continue;
+      seen.add(k); lacking.push(n);
+    }
+    return {
+      picked: main.length ? m.picked : [], missing: m.missing, lacking, matched: have.size, wanted: m.wanted,
+      photos: main.filter((f) => f.kind === "photo").length, raws: main.filter((f) => f.kind === "raw").length,
+    };
+  }
+
+  /**
    * Album khách bấm “Chọn xong”: album nào mới báo (chưa thấy, hoặc khách chọn
    * lại sau lần báo trước). Lần chạy đầu (first) không báo — chỉ ghi nhận.
    * seen: albumId → doneAt đã báo.
@@ -255,7 +307,7 @@
   const api = {
     joinPath, dirName, baseName, stem, extOf, shotDate, localToday, dateFolder, viDate, kindFolder,
     importKey, cardFilter, groupCard, cardJobs, rebaseJobs, contractsOnDates, contractTargets,
-    matchKey, parseNames, matchNames, rawJobs, rawExtCounts, PICK_DIR, outerRoots, inPickDir, picksFresh,
+    matchKey, parseNames, matchNames, rawJobs, rawExtCounts, PICK_DIR, outerRoots, inPickDir, isPickCopy, pickDestProblem, pickPlan, picksFresh,
   };
   root.ToolsCore = api;
 })(typeof window !== "undefined" ? window : globalThis);
