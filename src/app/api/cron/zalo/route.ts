@@ -14,7 +14,9 @@ import { OPEN_QUOTE_STATUSES, QUOTE_NUDGE_DAYS } from "@/lib/quote-expiry";
 import { ensureIntakeToken } from "@/lib/contract-intake";
 import { folderHasMedia } from "@/lib/drive-server";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
-import { contractAlbumMode } from "@/lib/studio-drive";
+import { isLocalPhotoAlbum } from "@/lib/studio-drive";
+import { syncAlbumPhotos } from "@/lib/album-sync";
+import { albumsWithPhotos } from "@/lib/contract-extra-albums";
 import { resolveDeliveredAlbum } from "@/lib/contract-album";
 import { studioUrl } from "@/lib/hosts";
 import { getStudioHost } from "@/lib/studio-site";
@@ -258,7 +260,13 @@ async function run(req: NextRequest) {
     // theo mọi hợp đồng cũ (mỗi đêm một lượt Drive + vài query cho từng cái), và
     // hết cửa sổ 30 ngày của alreadySent là khách bị mời lại từ đầu.
     .is("select_invited_at", null)
+    // Album chưa có ảnh thì chưa mời và xét lại mỗi ngày → chặn hợp đồng quá cũ
+    // để chúng không chiếm chỗ mãi trong danh sách.
+    .gte("event_date", new Date(Date.now() - 365 * 24 * 3600 * 1000).toISOString().slice(0, 10))
+    .order("event_date", { ascending: false })
     .limit(300);
+  // Ảnh đã lên Drive mà album chưa đồng bộ: đồng bộ ngay để mời (có hạn giờ).
+  const syncUntil = Date.now() + 15_000;
 
   for (const c of (selCands ?? []) as any[]) {
     if (!(c.client_phone || c.client_email)) continue;
@@ -277,12 +285,15 @@ async function run(req: NextRequest) {
     // Fallback theo ngày: đã qua ngày chụp ít nhất 1 ngày.
     if (!eligible && c.event_date && c.event_date <= yesterday) eligible = true;
     if (!eligible) continue;
-    // Hợp đồng "Nhập link ảnh riêng" không có thư mục Drive để soi: album là
-    // album trống tạo lúc khách xác nhận, studio chưa dán link thì đừng mời
-    // khách vào một album rỗng.
-    if (!node?.id && (await contractAlbumMode(db, c.id)) === "manual") {
-      const { count } = await db.from("photos").select("id", { count: "exact", head: true }).eq("album_id", c.selection_album_id);
-      if (!count) continue;
+    // Album CÓ ẢNH mới mời: đừng gửi khách vào một album rỗng.
+    if (!(await albumsWithPhotos(db, [c.selection_album_id])).size) {
+      if (!node?.id || Date.now() > syncUntil || (await isLocalPhotoAlbum(db, c.selection_album_id))) continue;
+      try {
+        await syncAlbumPhotos(db, c.selection_album_id);
+      } catch {
+        continue; // Drive lỗi — mai xét lại
+      }
+      if (!(await albumsWithPhotos(db, [c.selection_album_id])).size) continue;
     }
 
     const { data: al } = await db.from("albums").select("slug").eq("id", c.selection_album_id).maybeSingle();
@@ -339,6 +350,7 @@ async function run(req: NextRequest) {
       continue;
     }
 
+    if (!(await albumsWithPhotos(db, [c.selection_album_id])).size) continue; // album đang rỗng
     const { data: al } = await db.from("albums").select("slug").eq("id", c.selection_album_id).maybeSingle();
     if (!al?.slug) continue;
     const studio = await studioName(c.owner_id);

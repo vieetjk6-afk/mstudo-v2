@@ -310,6 +310,9 @@ export function ShareTabV2({
         </Section>
 
         <Section icon={MessageCircle} title="Gửi qua Zalo" desc="Gửi tự động bằng tài khoản Zalo studio đã kết nối, kèm lời nhắn ở trên.">
+          {!e.photosLoading && e.photos.length === 0 ? (
+            <p className="text-[13px]" style={{ color: "var(--tx3)" }}>Album chưa có ảnh. Có ảnh rồi mới gửi khách được.</p>
+          ) : (
           <ZaloSendButton
             phone={clientPhone || album.client_phone}
             name={clientName || album.client_name}
@@ -323,6 +326,7 @@ export function ShareTabV2({
             wrapClassName="w-full"
             message={albumShareMessage(clientName || album.client_name, link)}
           />
+          )}
         </Section>
 
         <CustomerSharesV2 e={e} shares={customerShares} slug={album.slug} baseUrl={studioUrl(studioHost, `/${isDelivery ? "album" : "a"}/${e.form.slug}`)} />

@@ -16,7 +16,7 @@ import { daysUntil } from "@/lib/wedding-plan";
 import { LinkRow } from "./AlbumViewV2";
 import type { PortalPay } from "./PaymentPanelV2";
 import type { PortalTabKey } from "./PortalShellV2";
-import { PORTAL_STEPS, portalSteps, type PortalPayload } from "./types";
+import { PORTAL_STEPS, portalAlbumLinks, portalSteps, type PortalPayload } from "./types";
 import { usePortalTimeline, type PortalTimelineItem } from "./usePortal";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -55,8 +55,11 @@ export default function PortalHomeV2({
   const current = steps.findIndex((s) => !s);
   const completed = c.status === "completed";
   const signed = !!c.client_signed_at;
-  const delivered = !!data.gallery || data.selection?.phase === "delivery";
-  const albumHref = data.gallery ? `/album/${data.gallery.slug}` : data.selection ? `/a/${data.selection.slug}` : null;
+  // Nhiều album (mỗi sự kiện một album): dẫn tới album còn chờ khách chọn trước.
+  const albums = portalAlbumLinks(data);
+  const mainAlbum = albums.find((a) => !a.delivered) ?? albums[0] ?? null;
+  const delivered = !!mainAlbum?.delivered;
+  const albumHref = mainAlbum?.href ?? null;
   const upcoming = timeline.filter((t) => !t.done && t.date >= today);
   const next = upcoming[0] ?? null;
   const { remaining, nextDue } = pay;

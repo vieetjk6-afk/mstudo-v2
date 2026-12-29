@@ -293,7 +293,7 @@ export function useAlbumContent(data: PortalPayload) {
     return [...fromLinks, ...fromAlbum];
   }, [linkVideos, albumVideos, canDownload]);
 
-  const hasContent = !!album || !!albumLink || !!originalsLink || videos.length > 0;
+  const hasContent = !!album || !!data.extra_albums?.length || !!albumLink || !!originalsLink || videos.length > 0;
   /** Không có ảnh nhưng có video → mở thẳng tab Video, khỏi bắt khách bấm thêm. */
   const firstTab: "photos" | "videos" = photos.length === 0 && !albumLink && videos.length > 0 ? "videos" : "photos";
   const coverW = useFullImageWidth();

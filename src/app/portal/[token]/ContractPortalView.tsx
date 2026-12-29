@@ -19,7 +19,7 @@ import {
 import { daysUntil } from "@/lib/wedding-plan";
 import AlbumView from "./AlbumView";
 import PaymentPanel from "./PaymentPanel";
-import { PORTAL_STEPS, portalSteps, type PortalPayload } from "./types";
+import { PORTAL_STEPS, portalAlbumLinks, portalSteps, type PortalPayload } from "./types";
 import { thiepUrl } from "@/lib/hosts";
 import { forgetThisDevice, usePortalSession, usePortalTimeline } from "./usePortal";
 
@@ -381,13 +381,11 @@ function ActivePortal({
             )}
 
             {/* Album xem trước */}
-            {(data.selection || data.gallery) && (() => {
-              // Dự án hợp nhất: chính album chọn ảnh đã sang giai đoạn giao khách.
-              const delivered = !!data.gallery || data.selection?.phase === "delivery";
+            {portalAlbumLinks(data).map(({ href, title, delivered }, _i, all) => {
               return (
-              <section className="rounded-[16px] px-5 pb-4 pt-[18px]" style={card}>
+              <section key={href} className="rounded-[16px] px-5 pb-4 pt-[18px]" style={card}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-[15px] font-bold">Ảnh của bạn</h3>
+                  <h3 className="text-[15px] font-bold">{all.length > 1 ? title : "Ảnh của bạn"}</h3>
                   <span className="rounded-[20px] px-2.5 py-[4px] text-[11px] font-bold" style={{ background: "var(--acS)", color: "var(--ac)" }}>
                     {delivered ? "Album đã giao" : "Đang chờ bạn chọn ảnh"}
                   </span>
@@ -398,7 +396,7 @@ function ActivePortal({
                     : "Mở album để đánh dấu những tấm bạn thích; studio hậu kỳ theo lựa chọn của bạn."}
                 </p>
                 <Link
-                  href={data.gallery ? `/album/${data.gallery.slug}` : `/a/${data.selection!.slug}`}
+                  href={href}
                   className="mt-3 inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2.5 text-[13px] font-bold"
                   style={{ background: "var(--ac)", color: "#fff" }}
                 >
@@ -406,7 +404,7 @@ function ActivePortal({
                 </Link>
               </section>
               );
-            })()}
+            })}
 
             {/* Album / video hoàn thiện — link studio dán trên hợp đồng */}
             {data.final_links && (

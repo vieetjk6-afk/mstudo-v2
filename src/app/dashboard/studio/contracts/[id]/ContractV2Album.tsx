@@ -62,6 +62,10 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
         onAlbumIds={ed.applyAlbumIds}
         onModeChange={ed.setAlbumMode}
         onDelivered={() => ed.setDeliveryDone(true)}
+        albumOptions={all}
+        studioHost={studioHost}
+        clientName={f.client_name}
+        clientPhone={f.client_phone}
       />
 
       <Section
@@ -88,6 +92,7 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
                   <Badge tone={shown.phase === "delivery" ? "green" : "blue"}>{shown.phase === "delivery" ? "Giao khách" : "Chọn ảnh"}</Badge>
                   {typeof count === "number" && <span>{count} ảnh/video</span>}
                   {!shown.published && <Badge tone="amber">Chưa xuất bản</Badge>}
+                  {count === 0 && <Badge tone="amber">Có ảnh khách mới thấy</Badge>}
                 </div>
               </div>
             </div>

@@ -170,8 +170,33 @@ check("ảnh không đi qua máy chủ mstudo", !/\/api\/img/.test(rd("../../src
 }
 const pjs = rd("../ui/pro.js");
 check("đăng dần: dừng giữa chừng thì chốt phần đã xong, bỏ báo đang tải", (pjs.match(/live\.fired\(\)/g) || []).length, 2);
-check("một lượt đăng mỗi lúc: hợp đồng + album thư mục cùng qua khoá", /const publishContract = \(c, manual\) => exclusive\(/.test(pjs) && /const publishFolder = \(key, manual\) => exclusive\(/.test(pjs), true);
-check("tự đăng định kỳ nhường lượt đăng tay", /localBusy \|\| pubLock \|\|/.test(pjs) && (pjs.match(/if \(pubLock\) return;/g) || []).length === 2, true);
+check("một lượt đăng mỗi lúc: hợp đồng + album thư mục cùng qua hàng đợi", /const publishContract = \(c, manual\) => queue\.add\(/.test(pjs) && /const publishFolder = \(key, manual\) => queue\.add\(/.test(pjs), true);
+check("chỉ hàng đợi gọi thẳng hàm đăng", [(pjs.match(/publishContractNow\(/g) || []).length, (pjs.match(/publishFolderNow\(/g) || []).length], [2, 2]);
+check("tự đăng định kỳ nhường lượt đăng tay", /localBusy \|\| queue\.busy\(\) \|\|/.test(pjs) && (pjs.match(/if \(queue\.busy\(\)\) return;/g) || []).length === 2, true);
+{
+  const log = [], q = P.publishQueue(() => { throw new Error("vẽ hỏng"); });
+  let live = 0, peak = 0;
+  const job = (n, bad) => async () => {
+    peak = Math.max(peak, ++live); log.push(n);
+    await new Promise((r) => setTimeout(r, 5));
+    live--; if (bad) throw new Error("lỗi " + n);
+    return "xong " + n;
+  };
+  const warn = console.warn; console.warn = () => {};
+  const a = q.add("a", "A", job("a", true)).catch((e) => e.message);
+  const b = q.add("b", "B", job("b"));
+  const c1 = q.add("c", "C", job("c")), c2 = q.add("c", "C", job("c2"));
+  const d = q.add("d", "D", job("d"));
+  check("hàng đợi: trạng thái", [q.state("a"), q.state("b"), q.state("z"), q.waiting(), q.busy()], ["run", "wait", "", 3, true]);
+  check("hàng đợi: bỏ album đang chờ", [q.drop("d"), q.drop("a"), await d], [true, false, undefined]);
+  let idleBetween = null;
+  a.then(() => { idleBetween = !q.busy(); });
+  check("hàng đợi: album lỗi không chặn album sau, vẽ hỏng không kẹt", [await a, await b, await c1, await c2], ["lỗi a", "xong b", "xong c", "xong c"]);
+  await new Promise((r) => setTimeout(r, 1));
+  check("hàng đợi: lần lượt từng album, không trùng", [log, peak, idleBetween, q.busy()], [["a", "b", "c"], 1, false, false]);
+  console.warn = warn;
+}
+check("đăng xong hiện nút sao chép link, album chưa có ảnh thì không", /"Sao chép link"/.test(pjs) && /f && f\.count \?/.test(pjs) && /\(a\.matched \?\? a\.count\) > 0/.test(pjs), true);
 {
   const au = rd("../../src/lib/desktop/auth.ts");
   check("gói Photographer Plus dùng được app (thiết bị + phiên web)", /tier !== "full" && tier !== "plus"/.test(au) && /requireStudio\("plus"\)/.test(au) && /requireStudio\("plus"\)/.test(rd("../../src/app/api/desktop/devices/route.ts")), true);
@@ -204,6 +229,14 @@ check("số ô giải mã theo số nhân CPU (2–6)", /saturating_sub\(1\)\.cl
 check("đợt sau xin phiên tải trước, đăng dần không chặn", /nextSessions = after\.length \? quiet\(askSessions\(after\)\)/.test(pjs) && /if \(publishing\) await publishing;/.test(pjs), true);
 check("đăng dần ~20 giây/lượt", /function livePublisher\(fn, everyMs = 20_000/.test(rd("../ui/pro-core.js")), true);
 const mainRs = rd("../src-tauri/src/main.rs");
+check("mở link web không qua explorer (địa chỉ có ?a=b sẽ mở nhầm thư mục Documents)", /return shell_open\(&target\)/.test(mainRs) && !/Command::new\("explorer"\)\s*\.arg\(&target\)/.test(mainRs), true);
+{
+  const src = (f) => rd("../../src/" + f);
+  const gate = ["app/api/c/[token]/route.ts", "app/api/c/[token]/ke-hoach/route.ts", "app/api/cron/zalo/route.ts", "lib/contract-delivery.ts", "lib/vieetjk/lookup.ts"];
+  check("album chưa có ảnh không tới khách", gate.filter((f) => !/albumsWithPhotos\(/.test(src(f))), []);
+  const lib = src("lib/contract-extra-albums.ts");
+  check("album thêm: kiểm chủ hợp đồng và chủ album", /c\.owner_id !== ownerId/.test(lib) && /al\.owner_id !== ownerId/.test(lib), true);
+}
 check("khởi động cùng máy: mở ẩn khi có --hidden", /if !autostart::launched_hidden\(\) \{\s*show_main/.test(mainRs) && /"visible": false/.test(rd("../src-tauri/tauri.conf.json")), true);
 
 await import(pathToFileURL(resolve(dir, "../ui/drive-core.js")).href);

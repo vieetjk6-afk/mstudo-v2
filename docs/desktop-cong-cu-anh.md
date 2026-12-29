@@ -161,6 +161,13 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - API `GET/POST /api/desktop/albums/settings` (`?id=` / `?contract=`), luật ở `src/lib/album-quick-settings.ts`, luôn lọc theo chủ studio của máy; chỉ báo có / không có mật khẩu, không trả mã băm.
 - Nút **Mở cài đặt trên mstudo** mở `/dashboard/albums/<id>?tab=settings` cho các mục còn lại.
 
+**Bổ sung 1.7.0 — đăng nhiều album, thêm album theo sự kiện**
+- **Hàng đợi đăng** (`ProCore.publishQueue`): vẫn MỖI LÚC MỘT album (hai lượt cùng chạy từng làm trùng ảnh), album bấm sau tự chạy khi album trước xong, lỗi hoặc bị Dừng. Nút của album đang chờ thành “Đang chờ · bỏ”. Tự đăng định kỳ nhường khi hàng đợi có việc; app không tự cập nhật khi đang đăng (`window.publishBusy`).
+- **Đăng xong**: thẻ ở góc phải có **Sao chép link**, Cài đặt album…; thẻ không chặn album kế tiếp. Album chưa có ảnh thì không có nút link.
+- **Thêm album cho hợp đồng**: hợp đồng đã có album (đính hôn) vẫn chọn được trong “Tạo album từ thư mục” để thêm album khác (đám cưới). `GET …/folder-album?extra=1`, `POST` với `extra: true`. Trên web: tab Sản phẩm › “Thêm album cho sự kiện khác”. Lưu ở bảng `contract_albums` (`supabase/migrations/album_theo_su_kien.sql`); album chính vẫn ở `selection_album_id` / `gallery_album_id`. Lời mời / nhắc chọn ảnh tự động và “Giao khách ngay” chỉ áp cho album chính; album thêm gửi bằng nút Chép link / Gửi Zalo, chuyển giai đoạn trong trang album.
+- **Album có ảnh mới tới khách** (`albumsWithPhotos`): cổng khách, kế hoạch cưới, chatbot, lời mời / nhắc chọn ảnh, tin báo giao ảnh và nút Gửi Zalo đều bỏ qua album chưa có ảnh.
+- **Sửa “Mở cài đặt trên mstudo” mở ra thư mục**: `explorer <url>` gặp địa chỉ có `?a=b` thì mở Documents; nay dùng `ShellExecuteW`.
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 

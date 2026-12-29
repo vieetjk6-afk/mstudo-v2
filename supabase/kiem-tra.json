@@ -64,6 +64,7 @@
     "migrations/album_may_studio.sql",
     "migrations/may_studio_trang_thai.sql",
     "migrations/khoa_chon_anh.sql",
+    "migrations/album_theo_su_kien.sql",
     "migrations/phan_quyen_vai_tro_hop_dong.sql"
   ],
   "muc": [
@@ -1133,6 +1134,14 @@
         "albums.selection_more_note",
         "albums.selection_more_requested_at"
       ]
+    },
+    {
+      "file": "migrations/album_theo_su_kien.sql",
+      "mo_ta": "Thêm album cho sự kiện khác trong cùng hợp đồng (đính hôn + đám cưới = hai album)",
+      "bang": [
+        "contract_albums"
+      ],
+      "cot": []
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { albumsWithPhotos } from "@/lib/contract-extra-albums";
 import "server-only";
 import { isDeliveryPhase } from "@/lib/album-phase";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -142,9 +143,12 @@ export async function lookupClientStatus(ownerId: string, phone: string): Promis
   const contracts = ((contractRows ?? []) as Array<Record<string, unknown>>).filter((c) =>
     samePhone(phone, String(c.client_phone ?? ""))
   );
-  const albums = ((albumRows ?? []) as Array<Record<string, unknown>>).filter((a) =>
+  const ownAlbums = ((albumRows ?? []) as Array<Record<string, unknown>>).filter((a) =>
     samePhone(phone, String(a.client_phone ?? ""))
   );
+  // Album chưa có ảnh thì chưa gửi link cho khách.
+  const filled = await albumsWithPhotos(db, ownAlbums.map((a) => String(a.id)));
+  const albums = ownAlbums.filter((a) => filled.has(String(a.id)));
 
   // Album đã giao gắn với hợp đồng → dùng để deep-link ngay trong dòng hợp đồng
   // và không liệt kê lại ở mục thư viện.

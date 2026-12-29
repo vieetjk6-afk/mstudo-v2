@@ -7,6 +7,7 @@ import { getFeatureFlags, plannerComingSoon } from "@/lib/feature-flags";
 import { limitByIpDurable } from "@/lib/rate-limit";
 import { phanLoaiLoi } from "@/lib/pg-loi";
 import { resolveDeliveredAlbum } from "@/lib/contract-album";
+import { albumsWithPhotos } from "@/lib/contract-extra-albums";
 import { apptTitle } from "@/lib/appointments";
 import { todayVN } from "@/lib/date";
 import { thiepUrl } from "@/lib/hosts";
@@ -236,7 +237,9 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
   });
 
   type AlbumRow = { id: string; slug: string; status: string | null; phase: string | null; is_gallery: boolean | null };
-  const byId = new Map(((albums ?? []) as AlbumRow[]).map((a) => [a.id, a]));
+  // Album chưa có ảnh thì chưa dẫn khách tới — cùng luật với cổng khách.
+  const filled = await albumsWithPhotos(db, ((albums ?? []) as AlbumRow[]).map((a) => a.id));
+  const byId = new Map(((albums ?? []) as AlbumRow[]).filter((a) => filled.has(a.id)).map((a) => [a.id, a]));
   const gRow = contract.gallery_album_id ? byId.get(contract.gallery_album_id as string) ?? null : null;
   const sRow = contract.selection_album_id ? byId.get(contract.selection_album_id as string) ?? null : null;
   const delivered = resolveDeliveredAlbum({ gallery: gRow, selection: sRow });

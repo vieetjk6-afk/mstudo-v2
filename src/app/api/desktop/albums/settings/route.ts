@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner } from "@/lib/desktop/auth";
 import { isDeliveryPhase } from "@/lib/album-phase";
 import { effectivePlan, planAllowsWatermark } from "@/lib/plans";
+import { listExtraAlbums } from "@/lib/contract-extra-albums";
 import { quickSettingsPatch } from "@/lib/album-quick-settings";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
  * /dashboard/albums/<id>?tab=settings).
  *
  *   GET  ?id=<album>          → { albums: [một album] }
- *   GET  ?contract=<hợp đồng> → { albums: [album chọn ảnh, album giao khách] } (chưa có → [])
+ *   GET  ?contract=<hợp đồng> → { albums: [album chọn ảnh, album giao khách, …album thêm theo sự kiện (có `label`)] } (chưa có → [])
  *   POST { id, title?, selectionLimit?, download?, watermark?, watermarkText?,
  *          published?, password? } → chỉ ghi mục có gửi; password null = gỡ.
  *
@@ -68,16 +69,19 @@ export async function GET(req: Request) {
   if (!UUID.test(id || contract || "")) return json({ error: "bad_id" }, 400);
   const db = createAdminClient();
   let ids = id ? [id] : [];
+  const labels = new Map<string, string>();
   if (!id) {
     const { data: c } = await db.from("studio_contracts").select("selection_album_id, gallery_album_id").eq("id", contract).eq("owner_id", auth.ownerId).maybeSingle();
     if (!c) return json({ error: "not_found" }, 404);
-    ids = [...new Set([c.selection_album_id, c.gallery_album_id].filter((x): x is string => !!x))];
+    const extra = await listExtraAlbums(db, contract as string);
+    for (const x of extra.rows) labels.set(x.albumId, x.label);
+    ids = [...new Set([c.selection_album_id, c.gallery_album_id, ...extra.rows.map((x) => x.albumId)].filter((x): x is string => !!x))];
     if (!ids.length) return json({ albums: [] });
   }
   try {
     const [rows, caps] = await Promise.all([loadAlbums(db, auth.ownerId, ids), ownerCaps(db, auth.ownerId)]);
     if (id && !rows.length) return json({ error: "not_found" }, 404);
-    return json({ albums: rows.map((a) => view(a, caps)) });
+    return json({ albums: rows.map((a) => ({ ...view(a, caps), label: labels.get(a.id) ?? null })) });
   } catch {
     return json({ error: "db_error" }, 500);
   }

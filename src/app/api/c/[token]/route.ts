@@ -9,7 +9,9 @@ import { limitByIpDurable } from "@/lib/rate-limit";
 import { autoCreateContractDriveOnSign } from "@/lib/studio-drive";
 import { syncContractCalendar } from "@/lib/gcal-sync";
 import { fetchAllPhotos, filterDeliveryPhotos } from "@/lib/photos";
+import { isDeliveryPhase } from "@/lib/album-phase";
 import { resolveDeliveredAlbum } from "@/lib/contract-album";
+import { albumsWithPhotos, listExtraAlbums } from "@/lib/contract-extra-albums";
 import { isMissingColumn } from "@/lib/missing-column";
 import { listAddenda, signAddendum } from "@/lib/contract-addenda-server";
 import { addendumLabel } from "@/lib/contract-addenda";
@@ -362,7 +364,6 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
    */
   function loadPortalData() {
     type LinkedRow = { id: string; slug: string; title: string; status: string | null; phase: string | null; is_gallery: boolean | null };
-    const linkedIds = [contract!.gallery_album_id, contract!.selection_album_id].filter(Boolean) as string[];
     // KHÔNG dùng cOwnerId ở đây: hàm này được gọi SỚM (trước dòng khai báo
     // cOwnerId) để chạy song song — đọc biến const trước khai báo là lỗi TDZ,
     // cả cổng hợp đồng của khách trả 500.
@@ -398,9 +399,18 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
         .neq("status", "cancelled")
         .order("appt_date"),
       // Album gắn kèm (album giao khách / chọn ảnh) — xem luật ở dưới.
-      linkedIds.length
-        ? db.from("albums").select("id, slug, title, status, is_gallery, phase").in("id", linkedIds).then((r) => (r.data ?? []) as LinkedRow[])
-        : Promise.resolve([] as LinkedRow[]),
+      // Kèm album thêm cho sự kiện khác. Album CHƯA CÓ ẢNH thì bỏ hẳn: khách chỉ
+      // thấy album khi đã có ảnh để xem.
+      (async () => {
+        const extras = (await listExtraAlbums(db, cId)).rows;
+        const ids = [contract!.gallery_album_id, contract!.selection_album_id, ...extras.map((x) => x.albumId)].filter(Boolean) as string[];
+        if (!ids.length) return { rows: [] as LinkedRow[], extras };
+        const [{ data }, filled] = await Promise.all([
+          db.from("albums").select("id, slug, title, status, is_gallery, phase").eq("owner_id", ownerId).in("id", ids),
+          albumsWithPhotos(db, ids),
+        ]);
+        return { rows: ((data ?? []) as LinkedRow[]).filter((r) => filled.has(r.id)), extras };
+      })(),
       // Free wedding-invitation gift linked to this contract (if the studio made one).
       // Studio TẮT tặng thiệp cho hợp đồng (gift_invitation_off) → khách không thấy
       // thiệp. Thiếu cột (chưa chạy thiep_tuy_chon_hop_dong.sql) thì coi như bật.
@@ -440,7 +450,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
 
   const [
     { data: items }, { data: payments }, { data: milestones }, { data: quoteOptions }, { data: plan }, { data: expenses }, { data: tasks }, { data: products }, { data: appointments },
-    linkedRows, { data: w }, { data: s }, flags, { fl, fo }, addenda, loyaltyRaw,
+    { rows: linkedRows, extras: extraLinks }, { data: w }, { data: s }, flags, { fl, fo }, addenda, loyaltyRaw,
   ] = await (viewP ?? loadPortalData());
 
   // Album giao khách đã gắn (để cổng khách dẫn thẳng tới ảnh). Chỉ tính là ĐÃ
@@ -469,6 +479,12 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
   // không còn hiện cho khách — chỉ còn lại album giai đoạn hoàn thiện. Link file gốc
   // của giai đoạn chọn ảnh được hiện bên trong album hoàn thiện (/album/[slug]).
   if (gallery) selection = null;
+
+  // Album thêm cho sự kiện khác của hợp đồng (đính hôn, lễ cưới…).
+  const extraAlbums = extraLinks.flatMap((x) => {
+    const r = linkedById.get(x.albumId);
+    return r && r.status === "published" ? [{ slug: r.slug, title: x.label, phase: isDeliveryPhase(r) ? "delivery" : "selection" }] : [];
+  });
 
   const wedding: { slug: string; edit_token: string; published: boolean } | null = w
     ? { slug: w.slug, edit_token: w.edit_token, published: w.published }
@@ -645,6 +661,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     products: products ?? [],
     gallery,
     selection,
+    extra_albums: extraAlbums,
     wedding,
     story,
     appointments: appointments ?? [],

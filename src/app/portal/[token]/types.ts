@@ -84,6 +84,8 @@ export type PortalPayload = {
   final_links?: { album_url: string | null; videos: FinalVideo[]; originals_url?: string | null } | null;
   gallery: { slug: string; title: string } | null;
   selection: { slug: string; title: string; phase?: string } | null;
+  /** Album thêm cho sự kiện khác của hợp đồng (`title` = tên sự kiện). */
+  extra_albums?: { slug: string; title: string; phase: string }[];
   wedding: { slug: string; edit_token: string; published: boolean } | null;
   story: { slug: string; edit_token: string; published: boolean } | null;
   /** Tóm tắt kế hoạch cưới (/portal/<token>/ke-hoach); null = hợp đồng không có / chưa mở. */
@@ -91,6 +93,23 @@ export type PortalPayload = {
   planner?: { wedding_date: string | null; done: number; total: number; combo?: boolean } | null;
   plan_locked?: boolean;
 };
+
+/** Một album khách mở được từ cổng: link đúng theo giai đoạn chọn ảnh / đã giao. */
+export type PortalAlbumLink = { href: string; title: string; delivered: boolean };
+
+/** Album chính trước, rồi album của từng sự kiện thêm. Máy chủ đã bỏ album chưa có ảnh. */
+export function portalAlbumLinks(d: Pick<PortalPayload, "gallery" | "selection" | "extra_albums">): PortalAlbumLink[] {
+  const main: PortalAlbumLink[] = d.gallery
+    ? [{ href: `/album/${d.gallery.slug}`, title: d.gallery.title, delivered: true }]
+    : d.selection
+      ? [{ href: `/a/${d.selection.slug}`, title: d.selection.title, delivered: d.selection.phase === "delivery" }]
+      : [];
+  return [...main, ...extraAlbumLinks(d)];
+}
+
+export function extraAlbumLinks(d: Pick<PortalPayload, "extra_albums">): PortalAlbumLink[] {
+  return (d.extra_albums ?? []).map((x) => ({ href: `/${x.phase === "delivery" ? "album" : "a"}/${x.slug}`, title: x.title, delivered: x.phase === "delivery" }));
+}
 
 /* ── Vòng đời hợp đồng theo cách KHÁCH hiểu ─────────────────────────────────
    Stepper 6 bước của bản thiết kế. Mỗi bước suy ra từ dữ liệu thật (giống

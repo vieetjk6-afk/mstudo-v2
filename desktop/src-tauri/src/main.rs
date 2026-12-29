@@ -495,11 +495,34 @@ fn has_control_chars(s: &str) -> bool {
 /// `search-ms:`… những giao thức mở được ứng dụng hệ thống nếu JS bị lợi dụng.
 const EXTERNAL_SCHEMES: &[&str] = &["http", "https"];
 
-/// Giao một địa chỉ web cho Windows mở bằng trình duyệt mặc định.
-///
-/// Dùng `explorer` (không qua `cmd`): Rust truyền tham số thẳng cho
-/// CreateProcess nên KHÔNG có shell để chèn lệnh — trước đây `cmd /C start` cho
-/// phép chèn lệnh qua ký tự `&`, `|`, `>`… nếu URL bị thao túng.
+/// Dùng thẳng ShellExecuteW: KHÔNG qua `cmd` (chèn lệnh được qua `&`, `|`, `>`…)
+/// và KHÔNG qua `explorer <url>` — explorer gặp địa chỉ có `?a=b` thì không nhận
+/// ra là trang web mà mở thư mục Documents (nút "Mở cài đặt trên mstudo").
+#[cfg(target_os = "windows")]
+fn shell_open(url: &str) -> Result<(), String> {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut core::ffi::c_void,
+            op: *const u16,
+            file: *const u16,
+            params: *const u16,
+            dir: *const u16,
+            show: i32,
+        ) -> isize;
+    }
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (op, file) = (wide("open"), wide(url));
+    const SW_SHOWNORMAL: i32 = 1;
+    // SAFETY: hai chuỗi UTF-16 kết thúc bằng 0 và sống tới hết lời gọi; con trỏ còn lại được phép null.
+    let r = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+    };
+    // Tài liệu Windows: giá trị > 32 là thành công.
+    if r > 32 { Ok(()) } else { Err(format!("shell_open_{r}")) }
+}
+
+/// Giao một địa chỉ web cho hệ điều hành mở bằng trình duyệt mặc định.
 fn open_external(url: &str) -> Result<(), String> {
     if has_control_chars(url) {
         return Err("bad_url".to_string());
@@ -511,13 +534,9 @@ fn open_external(url: &str) -> Result<(), String> {
     let target = parsed.as_str().to_string();
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("explorer")
-            .arg(&target)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        return Ok(());
+        return shell_open(&target);
     }
-    // macOS: `open` nhận thẳng tham số (không qua shell) — cùng lý do như explorer.
+    // macOS: `open` nhận thẳng tham số, không qua shell.
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")

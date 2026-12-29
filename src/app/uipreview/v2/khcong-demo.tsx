@@ -112,6 +112,7 @@ function portalData(variant: "active" | "unsigned" | "completed" | "video"): Por
       : null,
     gallery: completed ? { slug: "demo", title: "Bảo Ngọc & Minh Khôi" } : null,
     selection: !completed && !unsigned ? { slug: "demo", title: "Chọn ảnh prewedding", phase: "selection" } : null,
+    extra_albums: unsigned ? [] : [{ slug: "demo", title: "Lễ đính hôn", phase: "delivery" }],
     wedding: { slug: "bao-ngoc-minh-khoi", edit_token: "x", published: true },
     story: null,
     planner: unsigned ? null : { wedding_date: "2027-01-16", done: 6, total: 31 },

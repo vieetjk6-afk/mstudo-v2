@@ -258,7 +258,7 @@ input.sw:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .item { flex-wrap: wrap; }
 .item > div:first-child { flex: 1 1 260px; min-width: 0; }
 .item .item-title, .item .muted, .item .hint { overflow-wrap: anywhere; }
-.item .row-gap { flex-wrap: wrap; justify-content: flex-end; }
+.item .row-gap { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 .select option { background: var(--card); color: var(--ink); }
 input, select, textarea, button { color: inherit; }
 input::placeholder { color: var(--muted); }
@@ -271,6 +271,14 @@ code, .folder-path { color: var(--ink); }
 }
 .list-tools .seg { margin: 0; }
 .list-tools .count { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+/* Album vừa đăng xong: thẻ nổi góc phải, không chặn album kế tiếp. */
+.done-box { position: fixed; right: 18px; bottom: 18px; z-index: 50; width: min(380px, calc(100vw - 36px)); max-height: 60vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.done-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 28px var(--shadow); }
+.done-card.bad { border-color: var(--err-line); }
+.done-card .item-title { overflow-wrap: anywhere; }
+.done-card .muted { overflow-wrap: anywhere; font-size: 13px; }
+.done-card .row-gap { flex-wrap: wrap; margin-top: 8px; }
+.done-x { float: right; margin-left: 8px; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
 .pill { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--soft); color: var(--muted); margin-right: 6px; vertical-align: 1px; }
 .pill.ok { background: var(--ok-bg); color: var(--ok-ink); }
 .pill.warn { background: var(--warn-soft); color: var(--warn-ink); }
