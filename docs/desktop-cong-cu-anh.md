@@ -168,6 +168,8 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - **Album có ảnh mới tới khách** (`albumsWithPhotos`): cổng khách, kế hoạch cưới, chatbot, lời mời / nhắc chọn ảnh, tin báo giao ảnh và nút Gửi Zalo đều bỏ qua album chưa có ảnh.
 - **Sửa “Mở cài đặt trên mstudo” mở ra thư mục**: `explorer <url>` gặp địa chỉ có `?a=b` thì mở Documents; nay dùng `ShellExecuteW`.
 
+**Bổ sung 1.7.1** — link “Sao chép link” / “Mở album” dùng tên miền của studio (`studioHost` trong `GET /api/desktop/local`, cùng luật `getStudioHost`: website đã xuất bản, tên miền riêng đã xác minh → tên miền phụ → mstudo).
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 

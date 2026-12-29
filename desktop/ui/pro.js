@@ -415,7 +415,9 @@
 
   let contractsCache = [];
   const modeOf = (c) => P.effectiveMode(c.id, localState?.overrides, localState?.settings?.linkMode);
-  const albumLink = (a) => (a.slug ? `${cfg.server}/${a.role === "delivery" ? "album" : "a"}/${a.slug}` : `${cfg.server}/dashboard/albums/${a.id}`);
+  // Link gửi khách dùng tên miền của studio (như trên web); chưa có thì địa chỉ mstudo.
+  const clientBase = () => (localState?.studioHost ? `https://${localState.studioHost}` : cfg.server);
+  const albumLink = (a) => (a.slug ? `${clientBase()}/${a.role === "delivery" ? "album" : "a"}/${a.slug}` : `${cfg.server}/dashboard/albums/${a.id}`);
   const shortPath = (p) => { const parts = String(p).split(/[\\/]/).filter(Boolean); return parts.length > 2 ? "…" + (IS_MAC ? "/" : "\\") + parts.slice(-2).join(IS_MAC ? "/" : "\\") : p; };
   const fmtAt = (t) => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
   /** Nhãn trạng thái + một dòng chi tiết ngắn cho mỗi hợp đồng. */
