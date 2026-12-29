@@ -38,6 +38,12 @@ function albumSnapshot(v: FakeVariant) {
       readiness,
       selectionAlbumId: null,
       galleryAlbumId: null,
+      extrasReady: true,
+      events: ["Lễ đính hôn", "Lễ cưới"],
+      extras: [
+        { id: "al-dh", label: "Lễ đính hôn", title: "Lễ đính hôn · Lan Phương", slug: "dinh-hon", status: "published", phase: "selection", photoCount: 212, deliveryPhotos: 0, sources: [] },
+        { id: "al-tt", label: "Tiệc tối", title: "Tiệc tối · Lan Phương", slug: "tiec-toi", status: "published", phase: "selection", photoCount: 0, deliveryPhotos: 0, sources: [] },
+      ],
       album: {
         id: "al-demo",
         title: "Cưới Lan Phương & Minh Quân — Đà Lạt",

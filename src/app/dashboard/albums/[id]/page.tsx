@@ -1,3 +1,4 @@
+import { extraAlbumContract } from "@/lib/contract-extra-albums";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -112,12 +113,15 @@ export default async function AlbumEditPage(
   const plan = owner ? effectivePlan(owner.plan, owner.plan_expires_at) : "free";
   const studioName = (owner?.full_name ?? "").trim() || "Studio";
   const linkedContract = linkedRows?.[0] ?? null;
+  // Album thêm cho sự kiện khác của hợp đồng: chỉ cần khách nào để gửi Zalo; số
+  // ảnh in, ghép layout vẫn chỉnh ngay tại album như album lẻ.
+  const extraContractId = linkedContract ? null : await extraAlbumContract(supabase, ownerId, params.id);
 
   // Đợt hai — chỉ cần hợp đồng / chủ album vừa đọc ở trên, chạy song song.
   const twinId = linkedContract?.selection_album_id === params.id ? linkedContract?.gallery_album_id : null;
   const [contractRes, twinRes, { data: catRows }] = await Promise.all([
-    linkedContract?.id
-      ? docHopDongCuaAlbum(supabase, linkedContract.id as string)
+    linkedContract?.id || extraContractId
+      ? docHopDongCuaAlbum(supabase, (linkedContract?.id as string | undefined) ?? (extraContractId as string))
       : Promise.resolve({ data: null }),
     twinId
       ? Promise.resolve(supabase.from("albums").select("id, slug, title, status, phase, is_gallery").eq("id", twinId).maybeSingle())
@@ -140,6 +144,7 @@ export default async function AlbumEditPage(
   let linkedInfo: LinkedContractInfo | null = null;
   // Số ảnh in hợp đồng tặng (migrations/anh_in_tang.sql) — đọc từ cùng select("*").
   let printQuota = 0;
+  if (!linkedContract?.id && contractRes.data) contractZaloName = (contractRes.data as { zalo_name?: string | null }).zalo_name ?? null;
   if (linkedContract?.id) {
     const z = contractRes.data;
     const zr = z as { zalo_name?: string | null; code?: string | null; title?: string | null; status?: string | null; album_mode?: unknown } | null;
@@ -235,7 +240,7 @@ export default async function AlbumEditPage(
       studioName={studioName}
       studioHost={ownerHost}
       studioCats={studioCats}
-      contractId={linkedContract?.id ?? null}
+      contractId={linkedContract?.id ?? extraContractId}
       linkedContract={linkedInfo}
       deliveryTwin={deliveryTwin}
       clientPhone={linkedContract?.client_phone ?? null}

@@ -1074,7 +1074,7 @@ export function useContractEditor(props: ContractEditorProps) {
       if (!res.ok) { toast(`Lỗi: ${data?.error || res.status}`); return; }
       applyAlbumIds(data);
       setDeliveryDone(true);
-      toast("Đã chuyển sang giai đoạn Giao khách");
+      toast(data?.noPhotos ? "Đã chuyển sang giai đoạn Giao khách · album chưa có ảnh nên chưa báo khách" : "Đã chuyển sang giai đoạn Giao khách");
       router.refresh();
     } catch {
       toast("Lỗi mạng, thử lại nhé.");

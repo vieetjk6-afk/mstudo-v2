@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, FolderOpen, ImagePlus, PackageCheck, Plus, RefreshCw } from "lucide-react";
 import AlbumModePicker, { type AlbumModeStatus } from "@/components/AlbumModePicker";
+import ContractExtraAlbums, { type ExtraAlbumsProps } from "./ContractExtraAlbums";
 import { ALBUM_MODE_LABEL, needsDesktopWarning, readinessHints, type AlbumMode } from "@/lib/album-mode";
 
 export type AlbumSource = { id: string; name: string; url: string; stage: "selection" | "delivery" };
@@ -31,6 +32,10 @@ export type AlbumModeSnapshot = {
   album: AlbumInfo | null;
   /** Album giao khách riêng (nếu có). */
   gallery?: AlbumInfo | null;
+  /** Album thêm cho sự kiện khác (đính hôn, lễ cưới…); extrasReady = false: chưa chạy migration. */
+  extras?: (AlbumInfo & { label: string })[];
+  extrasReady?: boolean;
+  events?: string[];
 };
 type Snapshot = AlbumModeSnapshot;
 
@@ -42,7 +47,7 @@ export type ContractAlbumModeProps = {
   onModeChange?: (m: AlbumMode | null) => void;
   onDelivered?: () => void;
   toast: (m: string) => void;
-};
+} & ExtraAlbumsProps;
 
 /** Câu hỏi lại trước khi bỏ album mặc định (desktop) sang nhập link riêng. */
 export const ALBUM_MODE_MANUAL_CONFIRM =
@@ -108,7 +113,7 @@ export function useContractAlbumMode({ contractId, status, onAlbumIds, onModeCha
       apply(d as Snapshot);
       if (d?.delivered) onDelivered?.();
       const syncNote = typeof d?.total === "number" ? ` · ${d.total} ảnh/video${d.errors?.length ? ` · ${d.errors.join("; ")}` : ""}` : "";
-      if (okMsg) toast(okMsg + syncNote + (d?.delivered ? " · đã chuyển sang giao khách" : ""));
+      if (okMsg) toast(okMsg + syncNote + (d?.delivered ? " · đã chuyển sang giao khách" : "") + (d?.noPhotos ? " · album chưa có ảnh nên chưa báo khách" : ""));
       router.refresh();
       return true;
     } catch {
@@ -139,7 +144,8 @@ export function useContractAlbumMode({ contractId, status, onAlbumIds, onModeCha
  */
 export default function ContractAlbumModeCard(props: ContractAlbumModeProps) {
   const { contractId, onDelivered } = props;
-  const { snap, setSnap, loadErr, busy, selUrl, setSelUrl, delUrl, setDelUrl, post, applyMode, modeNeedsConfirm } = useContractAlbumMode(props);
+  const h = useContractAlbumMode(props);
+  const { snap, setSnap, loadErr, busy, selUrl, setSelUrl, delUrl, setDelUrl, post, applyMode, modeNeedsConfirm } = h;
 
   async function setMode(m: AlbumMode) {
     if (!snap || m === snap.mode) return;
@@ -365,6 +371,9 @@ export default function ContractAlbumModeCard(props: ContractAlbumModeProps) {
           )}
         </div>
       )}
+      <div className="mt-4">
+        <ContractExtraAlbums {...props} h={h} />
+      </div>
     </div>
   );
 }

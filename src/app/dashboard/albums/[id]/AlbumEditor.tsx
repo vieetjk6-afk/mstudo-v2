@@ -160,7 +160,8 @@ function AlbumEditorV1({
           <ShareButton path={clientLink} title={form.title} className="act-btn" message={albumShareMessage(clientName || album.client_name, clientLink)} />
           {/* Ô nhập số điện thoại + nút gửi nên chiếm cả hàng trên điện thoại,
               nhồi vào nửa hàng thì ô nhập chỉ còn vài chục pixel. */}
-          <div className="col-span-2 min-[820px]:col-auto">
+          {/* Album chưa có ảnh thì chưa gửi khách. */}
+          {(photosLoading || photos.length > 0) && <div className="col-span-2 min-[820px]:col-auto">
             <ZaloSendButton
               phone={clientPhone || album.client_phone}
               name={clientName || album.client_name}
@@ -173,7 +174,7 @@ function AlbumEditorV1({
               className="act-btn act-btn-auto flex-1"
               message={albumShareMessage(clientName || album.client_name, clientLink)}
             />
-          </div>
+          </div>}
           <button onClick={() => setTab("sources")} className="act-btn act-btn-primary">
             <Plus size={16} /> Tải thêm ảnh
           </button>

@@ -12,7 +12,7 @@
 
 const invoke = window.__TAURI__.core.invoke;
 
-const APP_VERSION = "1.6.0"; // giữ khớp với src-tauri/tauri.conf.json
+const APP_VERSION = "1.7.0"; // giữ khớp với src-tauri/tauri.conf.json
 
 // ─── Cấu hình (localStorage) ─────────────────────────────────────────────────
 const cfg = JSON.parse(localStorage.getItem("cfg") || "{}");
@@ -1120,7 +1120,7 @@ async function checkUpdate(manual = false) {
 function appBusy() {
   // Công cụ ảnh đang chép thẻ / xuất RAW cũng tính là bận — cập nhật giữa chừng
   // là cắt ngang một đợt chép thẻ nhớ.
-  return busy("sync") || busy("export") || busy("drive") || !!(window.toolsBusy && window.toolsBusy());
+  return busy("sync") || busy("export") || busy("drive") || !!(window.toolsBusy && window.toolsBusy()) || !!(window.publishBusy && window.publishBusy());
 }
 async function runSelfUpdate(auto = false) {
   if (!_updateUrl) return;

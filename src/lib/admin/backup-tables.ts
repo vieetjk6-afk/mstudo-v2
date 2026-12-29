@@ -42,6 +42,7 @@ export const BACKUP_TABLES = [
   "studio_bookings",
   "studio_contracts",
   "contract_addenda",
+  "contract_albums",
   "studio_events",
   "contract_items",
   "contract_crew",

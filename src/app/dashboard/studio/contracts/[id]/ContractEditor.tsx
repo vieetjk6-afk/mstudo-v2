@@ -1676,6 +1676,10 @@ function ContractEditorV1(props: ContractEditorProps) {
                 onAlbumIds={applyAlbumIds}
                 onModeChange={setAlbumMode}
                 onDelivered={() => setDeliveryDone(true)}
+                albumOptions={[...selectionAlbums, ...galleries]}
+                studioHost={studioHost}
+                clientName={f.client_name}
+                clientPhone={f.client_phone}
               />
               <div className="card p-6">
                 <h2 className="mb-4 font-serif text-lg font-medium">Album khách hàng &amp; hạn giao</h2>

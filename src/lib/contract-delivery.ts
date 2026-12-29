@@ -8,6 +8,7 @@ import { escapeHtml } from "@/lib/html-escape";
 import { studioUrl } from "@/lib/hosts";
 import { getStudioHost } from "@/lib/studio-site";
 import { resolveDeliveredAlbum } from "@/lib/contract-album";
+import { albumsWithPhotos } from "@/lib/contract-extra-albums";
 
 /**
  * Chốt giai đoạn GIAO KHÁCH của hợp đồng — điểm gọi CHUNG cho web (đổi trạng
@@ -29,7 +30,7 @@ export async function deliverContractIfReady(
   ownerId: string,
   contractId: string,
   opts?: { force?: boolean; notifyExisting?: boolean; portalOnComplete?: boolean }
-): Promise<DeliveryAlbumResult & { portalSent?: boolean }> {
+): Promise<DeliveryAlbumResult & { portalSent?: boolean; noPhotos?: boolean }> {
   let res: DeliveryAlbumResult = { album: false, created: false, waiting: false };
   let driveOk = true;
   try {
@@ -49,22 +50,24 @@ export async function deliverContractIfReady(
     }
   }
   if (!driveOk || portalSent) return { ...res, portalSent };
+  let noPhotos = false;
   if (res.created || (res.album && opts?.notifyExisting)) {
     try {
-      await notifyDeliveryReady(ownerId, contractId);
+      noPhotos = (await notifyDeliveryReady(ownerId, contractId)) === "no_photos";
     } catch {
       /* Zalo lỗi không được chặn việc giao khách */
     }
   }
-  return { ...res, portalSent };
+  return { ...res, portalSent, noPhotos };
 }
 
 /**
  * Báo khách "ảnh đã sẵn sàng" kèm link album — đúng MỘT lần cho mỗi hợp đồng
  * (chống trùng bằng chính lịch sử tin đã gửi, vì hàm này được gọi từ nhiều lối:
  * đổi trạng thái trên web, app desktop, cron hằng ngày).
+ * Album CHƯA CÓ ẢNH thì không gửi (trả "no_photos") — khách không nhận album rỗng.
  */
-async function notifyDeliveryReady(ownerId: string, contractId: string): Promise<void> {
+async function notifyDeliveryReady(ownerId: string, contractId: string): Promise<void | "no_photos"> {
   const db = createAdminClient();
   const since = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
   const { data: sent } = await db
@@ -97,6 +100,7 @@ async function notifyDeliveryReady(ownerId: string, contractId: string): Promise
     selection: c.selection_album_id ? byId.get(c.selection_album_id) : null,
   })?.album;
   if (!al?.slug) return;
+  if (!(await albumsWithPhotos(db, [al.id])).has(al.id)) return "no_photos";
 
   const { data: owner } = await db.from("profiles").select("full_name").eq("id", ownerId).maybeSingle();
   // Domain riêng của studio cho link album gửi khách.

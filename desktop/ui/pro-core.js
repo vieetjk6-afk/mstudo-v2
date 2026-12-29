@@ -404,11 +404,56 @@
     return run;
   }
 
+  /**
+   * Hàng đợi đăng album: MỖI LÚC MỘT album (hai lượt cùng chạy sẽ đăng trùng ảnh),
+   * album thêm sau tự chạy khi album trước xong — kể cả khi album trước lỗi / bị dừng.
+   * `add` cùng `key` đang chờ sẵn → dùng chung lượt đó. `drop` = bỏ khỏi hàng chờ
+   * (lời hứa của lượt đó trả về undefined).
+   */
+  function publishQueue(notify = () => {}) {
+    // Vẽ giao diện hỏng không được làm kẹt hàng đợi.
+    const onChange = () => { try { notify(); } catch (e) { console.warn("hàng đợi đăng album", e); } };
+    const waiting = [];
+    let cur = null;
+    const pump = async () => {
+      while (waiting.length) {
+        cur = waiting.shift();
+        onChange();
+        try { cur.resolve(await cur.fn()); } catch (e) { cur.reject(e); }
+        // Không nhường lượt ở đây: album kế nhận chỗ ngay, lượt tự đăng không chen vào được.
+      }
+      cur = null;
+      onChange();
+    };
+    return {
+      add(key, label, fn) {
+        const same = waiting.find((j) => j.key === key);
+        if (same) return same.promise;
+        const job = { key, label, fn };
+        job.promise = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });
+        waiting.push(job);
+        if (cur) onChange(); else pump();
+        return job.promise;
+      },
+      drop(key) {
+        const i = waiting.findIndex((j) => j.key === key);
+        if (i < 0) return false;
+        waiting.splice(i, 1)[0].resolve(undefined);
+        onChange();
+        return true;
+      },
+      /** "run" = đang đăng, "wait" = đang chờ, "" = không có trong hàng. */
+      state: (key) => (waiting.some((j) => j.key === key) ? "wait" : cur && cur.key === key ? "run" : ""),
+      busy: () => !!cur,
+      waiting: () => waiting.length,
+    };
+  }
+
   /** Kiểu link hiệu lực của một hợp đồng. */
   function effectiveMode(contractId, overrides, def) {
     const o = (overrides || []).find((x) => x.contract_id === contractId);
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

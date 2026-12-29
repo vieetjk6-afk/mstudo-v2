@@ -13,6 +13,7 @@ import {
   type ContractForDrive,
 } from "@/lib/studio-drive";
 import { extractFileId, extractFolderId } from "@/lib/drive";
+import { addExtraAlbum, EXTRA_ERROR, listExtraAlbums, removeExtraAlbum } from "@/lib/contract-extra-albums";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
 import { isDeliveryPhase } from "@/lib/album-phase";
 import { isMissingColumn } from "@/lib/missing-column";
@@ -38,6 +39,8 @@ export const maxDuration = 60;
  *   POST { contractId, action: "create_album" }        (thư mục hợp đồng trên Drive / album trống)
  *   POST { contractId, action: "add_link", stage, url } (dán link Drive; chưa có album thì tạo)
  *   POST { contractId, action: "deliver" }              (chuyển album sang giao khách)
+ *   POST { contractId, action: "extra_add", label, url? | albumId? }  (thêm album cho sự kiện khác)
+ *   POST { contractId, action: "extra_remove", albumId } (gỡ album thêm; album vẫn còn)
  *
  * Quyền: cùng luật đổi trạng thái hợp đồng (/api/studio/contract-status) — chủ
  * studio và nhân viên; nhân viên thường chỉ hợp đồng được giao, quản lý chi
@@ -103,8 +106,23 @@ async function albumInfo(db: ReturnType<typeof createAdminClient>, albumId: stri
 
 async function snapshot(profile: Ctx, db: ReturnType<typeof createAdminClient>, contractId: string) {
   const { data: c } = await db.from("studio_contracts").select("*").eq("id", contractId).maybeSingle();
-  const readiness = await albumModeReadiness(profile.id as string, profile.studioTier === "full");
+  const [readiness, extra, { data: events }] = await Promise.all([
+    albumModeReadiness(profile.id as string, profile.studioTier === "full"),
+    listExtraAlbums(db, contractId),
+    db.from("studio_events").select("title").eq("contract_id", contractId).eq("owner_id", profile.id).order("event_date"),
+  ]);
+  const extras = await Promise.all(
+    extra.rows.map(async (x) => {
+      const a = await albumInfo(db, x.albumId);
+      return a ? { ...a, label: x.label } : null;
+    })
+  );
   return {
+    /** Album thêm cho sự kiện khác; extrasReady = false khi chưa chạy migration. */
+    extras: extras.filter((x) => !!x),
+    extrasReady: extra.ready,
+    /** Tên các sự kiện của hợp đồng — gợi ý khi đặt tên album thêm. */
+    events: [...new Set([c?.event_label as string | null, ...(events ?? []).map((e) => e.title as string)].map((x) => (x ?? "").trim()).filter(Boolean))],
     mode: normalizeAlbumMode(c?.album_mode),
     // Cột chưa có (chưa chạy migration) → màn hợp đồng ẩn nút đổi chế độ.
     migrated: !!c && "album_mode" in c,
@@ -136,6 +154,8 @@ export async function POST(req: Request) {
     mode?: string;
     stage?: string;
     url?: string;
+    label?: string;
+    albumId?: string;
   };
   const r = await loadContract(profile, body.contractId, true);
   if ("error" in r) return r.error;
@@ -249,6 +269,25 @@ export async function POST(req: Request) {
     });
   }
 
+  // ── Album thêm cho sự kiện khác (đính hôn + đám cưới = hai album) ───────
+  if (body.action === "extra_add") {
+    const url = (body.url ?? "").trim();
+    if (!body.albumId && !extractFolderId(url) && !extractFileId(url)) {
+      return NextResponse.json({ error: "Link không phải link Google Drive (thư mục hoặc ảnh)." }, { status: 400 });
+    }
+    const x = await addExtraAlbum(db, ownerId, contract.id, { label: body.label ?? "", albumId: body.albumId || undefined });
+    if ("error" in x) return NextResponse.json({ error: EXTRA_ERROR[x.error] ?? x.error }, { status: 400 });
+    const a = body.albumId ? null : await addContractAlbumLink(ownerId, x.albumId, url, "selection");
+    // Album đã tạo mà link chưa vào: vẫn trả danh sách mới để studio thấy album và dán lại.
+    const sync = a ? (a.ok ? { total: a.total, errors: a.errors } : { total: 0, errors: [`chưa thêm được link: ${a.error}`] }) : {};
+    return NextResponse.json({ ok: true, ...sync, ...(await snapshot(profile, db, contract.id)) });
+  }
+  if (body.action === "extra_remove") {
+    const ok = !!body.albumId && (await removeExtraAlbum(db, ownerId, contract.id, body.albumId));
+    if (!ok) return NextResponse.json({ error: EXTRA_ERROR.not_found }, { status: 404 });
+    return NextResponse.json({ ok: true, ...(await snapshot(profile, db, contract.id)) });
+  }
+
   // ── Chuyển album sang giao khách ───────────────────────────────────────
   if (body.action === "deliver") {
     const d = await deliverContractIfReady(ownerId, contract.id, { force: true, notifyExisting: true });
@@ -263,7 +302,7 @@ export async function POST(req: Request) {
               : `Chưa chuyển được sang giao khách${d.reason ? ` (${d.reason})` : ""}.`;
       return NextResponse.json({ error: msg, reason: d.reason ?? null }, { status: 400 });
     }
-    return NextResponse.json({ ok: true, delivered: true, ...(await snapshot(profile, db, contract.id)) });
+    return NextResponse.json({ ok: true, delivered: true, noPhotos: !!d.noPhotos, ...(await snapshot(profile, db, contract.id)) });
   }
 
   return NextResponse.json({ error: "bad_request" }, { status: 400 });

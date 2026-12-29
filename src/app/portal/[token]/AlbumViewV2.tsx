@@ -13,7 +13,7 @@ import { thiepUrl } from "@/lib/hosts";
 import PortalPhotoGridV2 from "./PortalPhotoGridV2";
 import PortalVideosV2 from "./PortalVideosV2";
 import type { GridPhoto } from "./PortalPhotoGrid";
-import type { PortalPayload } from "./types";
+import { extraAlbumLinks, portalAlbumLinks, type PortalPayload } from "./types";
 import { sharePortalPage, useAlbumContent, usePortalRating } from "./usePortal";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -46,11 +46,10 @@ export default function AlbumViewV2({
 
 /* ── Đang thực hiện: chọn ảnh, album đã giao, link hoàn thiện ───────────── */
 function ActiveMedia({ token, data }: { token: string; data: PortalPayload }) {
-  const delivered = !!data.gallery || data.selection?.phase === "delivery";
-  const albumHref = data.gallery ? `/album/${data.gallery.slug}` : data.selection ? `/a/${data.selection.slug}` : null;
+  const albums = portalAlbumLinks(data);
   const fl = data.final_links;
 
-  if (!albumHref && !fl) {
+  if (!albums.length && !fl) {
     return (
       <Card>
         <Empty
@@ -65,15 +64,15 @@ function ActiveMedia({ token, data }: { token: string; data: PortalPayload }) {
 
   return (
     <Stack>
-      {albumHref && (
-        <Card>
+      {albums.map(({ href, title, delivered }) => (
+        <Card key={href}>
           <div className="flex items-start gap-3">
             <span className="v2-section-icon" style={{ width: 44, height: 44, borderRadius: 13 }}>
               <Images size={21} />
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-[16px] font-semibold">Ảnh của bạn</h3>
+                <h3 className="text-[16px] font-semibold">{albums.length > 1 ? title : "Ảnh của bạn"}</h3>
                 <Badge tone={delivered ? "green" : "amber"} dot>{delivered ? "Album đã giao" : "Đang chờ bạn chọn ảnh"}</Badge>
               </div>
               <p className="mt-1 text-[13.5px]" style={{ color: "var(--tx2)", textWrap: "pretty" }}>
@@ -83,11 +82,11 @@ function ActiveMedia({ token, data }: { token: string; data: PortalPayload }) {
               </p>
             </div>
           </div>
-          <Link href={albumHref} className={btn("primary", "lg", "mt-4 w-full sm:w-auto")}>
+          <Link href={href} className={btn("primary", "lg", "mt-4 w-full sm:w-auto")}>
             <Images size={17} /> {delivered ? "Mở album của bạn" : "Chọn ảnh của bạn"} <ArrowRight size={16} />
           </Link>
         </Card>
-      )}
+      ))}
 
       {fl && (
         <Section title="Sản phẩm hoàn thiện" desc="Studio đã gửi — bấm để mở hoặc tải về." icon={Sparkles} actions={<Badge tone="green">Đã sẵn sàng</Badge>} flush>
@@ -131,6 +130,7 @@ function DeliveredAlbum({
     [photos, folder],
   );
   const share = () => sharePortalPage(c.client_name || c.title, toast);
+  const extras = extraAlbumLinks(data);
   const coverSrc = imgSrc && photos[0] && !album?.cover_url ? imgSrc(photos[0], 1600) : cover;
 
   return (
@@ -249,6 +249,14 @@ function DeliveredAlbum({
             )}
           </div>
         </>
+      )}
+
+      {extras.length > 0 && (
+        <Section title="Album khác của hợp đồng" icon={Images} flush>
+          {extras.map((x) => (
+            <LinkRow key={x.href} href={x.href} icon={Images} title={x.title} sub={x.delivered ? "Mở để xem và tải về" : "Đang chờ bạn chọn ảnh"} />
+          ))}
+        </Section>
       )}
 
       {/* ── Đánh giá ─────────────────────────────────────────────────────── */}

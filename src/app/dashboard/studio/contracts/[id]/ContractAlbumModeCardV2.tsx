@@ -7,6 +7,7 @@ import AlbumModePicker from "@/components/AlbumModePicker";
 import { Badge, Callout, Field, Section, btn, iconBtn, inputCls } from "@/components/v2/kit";
 import { Modal } from "@/components/v2/kit-client";
 import { ALBUM_MODE_LABEL, needsDesktopWarning, readinessHints, type AlbumMode } from "@/lib/album-mode";
+import ContractExtraAlbums from "./ContractExtraAlbums";
 import { ALBUM_FROM_FOLDER_HINT, ALBUM_MODE_MANUAL_CONFIRM, LOCAL_ALBUM_HINT, useContractAlbumMode, type AlbumSource, type ContractAlbumModeProps } from "./ContractAlbumModeCard";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -238,6 +239,7 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
                 )}
               </>
             ))}
+          <ContractExtraAlbums {...props} h={h} v2 />
         </div>,
         snap.mode ? (
           <>

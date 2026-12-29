@@ -8,7 +8,7 @@ import { fmtDate } from "@/lib/date";
 import PortalPhotoGrid from "./PortalPhotoGrid";
 import PortalVideos from "./PortalVideos";
 import { BG, CARD, DIM, LINE } from "./dark";
-import type { PortalPayload } from "./types";
+import { extraAlbumLinks, type PortalPayload } from "./types";
 import { thiepUrl } from "@/lib/hosts";
 import { sharePortalPage, useAlbumContent, usePortalRating } from "./usePortal";
 
@@ -188,6 +188,9 @@ export default function AlbumView({
                   sub={`${photos.length} ảnh · mở album để chọn và tải về`}
                 />
                 )}
+                {extraAlbumLinks(data).map((x) => (
+                  <FileRow key={x.href} href={x.href} icon={Images} title={x.title} sub={x.delivered ? "Mở để xem và tải về" : "Đang chờ bạn chọn ảnh"} />
+                ))}
                 {album && albumVideos.length > 0 && (
                   <FileRow
                     href={`/album/${album.slug}`}
