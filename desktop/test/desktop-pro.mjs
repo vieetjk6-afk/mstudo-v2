@@ -291,7 +291,15 @@ check("tải về: nối tiếp file .mstudo-part bằng Range", /mstudo-part/.t
 check("tải lên đi qua bộ giới hạn tốc độ", /uplimit::wait\(/.test(mainRs) && /fn set_upload_limit/.test(mainRs), true);
 check("hàng đợi Drive lưu qua lần mở app", /drvQueues/.test(djs) && /resumeQueue/.test(djs), true);
 check("đồng bộ tự động hoãn file lớn ngoài giờ", /window\.deferBig\(p\.size/.test(rd("../ui/app.js")) && /window\.deferBig = /.test(djs), true);
-check("ảnh thu nhỏ: ghi lại sau mỗi đợt (mất điện không làm lại)", /thumbs\[key\] = known; saveThumbs\(thumbs\)/.test(rd("../ui/pro.js")), true);
+check("ảnh thu nhỏ: ghi lại sau mỗi đợt (mất điện không làm lại)", /await saveKnown\(key, known\);\n        if \(localStop/.test(rd("../ui/pro.js")), true);
+{
+  const pro = rd("../ui/pro.js"), rs = rd("../src-tauri/src/main.rs");
+  check("sổ ảnh nhỏ nằm ở IndexedDB, không bị đầy như localStorage", /indexedDB\.open\("mstudo-thumbs"/.test(pro) && !/saveThumbs|loadThumbs/.test(pro), true);
+  check("không mở được thư mục → báo lỗi, không đăng danh sách rỗng", /if \(sc\.sub \|\| strict\) throw new Error/.test(pro), true);
+  check("đợt hỏng không chặn đợt sau", /catch \(e\) \{ console\.warn\("chuẩn bị ảnh nhỏ", e\); \}/.test(pro) && /catch_unwind\(std::panic::AssertUnwindSafe\(\|\| work\(j/.test(rs), true);
+  check("album đăng dở: mở lại app làm tiếp như bấm tay", /publishContract\(c, !!cfg\.local\.unfinished\["c:" \+ c\.id\]\)/.test(pro), true);
+  check("còn ảnh chưa tải được → chưa chốt chữ ký", /sig: again\.again \? "" : sig/.test(pro) && /sig: retry \|\| again\.again \? "" : sig/.test(pro), true);
+}
 
 // ─── Khách chọn xong → gom ảnh cho thợ chỉnh ──────────────────────────────────
 await import(pathToFileURL(resolve(dir, "../ui/tools-core.js")).href);
