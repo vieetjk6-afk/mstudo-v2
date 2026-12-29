@@ -1159,7 +1159,10 @@ fn run_media_jobs(
                 let r = if MEDIA_CANCEL.load(Ordering::Relaxed) {
                     MediaJobResult { src: j.src.clone(), status: "error", dest: String::new(), error: "cancelled".into(), width: 0, height: 0 }
                 } else {
-                    work(j, &mut |b| emit(&j.name, b, false))
+                    // Ảnh hỏng làm bộ giải mã gãy (panic) chỉ tính là MỘT ảnh lỗi, không kéo cả đợt chết theo.
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(j, &mut |b| emit(&j.name, b, false)))).unwrap_or_else(|_| MediaJobResult {
+                        src: j.src.clone(), status: "error", dest: String::new(), error: "bad_file".into(), width: 0, height: 0,
+                    })
                 };
                 bytes_done.fetch_add(fs::metadata(&j.src).map(|m| m.len()).unwrap_or(0), Ordering::Relaxed);
                 done.fetch_add(1, Ordering::Relaxed);
