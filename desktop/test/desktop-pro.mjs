@@ -196,6 +196,7 @@ check("tự đăng định kỳ nhường lượt đăng tay", /localBusy \|\| q
   check("hàng đợi: lần lượt từng album, không trùng", [log, peak, idleBetween, q.busy()], [["a", "b", "c"], 1, false, false]);
   console.warn = warn;
 }
+check("link album dùng tên miền của studio", /a\.slug \? `\$\{clientBase\(\)\}\//.test(pjs) && /studioHost: await getStudioHost\(db, auth\.ownerId\)/.test(rd("../../src/app/api/desktop/local/route.ts")), true);
 check("đăng xong hiện nút sao chép link, album chưa có ảnh thì không", /"Sao chép link"/.test(pjs) && /f && f\.count \?/.test(pjs) && /\(a\.matched \?\? a\.count\) > 0/.test(pjs), true);
 {
   const au = rd("../../src/lib/desktop/auth.ts");

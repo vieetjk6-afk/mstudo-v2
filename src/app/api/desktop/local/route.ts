@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDesktopOwner, studioDriveAllowed } from "@/lib/desktop/auth";
+import { getStudioHost } from "@/lib/studio-site";
 import { adminDriveConnected } from "@/lib/mstudo-drive";
 import { LOCAL_PORT, loadStudioLocal, missingTable, publicSettings, tunnelConfigured } from "@/lib/local-album";
 
@@ -30,6 +31,8 @@ export async function GET(req: Request) {
     tunnelConfigured: tunnelConfigured(),
     thumbDrive: await adminDriveConnected().catch(() => false),
     port: LOCAL_PORT,
+    // Tên miền gửi khách của studio (riêng / tên miền phụ); null = dùng địa chỉ mstudo.
+    studioHost: await getStudioHost(db, auth.ownerId).catch(() => null),
     settings: driveAllowed ? settings : { ...settings, driveSync: false, linkMode: "local" },
     driveAllowed,
     isMain: !!row?.device_id && row.device_id === auth.deviceId,
