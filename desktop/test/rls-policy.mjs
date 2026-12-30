@@ -180,8 +180,19 @@ for (const p of vtPolicies) {
 // 5e. File này phải chạy CUỐI: nó thay policy và hàm mà các file trước tạo.
 const build = readFileSync(new URL("build-setup-all.mjs", SUPA), "utf8");
 const order = build.slice(build.indexOf("const ORDER = ["), build.indexOf("];", build.indexOf("const ORDER = [")));
-const cuoi = [...order.matchAll(/\["([^"]+)"/g)].pop()?.[1];
-ok(`${VAI_TRO} đứng cuối ORDER`, cuoi === VAI_TRO, `đang cuối: ${cuoi}`);
+const thuTu = [...order.matchAll(/^\s*\["([^"]+)"/gm)].map((m) => m[1]);
+const viTri = thuTu.indexOf(VAI_TRO);
+ok(`${VAI_TRO} có trong ORDER`, viTri > 0);
+// File thêm sau vẫn được, miễn là không ghi đè policy / hàm vai trò của file này.
+const deLen = new RegExp(
+  `policy\\s+(if exists\\s+)?\\w+\\s+on\\s+public\\.(${[...HO_HOP_DONG, "contract_reschedules", "contract_addenda"].join("|")})\\b` +
+    "|function public\\.(is_studio_member|studio_scope_owner|studio_my_branch|studio_my_product_contracts|guard_contract_cancel|guard_contract_crew_accountant)\\s*\\([^)]*\\)\\s*returns",
+  "i"
+);
+for (const f of thuTu.slice(viTri + 1)) {
+  const m = readFileSync(new URL(f, SUPA), "utf8").match(deLen);
+  ok(`${f} (chạy sau) không ghi đè luật vai trò hợp đồng`, !m, `đụng: ${m?.[0]}`);
+}
 
 console.log(fail ? `\n${fail} kiểm thử HỎNG` : "\nTất cả kiểm thử đạt");
 process.exit(fail ? 1 : 0);

@@ -71,6 +71,17 @@ export default async function QuoteClientPage(props: { params: Promise<{ token: 
       : Promise.resolve({ data: null }),
   ]);
 
+  // SĐT khách là "mật khẩu" mở hợp đồng (/c/<token>), mà link hợp đồng hiện ngay
+  // trên trang này sau khi chốt. Gửi cả hai xuống trình duyệt thì ai được chuyển
+  // tiếp link báo giá cũng mở được hợp đồng → chốt rồi là thôi gửi thông tin liên
+  // hệ. Ghi chú nội bộ của studio thì không bao giờ gửi.
+  const settled = !!quote.contract_id || quote.status === "accepted" || quote.status === "converted";
+  const clientQuote = {
+    ...quote,
+    note: null,
+    ...(settled ? { client_phone: null, client_email: null, client_facebook: null } : {}),
+  };
+
   // Photographers (booking tier) don't have the contract feature, so we hide
   // the "tự động tạo hợp đồng" checkbox for their quotes.
   const studioCanContract = owner
@@ -82,7 +93,7 @@ export default async function QuoteClientPage(props: { params: Promise<{ token: 
 
   return (
     <View
-      quote={quote as StudioQuote}
+      quote={clientQuote as StudioQuote}
       initialItems={(items ?? []) as QuoteItem[]}
       initialAdjustments={(adjustments ?? []) as QuoteAdjustment[]}
       studioName={brand.name}

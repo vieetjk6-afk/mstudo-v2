@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { driveImageUrlOrNull } from "@/lib/mstudo-drive";
 import { sendPushToOwner } from "@/lib/push";
 import { limitByIpDurable } from "@/lib/rate-limit";
+import { sniffImageType } from "@/lib/upload-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -41,23 +42,26 @@ export async function POST(req: NextRequest, props: { params: Promise<{ token: s
 
   let proofUrl: string | null = null;
   if (file) {
-    if (!file.type.startsWith("image/")) return NextResponse.json({ error: "not_image" }, { status: 400 });
     if (file.size > 3 * 1024 * 1024) return NextResponse.json({ error: "too_large" }, { status: 400 });
-    // Đuôi file suy từ MIME đã kiểm, KHÔNG lấy từ tên file khách gửi lên.
+    // Kiểm bằng nội dung thật, KHÔNG tin file.type (SVG cũng là "image/…" mà chứa
+    // được mã lệnh). Đuôi file cũng suy từ đó, không lấy từ tên file khách gửi.
+    const buf = Buffer.from(await file.arrayBuffer());
+    const mime = sniffImageType(buf);
+    if (!mime) return NextResponse.json({ error: "not_image" }, { status: 400 });
     const EXT: Record<string, string> = {
       "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic",
+      "image/avif": "avif", "image/bmp": "bmp", "image/tiff": "tiff",
     };
-    const ext = EXT[file.type] ?? "jpg";
-    const buf = Buffer.from(await file.arrayBuffer());
+    const ext = EXT[mime] ?? "jpg";
     // Ưu tiên Drive của admin (không tốn dung lượng Supabase), hỏng thì fallback.
-    const driveUrl = await driveImageUrlOrNull(buf, `coc-${booking.id}-${Date.now()}.${ext}`, file.type, true);
+    const driveUrl = await driveImageUrlOrNull(buf, `coc-${booking.id}-${Date.now()}.${ext}`, mime, true);
     if (driveUrl) {
       proofUrl = driveUrl;
     } else {
       const path = `booking/${booking.id}/${Date.now()}.${ext}`;
       const { error: upErr } = await db.storage
         .from("payment-proofs")
-        .upload(path, buf, { contentType: file.type, upsert: false });
+        .upload(path, buf, { contentType: mime, upsert: false });
       if (upErr) return NextResponse.json({ error: "upload_failed" }, { status: 500 });
       proofUrl = db.storage.from("payment-proofs").getPublicUrl(path).data.publicUrl;
     }

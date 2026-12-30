@@ -12,8 +12,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Persist a customer's selection for an album. Public endpoint (no login):
- * a selection belongs to a client-generated session id, so customers can
- * revisit and adjust their picks.
+ * every album has one shared selection that customers can revisit and adjust.
  *
  * Cùng một lượt ghi cũng lưu danh sách ảnh khách KHÔNG THÍCH (dislikedIds) —
  * bảng riêng public.dislikes, để danh sách "khách chọn" không lẫn ảnh bị loại.
@@ -25,7 +24,6 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   if (limited) return limited;
 
   const body = (await req.json().catch(() => ({}))) as {
-    sessionId?: string;
     clientName?: string;
     photoIds?: string[];
     dislikedIds?: string[];
@@ -35,7 +33,9 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     changed?: string[];
   };
 
-  const sessionId = body.sessionId?.trim().slice(0, 100);
+  // Mỗi album MỘT bộ lựa chọn chung cho mọi người cầm link. Không nhận mã phiên do
+  // trình duyệt gửi: hạn mức số ảnh tính theo phiên, tự bịa phiên mới là chọn thêm được.
+  const sessionId = "shared";
   // Giới hạn số ảnh mỗi lần ghi (chống payload khổng lồ khi album không đặt hạn mức).
   const rawPhotoIds = (Array.isArray(body.photoIds) ? body.photoIds : []).slice(0, 5000);
   // Chỉ ghi lại bảng dislikes khi client THỰC SỰ gửi trường này — client cũ
@@ -44,10 +44,6 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   const dislikedIds = hasDislikes ? body.dislikedIds!.slice(0, 5000) : [];
   const photoIds = excludeDisliked(rawPhotoIds, dislikedIds);
   const notes = body.notes && typeof body.notes === "object" ? body.notes : {};
-
-  if (!sessionId) {
-    return NextResponse.json({ error: "missing_session" }, { status: 400 });
-  }
 
   const admin = createAdminClient();
 

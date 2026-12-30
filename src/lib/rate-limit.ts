@@ -150,6 +150,34 @@ export async function durableAllowed(
   }
 }
 
+/**
+ * Đã chạm trần chưa — CHỈ XEM, không tính thêm lượt. Đi cặp với durableAllowed
+ * trên cùng khoá, cho bộ đếm chỉ tính lượt SAI: xem trước khi so khớp, sai mới
+ * cộng. Không đo được → coi như chạm trần (chỉ dùng ở cửa nhạy cảm).
+ */
+export async function durableReached(key: string, limit: number, windowMs: number): Promise<boolean> {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const tok = process.env.UPSTASH_REDIS_REST_TOKEN;
+  try {
+    if (url && tok) {
+      const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${tok}` }, cache: "no-store" });
+      if (!res.ok) return true;
+      const n = Number(((await res.json()) as { result?: string | null }).result ?? 0);
+      return !Number.isFinite(n) || n >= limit;
+    }
+    if (Date.now() >= pgMissingUntil) {
+      const { data, error } = await createAdminClient().from("rate_limit_hits").select("window_start, hits").eq("key", pgKey(key)).maybeSingle();
+      if (!error) return !!data && data.hits >= limit && Date.now() - new Date(data.window_start as string).getTime() < windowMs;
+      // PGRST205 / 42P01: chưa chạy migration → bộ nhớ như durableAllowed.
+      if (error.code !== "PGRST205" && error.code !== "42P01") return true;
+    }
+  } catch {
+    return true;
+  }
+  const now = Date.now();
+  return (HITS.get(key) ?? []).filter((t) => now - t < windowMs).length >= limit;
+}
+
 export async function limitByIpDurable(
   req: Request,
   bucket: string,

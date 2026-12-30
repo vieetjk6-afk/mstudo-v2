@@ -364,7 +364,7 @@ begin
     if not exists (select 1 from public.studio_mini_slots where booking_id = new.id)
        and new.status not in ('declined', 'archived') then
       -- Chuyển cọc MUỘN, khoá đã nhả: còn trống thì lấy lại, không thì báo studio.
-      select * into s from public.studio_mini_sessions where id = new.slot_session_id;
+      select * into s from public.studio_mini_sessions where id = new.slot_session_id and owner_id = new.owner_id;
       if found and s.session_date >= v_today and public.mini_slot_valid(s, new.slot_start_min) then
         perform public.mini_release_expired(s.id);
         begin

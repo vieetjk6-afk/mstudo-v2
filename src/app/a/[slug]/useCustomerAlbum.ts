@@ -109,10 +109,6 @@ export type CustomerAlbumProps = {
 /** Một mục của lưới: ảnh nhóm theo nguồn Drive, kèm chỉ số trong visiblePhotos. */
 export type AlbumSection = { id: string; name: string; items: { p: PublicPhoto; idx: number }[]; ids: string[] };
 
-// One shared selection per album (the share link belongs to one client), so it
-// persists and is visible from any browser that opens the link.
-const SHARED = "shared";
-
 /** Vé mở khoá nhớ trên máy: khách quay lại / tải lại trang không phải gõ lại mật
  *  khẩu và thấy ngay ảnh mình đã chọn. Studio đổi mật khẩu là vé hết hiệu lực. */
 const veKey = (slug: string) => `mstudo_album_ve:${slug}`;
@@ -456,7 +452,6 @@ export function useCustomerAlbum({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sessionId: SHARED,
           photoIds: sentPicks.selected,
           // Máy chủ chỉ ghi các ảnh này — không đè lựa chọn của người đang chọn cùng.
           changed,

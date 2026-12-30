@@ -534,6 +534,62 @@ ok("chủ studio huỷ được hợp đồng", r.ok && sql(`select status from 
 r = asStudio(MGR, `update public.studio_contracts set title = 'HĐ C2 đã huỷ' where id = '${C2}';`);
 ok("…và quản lý VẪN sửa được hợp đồng ĐÃ huỷ (chốt chỉ chặn lúc chuyển sang huỷ)", r.ok && titleOf(C2) === "HĐ C2 đã huỷ", r.out.slice(0, 200));
 
+/* ── 7. Rà soát 12/2026 — migrations/bao_mat_ra_soat_12_2026.sql ─────────── */
+console.log("\n— Album của hợp đồng, khoản chi, ghim trang chủ, quyền cột profiles —");
+// Album riêng của phần này — ALB_A đã bị xoá ở phần "Dọn dẹp theo album".
+const ALB_A7 = "aaaaaaaa-0000-0000-0000-000000000007";
+r = sql(`insert into public.albums (id, owner_id, slug, title, status) values ('${ALB_A7}','${A}','album-a7','Album A7','published');`);
+ok("gieo được album cho phần rà soát", r.ok, r.out.slice(0, 200));
+r = asStudio(A, `update public.studio_contracts set selection_album_id = '${ALB_B}' where id = '${C1}';`);
+ok("studio A KHÔNG gắn được album của studio B vào hợp đồng mình", !r.ok && /contract_album_owner/.test(r.out), r.out.slice(0, 200));
+r = asStudio(A, `update public.studio_contracts set gallery_album_id = '${ALB_B}' where id = '${C1}';`);
+ok("…cả ô album giao khách", !r.ok && /contract_album_owner/.test(r.out));
+r = sql(`insert into public.studio_contracts (owner_id, title, client_token, gallery_album_id) values ('${A}', 'Khôi phục', 'tok-kp', '${ALB_B}');`);
+ok("…kể cả khi máy chủ ghi (khôi phục từ app desktop)", !r.ok && /contract_album_owner/.test(r.out));
+r = asStudio(STAFF, `update public.studio_contracts set selection_album_id = '${ALB_A7}' where id = '${C1}' returning 'xong';`);
+ok("nhân viên VẪN gắn được album của chính studio", r.ok && /xong/.test(r.out), r.out.slice(0, 200));
+
+r = sql(`insert into public.studio_expenses (owner_id, title, amount, contract_id, branch_id) values
+  ('${A}', 'Chi C1', 100, '${C1}', null), ('${A}', 'Chi C2', 200, '${C2}', null),
+  ('${A}', 'Mặt bằng Q1', 300, null, '${BR1}'), ('${A}', 'Lương GV', 400, null, '${BR2}'), ('${A}', 'Chi chung', 500, null, null);`);
+ok("gieo được khoản chi", r.ok, r.out.slice(0, 300));
+const chi = (uid) => val(uid, `select '[' || coalesce(string_agg(title, ',' order by title), '') || ']' from public.studio_expenses;`).slice(1, -1);
+for (const [ten, uid] of [["chủ studio", A], ["quản lý", MGR], ["kế toán", ACC]])
+  ok(`${ten} thấy đủ khoản chi`, chi(uid).split(",").length === 5, chi(uid));
+ok("nhân viên chỉ thấy khoản chi của hợp đồng được giao", chi(STAFF) === "Chi C1", chi(STAFF));
+ok("quản lý chi nhánh thấy khoản chi chi nhánh + hợp đồng của mình", chi(BM).split(",").sort().join() === "Chi C1,Mặt bằng Q1", chi(BM));
+ok("quản lý chi nhánh chưa gán cơ sở không thấy khoản nào", chi(BM0) === "", chi(BM0));
+ok("tài khoản khoá / studio khác không thấy khoản nào", chi(OFF) === "" && chi(B) === "");
+ok("nhân viên KHÔNG thêm được khoản chi chung", !asStudio(STAFF, `insert into public.studio_expenses (owner_id, title, amount) values ('${A}', 'Lén', 1);`).ok);
+r = asStudio(STAFF, `insert into public.studio_expenses (owner_id, title, amount, contract_id) values ('${A}', 'Xăng xe', 1, '${C1}') returning 'xong';`);
+ok("…VẪN thêm được khoản chi vào hợp đồng của mình", r.ok && /xong/.test(r.out), r.out.slice(0, 200));
+r = asStudio(BM, `insert into public.studio_expenses (owner_id, title, amount) values ('${A}', 'Điện Q1', 1) returning branch_id;`);
+ok("quản lý chi nhánh VẪN thêm được khoản chi, tự ghi về chi nhánh mình", r.ok && r.out.includes(BR1), r.out.slice(0, 200));
+r = asStudio(ACC, `insert into public.studio_expenses (owner_id, title, amount) values ('${A}', 'Thuế', 1) returning 'xong';`);
+ok("kế toán VẪN ghi được khoản chi (màn Thu chi)", r.ok && /xong/.test(r.out), r.out.slice(0, 200));
+
+const pinned = () => sql(`select gallery_pinned from public.albums where id = '${ALB_A7}';`).out;
+sql(`update public.profiles set plan = 'free', plan_expires_at = null where id = '${A}';`);
+asStudio(A, `update public.albums set gallery_pinned = true where id = '${ALB_A7}';`);
+ok("gói miễn phí KHÔNG tự ghim được album lên trang chủ", pinned() === "f", pinned());
+sql(`update public.profiles set plan = 'studio', plan_expires_at = now() - interval '1 day' where id = '${A}';`);
+asStudio(A, `update public.albums set gallery_pinned = true where id = '${ALB_A7}';`);
+ok("…gói đã hết hạn cũng không", pinned() === "f", pinned());
+sql(`update public.profiles set plan_expires_at = now() + interval '30 days' where id = '${A}';`);
+asStudio(A, `update public.albums set gallery_pinned = true where id = '${ALB_A7}';`);
+ok("gói Studio còn hạn VẪN ghim được", pinned() === "t", pinned());
+
+// Database chưa từng chạy c1_profiles_column_grants.sql: authenticated sửa được mọi cột.
+const canCol = (c) => sql(`select has_column_privilege('authenticated', 'public.profiles', '${c}', 'UPDATE');`).out === "t";
+sql("grant update on public.profiles to authenticated;");
+ok("(dựng tình huống chưa khoá: sửa được cột role)", canCol("role"));
+runFile(join(SUPA, "migrations", "bao_mat_ra_soat_12_2026.sql"), "rs12");
+ok("chạy migration xong: KHÔNG tự đặt được role / plan / studio_owner_id", !canCol("role") && !canCol("plan") && !canCol("studio_owner_id"));
+ok("…mà các cột cài đặt vẫn sửa được", ["full_name", "pl_phone", "qr_note_template", "qr_note_date", "storage_months", "booking_deposit", "books_closed_until", "collage_brand", "studio_lat", "cancel_early_days"].every(canCol));
+sql("grant update (last_active_at) on public.profiles to authenticated;");
+runFile(join(SUPA, "migrations", "bao_mat_ra_soat_12_2026.sql"), "rs12b");
+ok("chạy lại khi đã khoá: không đụng tới quyền đang có", canCol("last_active_at") && !canCol("role"));
+
 // initPlan: hàm "người gọi là ai" tính MỘT lần mỗi câu, không phải mỗi dòng.
 {
   const plan = asStudio(STAFF, `explain (costs off) select * from public.contract_payments;`).out;

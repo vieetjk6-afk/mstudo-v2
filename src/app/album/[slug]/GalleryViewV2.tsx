@@ -74,7 +74,8 @@ export default function GalleryViewV2(props: GalleryViewProps) {
     },
   });
   // Thẻ ảnh in đang trong màn hình thì không hiện nút nổi cùng việc.
-  const cardInView = useCardInView(g.printCardRef, pp.enabled);
+  // Thẻ ló ra là ẩn nút nổi ngay, không thì nút đè lên chính nút của thẻ.
+  const cardInView = useCardInView(g.printCardRef, pp.enabled, 0);
   // Ghép layout ảnh đăng mạng xã hội (gói Plus / Studio, hợp đồng đang bật).
   const collage = useCollageEntry({ slug: gallery.slug, collage: props.collage, access: g.access, shareMode: g.shareMode });
 
@@ -131,7 +132,7 @@ export default function GalleryViewV2(props: GalleryViewProps) {
       />
 
       <AlbumHeroV2
-        cover={gallery.cover_url}
+        cover={g.cover}
         title={gallery.title}
         eyebrow={`${studioName} gửi bạn`}
         meta={

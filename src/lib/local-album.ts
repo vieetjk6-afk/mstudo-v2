@@ -6,6 +6,7 @@ import { contractBaseName } from "@/lib/desktop/contract-doc";
 import { adminDriveUploadCtx } from "@/lib/mstudo-drive";
 import { coverImageUrl } from "@/lib/drive";
 import { chunk, fetchAllPhotos } from "@/lib/photos";
+import { thumbOwnerCheck, trashOwnedThumbs } from "@/lib/thumb-owner";
 import { cleanPending, livePending, localFolderName, pendingOf, type LinkMode, type PendingCount } from "@/lib/local-album-core";
 export { cleanPending, livePending, type PendingCount };
 
@@ -437,13 +438,10 @@ async function syncLocalSources(
 /** Thứ tự mục theo lần xuất hiện của ảnh (app đã sắp theo tên tự nhiên). */
 const sectionsOf = (files: PublishFile[]) => [...new Set(files.map((f) => f.section).filter((x): x is string => !!x))];
 
-async function trashThumbs(ids: string[]): Promise<void> {
+async function trashThumbs(db: any, ownerId: string, ids: string[]): Promise<void> {
   if (!ids.length) return;
   const ctx = await adminDriveUploadCtx();
-  if (!ctx) return;
-  for (const part of chunk(ids.slice(0, 200), 10)) {
-    await Promise.all(part.map((fileId) => ctx.drive.files.delete({ fileId }).catch(() => undefined)));
-  }
+  if (ctx) await trashOwnedThumbs(db, ctx.drive, ownerId, ids.slice(0, 200));
 }
 
 // ─── Đăng ảnh lên album ────────────────────────────────────────────────────
@@ -589,6 +587,7 @@ async function moveThumbs(ownerId: string, target: ThumbTarget, moves: ThumbMove
     }
   }
   if (moves.some((m) => !m.sourceId)) folder.set(null, await thumbFolder(db, ownerId, target, ctx));
+  const owned = await thumbOwnerCheck(db, ownerId, ctx.drive);
   for (const part of chunk(moves, 20)) {
     if (Date.now() - t0 > budgetMs) return;
     await Promise.all(
@@ -596,7 +595,7 @@ async function moveThumbs(ownerId: string, target: ThumbTarget, moves: ThumbMove
         const to = folder.get(m.sourceId);
         if (!to) return;
         const parents = ((await ctx.drive.files.get({ fileId: m.fileId, fields: "parents" })).data.parents ?? []) as string[];
-        if (parents.includes(to)) return;
+        if (parents.includes(to) || !(await owned(parents))) return;
         await ctx.drive.files.update({ fileId: m.fileId, addParents: to, removeParents: parents.join(","), fields: "id" });
       }).map((p) => p.catch(() => undefined))
     );
@@ -656,6 +655,16 @@ export async function publishLocal(
 ): Promise<PublishResult | { error: string }> {
   if (!st.secret || !st.hostname) return { error: "no_main_device" };
   const db = createAdminClient();
+  // Album gắn ở hợp đồng phải là của chính studio — không thì coi như chưa gắn
+  // (database cũng chặn, xem migrations/bao_mat_ra_soat_12_2026.sql).
+  const slots = [contract.selection_album_id, contract.gallery_album_id].filter((x): x is string => !!x);
+  if (slots.length) {
+    const { data, error } = await db.from("albums").select("id").in("id", slots).eq("owner_id", ownerId);
+    if (error) return { error: error.message };
+    const mine = new Set((data ?? []).map((a) => a.id as string));
+    const own = (id?: string | null) => (id && mine.has(id) ? id : null);
+    contract = { ...contract, selection_album_id: own(contract.selection_album_id), gallery_album_id: own(contract.gallery_album_id) };
+  }
   const fallback = publishFallback(st, contract);
   const roles: ("selection" | "delivery")[] = ["selection", "delivery"];
   // Vai lấy ảnh THẲNG từ máy (ảnh thu nhỏ trên Drive mstudo làm dự phòng): tắt
@@ -747,7 +756,7 @@ export async function publishLocal(
     const { data: slugs } = await db.from("albums").select("id, slug").in("id", out.map((a) => a.id));
     for (const a of out) a.slug = ((slugs ?? []) as any[]).find((s) => s.id === a.id)?.slug ?? null;
   }
-  await trashThumbs(staleThumbs).catch(() => undefined);
+  await trashThumbs(db, ownerId, staleThumbs).catch(() => undefined);
   return { albums: out, fallback, hostname: st.hostname, waiting };
 }
 
@@ -810,7 +819,7 @@ export async function publishFolderAlbum(ownerId: string, albumId: string, files
   await replaceLocalMap(db, albumId, rows);
   await db.from("album_local").update({ published_at: new Date().toISOString() }).eq("album_id", albumId);
   await notePending(db, albumId, pendingOf(pending, al.is_gallery ? "delivery" : "selection"));
-  await trashThumbs(stale).catch(() => undefined);
+  await trashThumbs(db, ownerId, stale).catch(() => undefined);
   return {
     albums: [{ id: albumId, role: al.is_gallery ? "delivery" : "selection", count: rows.length, matched: rows.length, token: albumToken(st.secret, albumId), slug: (al.slug as string) ?? null }],
     fallback: "thumb",

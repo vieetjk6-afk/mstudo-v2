@@ -14,7 +14,9 @@ export async function GET() {
   const row = await loadZalo(profile.id);
   const status = publicStatus(row);
   // Trong lúc đăng nhập cá nhân, personal_self tạm giữ ảnh QR + phase để poll.
-  const qr = !status.connected && row?.personal_self?.qr ? String(row.personal_self.qr) : null;
+  // Mã QR chỉ cho người được phép kết nối (cùng luật với zalo/personal).
+  const canLink = !profile.isStaff && (profile.actingRole === "owner" || profile.actingRole === "admin");
+  const qr = canLink && !status.connected && row?.personal_self?.qr ? String(row.personal_self.qr) : null;
   const phase = !status.connected && row?.personal_self?.phase ? String(row.personal_self.phase) : null;
 
   return NextResponse.json({
