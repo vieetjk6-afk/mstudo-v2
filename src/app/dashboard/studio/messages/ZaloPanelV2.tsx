@@ -197,7 +197,7 @@ export default function ZaloPanelV2() {
               {(["client", "crew"] as const).map((aud) => (
                 <span key={aud} className="flex justify-center">
                   {e.audiences.includes(aud) ? (
-                    <Switch checked={!!cfg[aud]} onChange={() => z.toggle(e.key, aud)} />
+                    <Switch ariaLabel={`${e.label} — ${aud === "client" ? "khách" : "thợ"}`} checked={!!cfg[aud]} onChange={() => z.toggle(e.key, aud)} />
                   ) : (
                     <span style={{ color: "var(--tx3)" }} aria-label="Không áp dụng">—</span>
                   )}

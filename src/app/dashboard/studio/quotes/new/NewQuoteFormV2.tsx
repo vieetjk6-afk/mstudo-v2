@@ -35,6 +35,7 @@ import {
   SumRow,
 } from "@/app/dashboard/studio/contracts/new/form-v2-parts";
 import QuoteItemRowV2 from "./QuoteItemRowV2";
+import { Fold } from "@/components/v2/kit-client";
 import { useNewQuoteForm, type NewQuoteFormProps } from "./useNewQuoteForm";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -51,12 +52,20 @@ export default function NewQuoteFormV2(props: NewQuoteFormProps) {
   const q = useNewQuoteForm(props);
   const [extraQuery, setExtraQuery] = useState("");
   const [extraAll, setExtraAll] = useState(false);
+  // Đã chọn gói chính thì chỉ hiện gói đó, bấm "Đổi gói" mới bung lại cả bảng giá.
+  const [showAllMain, setShowAllMain] = useState(false);
   // Hàng hạng mục khoá theo vị trí (dòng chưa có id riêng). Xoá một dòng thì đổi
   // "thế hệ" để mọi dòng dựng lại — không thì ô mô tả đang mở của dòng bị xoá
   // trượt sang dòng ngay dưới nó.
   const [rowGen, setRowGen] = useState(0);
   const { services, pricelist, items, total, deposit, depositPct, saving } = q;
   const serviceName = services.find((s) => s.id === q.serviceId)?.name;
+
+  const mainPicked = pricelist.some((p) => p.id === q.mainSrc);
+  const mainGroups =
+    mainPicked && !showAllMain
+      ? q.priceGroups.map(([key, list]) => [key, list.filter((p) => p.id === q.mainSrc)] as const).filter(([, list]) => list.length > 0)
+      : q.priceGroups;
 
   const toc = [
     { id: "q2-client", label: "Khách hàng", done: !!(q.clientName.trim() || q.clientPhone.trim()) },
@@ -198,13 +207,17 @@ export default function NewQuoteFormV2(props: NewQuoteFormProps) {
               <Field label="Số điện thoại" htmlFor="q2-phone">
                 <input id="q2-phone" className={inputCls} inputMode="numeric" value={q.clientPhone} onChange={(e) => q.setClientPhone(e.target.value)} placeholder="0901234567" data-testid="quote-client-phone" />
               </Field>
+            </div>
+            <Fold className="mt-4" title="Email, Facebook" note="Không bắt buộc" force={!!(q.clientEmail || q.clientFacebook)}>
+              <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Email" htmlFor="q2-email">
                 <input id="q2-email" type="email" className={inputCls} value={q.clientEmail} onChange={(e) => q.setClientEmail(e.target.value)} placeholder="ten@email.com" />
               </Field>
               <Field label="Link Facebook" htmlFor="q2-fb">
                 <input id="q2-fb" className={inputCls} placeholder="https://facebook.com/…" value={q.clientFacebook} onChange={(e) => q.setClientFacebook(e.target.value)} />
               </Field>
-            </div>
+              </div>
+            </Fold>
           </Section>
 
           <Section id="q2-packages" title="Gói & hạng mục từ bảng giá" desc="Một chạm để đưa vào báo giá — sửa giá ở danh sách hạng mục bên dưới." icon={Package} className="scroll-mt-[84px]">
@@ -226,17 +239,24 @@ export default function NewQuoteFormV2(props: NewQuoteFormProps) {
             ) : (
               <Stack gap={20}>
                 <div>
-                  <p className="mb-2.5 text-[13.5px] font-semibold">Gói chính <span className="font-normal" style={{ color: "var(--tx3)" }}>· khách nhận là bắt buộc</span></p>
+                  <div className="mb-2.5 flex items-center justify-between gap-3">
+                    <p className="text-[13.5px] font-semibold">Gói chính <span className="font-normal" style={{ color: "var(--tx3)" }}>· khách nhận là bắt buộc</span></p>
+                    {mainPicked ? (
+                      <button type="button" onClick={() => setShowAllMain((v) => !v)} aria-expanded={showAllMain} className={btn("ghost", "sm")}>
+                        {showAllMain ? "Thu gọn" : "Đổi gói"}
+                      </button>
+                    ) : null}
+                  </div>
                   <RowList>
-                    {q.priceGroups.map(([key, list]) => (
+                    {mainGroups.map(([key, list]) => (
                       <div key={key} className="min-w-0 [&>*+*]:border-t [&>*+*]:border-[color:var(--bd2)]">
-                        {q.priceGroups.length > 1 && <RowGroup>{q.listLabel(key)}</RowGroup>}
+                        {mainGroups.length > 1 && <RowGroup>{q.listLabel(key)}</RowGroup>}
                         {list.map((p) => (
                           <ChoiceRow
                             key={p.id}
                             mode="radio"
                             on={q.mainSrc === p.id}
-                            onToggle={() => q.pickMain(p)}
+                            onToggle={() => { q.pickMain(p); setShowAllMain(false); }}
                             title={p.name}
                             sub={[p.category, p.description?.split("\n")[0]].filter(Boolean).join(" · ") || "Gói trong bảng giá"}
                             right={<PriceText value={p.price} />}
@@ -247,10 +267,11 @@ export default function NewQuoteFormV2(props: NewQuoteFormProps) {
                   </RowList>
                 </div>
                 {pricelist.some((p) => p.id !== q.mainSrc) && (
-                  <div>
-                    <p className="mb-2.5 text-[13.5px] font-semibold">
-                      Hạng mục thêm <span className="font-normal" style={{ color: "var(--tx3)" }}>· gửi dạng tuỳ chọn, khách tự tick</span>
-                    </p>
+                  <Fold
+                    title="Hạng mục thêm"
+                    note={q.extraSrcs.length ? `Đã chọn ${q.extraSrcs.length} mục, khách tự tick` : "Gửi dạng tuỳ chọn, khách tự tick"}
+                    force={q.extraSrcs.length > 0}
+                  >
                     {(() => {
                       // Trước đây liệt kê LẠI toàn bộ bảng giá (gồm cả các gói chính)
                       // → trang dài ~3000px. Giờ mặc định chỉ hiện mục đã tick + mục
@@ -300,7 +321,7 @@ export default function NewQuoteFormV2(props: NewQuoteFormProps) {
                         </>
                       );
                     })()}
-                  </div>
+                  </Fold>
                 )}
               </Stack>
             )}

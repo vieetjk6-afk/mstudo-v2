@@ -168,22 +168,23 @@ export default function LeadsV2({ leads }: { leads: Lead[] }) {
             <>
               {/* Máy tính: bảng */}
               <div className="v2-table-wrap hidden md:block">
-                <table className="v2-table">
+                <table className="v2-table" style={{ tableLayout: "fixed" }}>
                   <thead>
                     <tr>
-                      <th style={{ width: "30%" }}>Khách</th>
+                      <th style={{ width: 194 }}>Khách</th>
                       <th>Quan tâm</th>
                       <th style={{ width: 150 }}>Gửi lúc</th>
-                      <th style={{ width: 140 }}>Trạng thái</th>
-                      <th style={{ width: 210 }} aria-label="Thao tác" />
+                      <th className="hidden xl:table-cell" style={{ width: 132 }}>Trạng thái</th>
+                      <th style={{ width: 256 }} aria-label="Thao tác" />
                     </tr>
                   </thead>
                   {groups.map((g) => (
                     <tbody key={g.key}>
                       <tr className="pointer-events-none">
-                        <td colSpan={5} style={{ background: "var(--sf2)", paddingTop: 8, paddingBottom: 8 }}>
+                        <td colSpan={4} style={{ background: "var(--sf2)", paddingTop: 8, paddingBottom: 8 }}>
                           <GroupLabel count={`${g.rows.length} yêu cầu`}>{g.label}</GroupLabel>
                         </td>
+                        <td className="hidden xl:table-cell" style={{ background: "var(--sf2)" }} />
                       </tr>
                       {g.rows.map((r) => (
                         <tr key={r.id} className="cursor-pointer" onClick={() => setPeekId(r.id)}>
@@ -202,7 +203,7 @@ export default function LeadsV2({ leads }: { leads: Lead[] }) {
                             </p>
                           </td>
                           <td className="v2-num whitespace-nowrap text-[13px]" style={{ color: "var(--tx2)" }}>{fmtLeadTime(r.created_at)}</td>
-                          <td>
+                          <td className="hidden xl:table-cell">
                             <Badge tone={STATUS[r.status].tone} dot>{STATUS[r.status].label}</Badge>
                           </td>
                           <td onClick={(e) => e.stopPropagation()}>

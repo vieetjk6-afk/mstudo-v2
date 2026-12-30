@@ -58,7 +58,7 @@ export default function VoucherProgramV2({
             <button type="button" onClick={() => setOpen(true)} className={btn("secondary", "sm")}>
               <Settings2 size={15} /> Cài đặt
             </button>
-            <Switch checked={g.p.enabled} disabled={!migrated || g.busy} onChange={(v) => void g.save({ ...g.p, enabled: v })} />
+            <Switch ariaLabel="Bật chương trình voucher ưu đãi" checked={g.p.enabled} disabled={!migrated || g.busy} onChange={(v) => void g.save({ ...g.p, enabled: v })} />
           </div>
         </div>
         {!migrated ? (

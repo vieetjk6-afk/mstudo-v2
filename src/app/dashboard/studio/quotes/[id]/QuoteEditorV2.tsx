@@ -33,7 +33,7 @@ import { fmtDate, fmtDateTime, fmtDow } from "@/lib/date";
 import { vnd, QUOTE_STATUS_LABEL, type QuoteStatus } from "@/lib/types";
 import { quoteDaysLeft, quoteExpiryLabel, isQuoteExpired } from "@/lib/quote-expiry";
 import { Avatar, Badge, Callout, Empty, Field, Section, Stack, btn, iconBtn, inputCls, type Tone } from "@/components/v2/kit";
-import { Menu, Modal, type MenuItem } from "@/components/v2/kit-client";
+import { Fold, Menu, Modal, type MenuItem } from "@/components/v2/kit-client";
 import { HideCreateFab, Indicator, MobileActionBar, SumRow } from "@/app/dashboard/studio/contracts/new/form-v2-parts";
 import QuoteItemRowV2 from "../new/QuoteItemRowV2";
 import { useQuoteEditor, type QuoteEditorProps } from "./useQuoteEditor";
@@ -249,7 +249,7 @@ export default function QuoteEditorV2(props: QuoteEditorProps) {
 
   /* ── Bản khách đang thấy (cột phải) ─────────────────────────────────────── */
   const clientView = (
-    <aside className="v2-card overflow-hidden" aria-label="Bản khách đang thấy">
+    <aside className="v2-card hidden overflow-hidden min-[1280px]:block" aria-label="Bản khách đang thấy">
       <div className="flex items-start gap-2 px-5 pb-2 pt-4">
         <div className="min-w-0 flex-1">
           <h3 className="text-[15px] font-semibold">Bản khách đang thấy</h3>
@@ -289,6 +289,8 @@ export default function QuoteEditorV2(props: QuoteEditorProps) {
         )}
       </div>
       <div className="border-t px-5 py-3" style={{ borderColor: "var(--bd2)" }}>
+        <SumRow label="Tổng hạng mục" value={vnd(e.grossTotal)} />
+        {e.discountTotal > 0 ? <SumRow label="Giảm giá hạng mục" value={`− ${vnd(e.discountTotal)}`} tone="var(--am)" /> : null}
         {e.bulkDiscountActive ? (
           <SumRow label={`Ưu đãi gói ${quote.discount_package_group}`} value={`− ${vnd(quote.bulk_discount_amount ?? 0)}`} tone="var(--gn)" />
         ) : null}
@@ -422,7 +424,7 @@ export default function QuoteEditorV2(props: QuoteEditorProps) {
                       </button>
                     </div>
                   ) : null}
-                  <div className="border-t px-5 py-3.5" style={{ borderColor: "var(--bd)", background: "var(--sf2)" }}>
+                  <div className="border-t px-5 py-3.5 min-[1280px]:hidden" style={{ borderColor: "var(--bd)", background: "var(--sf2)" }}>
                     <div className="ml-auto max-w-[380px]">
                       <SumRow label="Tổng hạng mục" value={vnd(e.grossTotal)} />
                       {e.discountTotal > 0 ? <SumRow label="Giảm giá hạng mục" value={`− ${vnd(e.discountTotal)}`} tone="var(--am)" /> : null}
@@ -437,7 +439,7 @@ export default function QuoteEditorV2(props: QuoteEditorProps) {
               )}
             </Section>
 
-            <Section title="Thông tin chung" desc={disabledHint} icon={Info}>
+            <Section title="Thông tin chung" icon={Info}>
               <div className="grid gap-4 md:grid-cols-2">
                 <Field label="Tiêu đề báo giá" htmlFor="qe2-title" className="md:col-span-2">
                   <input id="qe2-title" className={inputCls} value={quote.title} disabled={locked} onChange={(ev) => e.patchLocal({ title: ev.target.value })} />
@@ -463,9 +465,15 @@ export default function QuoteEditorV2(props: QuoteEditorProps) {
                 <Field label="Lời chào / giới thiệu" htmlFor="qe2-intro" className="md:col-span-2">
                   <textarea id="qe2-intro" className={inputCls} rows={3} value={quote.intro || ""} disabled={locked} onChange={(ev) => e.patchLocal({ intro: ev.target.value })} />
                 </Field>
-                <div className="rounded-[12px] px-4 py-3.5 md:col-span-2" style={{ background: "var(--sf2)" }}>
-                  <p className="text-[13.5px] font-semibold">Giảm giá theo gói chỉ định</p>
-                  <p className="mb-3 mt-0.5 text-[12.5px]" style={{ color: "var(--tx3)" }}>
+                {/* Gợi ý cho ô "Nhóm gói" của từng hạng mục: để ngoài khối thu gọn. */}
+                <datalist id="quote-package-groups">{e.packageGroups.map((g) => <option key={g} value={g} />)}</datalist>
+                <Fold
+                  className="md:col-span-2"
+                  title="Giảm giá theo gói chỉ định"
+                  note={quote.discount_package_group ? undefined : "Không áp dụng"}
+                  force={!!quote.discount_package_group}
+                >
+                  <p className="mb-3 text-[12.5px]" style={{ color: "var(--tx3)" }}>
                     Khách chọn đúng gói chỉ định thì tự động giảm thêm. Đặt “Nhóm gói” cho từng hạng mục tuỳ chọn ở phần Hạng mục.
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -497,7 +505,6 @@ export default function QuoteEditorV2(props: QuoteEditorProps) {
                       )}
                     </Field>
                   </div>
-                  <datalist id="quote-package-groups">{e.packageGroups.map((g) => <option key={g} value={g} />)}</datalist>
                   {e.packageGroups.length === 0 ? (
                     <p className="mt-2.5 text-[12px]" style={{ color: "var(--tx3)" }}>Chưa có gói nào. Thêm “Nhóm gói” cho các hạng mục tuỳ chọn để tạo gói.</p>
                   ) : null}
@@ -508,7 +515,7 @@ export default function QuoteEditorV2(props: QuoteEditorProps) {
                         : `Khách chưa chọn gói “${quote.discount_package_group}” nên chưa được giảm`}
                     </p>
                   ) : null}
-                </div>
+                </Fold>
               </div>
             </Section>
           </Stack>

@@ -2,6 +2,7 @@
 
 import { Activity, AlertTriangle, Check, CheckCheck, Loader2, RefreshCw } from "lucide-react";
 import { Badge, Callout, Progress, Section, btn, type Tone } from "@/components/v2/kit";
+import { Fold } from "@/components/v2/kit-client";
 import { fmtSize, fmtWhen } from "./useAutoBackup";
 import { ago, cronStatus, healthIssues, usageTone, type CronStatus, type SystemHealth, type SystemHealthState, type UsageThang } from "./useSystemHealth";
 import { doiRaByte } from "@/lib/luu-luong-rules";
@@ -108,6 +109,8 @@ function Body({ h, onResolve }: { h: SystemHealth; onResolve: (signatures: strin
   }
   const issues = healthIssues(h);
   const st = h.stats;
+  // Mọi việc đều tốt thì thu lại một dòng; có việc hỏng thì luôn mở.
+  const cronBad = h.crons.filter((c) => cronStatus(c) !== "ok").length;
   return (
     <div className="flex flex-col gap-4">
       {issues.length === 0 ? (
@@ -124,8 +127,11 @@ function Body({ h, onResolve }: { h: SystemHealth; onResolve: (signatures: strin
       ) : null}
 
       {/* ── Việc tự động chạy đêm ── */}
-      <div>
-        <p className="mb-1.5 text-[12.5px] font-semibold" style={{ color: "var(--tx3)" }}>Việc tự động chạy đêm</p>
+      <Fold
+        title="Việc tự động chạy đêm"
+        note={cronBad ? `${cronBad}/${h.crons.length} việc cần xem` : `${h.crons.length} việc đều chạy tốt`}
+        force={cronBad > 0}
+      >
         <div className="overflow-hidden rounded-[12px]" style={{ border: "1px solid var(--bd2)" }}>
           {h.crons.map((c, i) => {
             const s = ST[cronStatus(c)];
@@ -160,7 +166,7 @@ function Body({ h, onResolve }: { h: SystemHealth; onResolve: (signatures: strin
             );
           })}
         </div>
-      </div>
+      </Fold>
 
       {/* ── Lưu lượng tháng này ── */}
       {h.usage ? <LuuLuong u={h.usage} /> : null}

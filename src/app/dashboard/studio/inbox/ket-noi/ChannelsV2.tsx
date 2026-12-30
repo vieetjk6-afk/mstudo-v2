@@ -6,8 +6,8 @@ import {
   ArrowLeft, Check, CheckCircle2, ChevronDown, CircleAlert, Copy, Facebook, Globe, Instagram, MessageCircle, Music2, Plug,
   TriangleAlert, Unplug, type LucideIcon,
 } from "lucide-react";
-import { Badge, Callout, Field, GroupLabel, PageHead, Section, Stack, btn, iconBtn, inputCls, type Tone } from "@/components/v2/kit";
-import { Menu, Switch } from "@/components/v2/kit-client";
+import { Badge, Callout, Field, GroupLabel, PageHead, Stack, btn, iconBtn, inputCls, type Tone } from "@/components/v2/kit";
+import { Fold, Menu, Switch } from "@/components/v2/kit-client";
 import { PLATFORM_INFO, PLATFORMS, platformColor, type Platform } from "@/lib/inbox/platforms";
 import { useChannels, type ChannelsProps } from "./useChannels";
 
@@ -93,7 +93,13 @@ export default function ChannelsV2(props: ChannelsProps) {
   const { zaloReady, zaloChannel, metaOAuthReady } = props;
   const c = useChannels(props);
 
-  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Hướng dẫn từng kênh thu gọn; bấm "Cách nối" trên thẻ thì mở đúng khối rồi cuộn tới.
+  const [guide, setGuide] = useState<string | null>(null);
+  const jump = (id: string) => {
+    setGuide(id);
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const fold = (id: string) => ({ open: guide === id, onOpenChange: (v: boolean) => setGuide(v ? id : null) });
   const fbTone: Record<"ok" | "warn" | "err", Tone> = { ok: "green", warn: "amber", err: "red" };
 
   return (
@@ -138,20 +144,27 @@ export default function ChannelsV2(props: ChannelsProps) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[14.5px] font-semibold">{info.label}</p>
                   {/* Chỉ hiện tên riêng khi nó KHÁC nhãn kênh. */}
-                  {ch?.name && ch.name !== info.label ? (
-                    <p className="truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>{ch.name}</p>
-                  ) : null}
+                  <div className="mt-1 flex min-w-0 items-center gap-2">
+                    {ch ? (
+                      ch.lastError ? <Badge tone="red" dot>Có lỗi</Badge> : <Badge tone="green" dot>Đang nhận tin</Badge>
+                    ) : (
+                      <Badge tone="gray">Chưa nối</Badge>
+                    )}
+                    {ch?.name && ch.name !== info.label ? (
+                      <span className="truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>{ch.name}</span>
+                    ) : null}
+                  </div>
                 </div>
-                {ch ? (
-                  ch.lastError ? <Badge tone="red" dot>Có lỗi</Badge> : <Badge tone="green" dot>Đang nhận tin</Badge>
-                ) : (
-                  <Badge tone="gray">Chưa nối</Badge>
-                )}
               </div>
 
-              <p className="mt-2.5 flex-1 text-[12.5px] leading-relaxed" style={{ color: ch?.lastError ? "var(--rd)" : "var(--tx2)" }}>
-                {ch ? (ch.lastError ? `Lỗi gần nhất: ${ch.lastError}` : "Tin nhắn của khách ở kênh này đang đổ về hộp thư.") : info.hint}
-              </p>
+              {/* Kênh chạy tốt thì nhãn "Đang nhận tin" đã đủ, chỉ nói thêm khi lỗi hoặc chưa nối. */}
+              <div className="flex-1">
+                {!ch || ch.lastError ? (
+                  <p className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: ch ? "var(--rd)" : "var(--tx2)" }}>
+                    {ch ? `Lỗi gần nhất: ${ch.lastError}` : info.hint}
+                  </p>
+                ) : null}
+              </div>
 
               <div className="mt-3 flex min-h-[38px] items-center gap-2 pt-2.5" style={{ borderTop: "1px solid var(--bd2)" }}>
                 {ch ? (
@@ -184,13 +197,18 @@ export default function ChannelsV2(props: ChannelsProps) {
         })}
       </div>
 
+      <div className="-mb-2">
+        <GroupLabel>Hướng dẫn nối từng kênh</GroupLabel>
+      </div>
+
       {/* ── Zalo ─────────────────────────────────────────────────────────── */}
       <div id="noi-zalo" style={{ scrollMarginTop: 80 }}>
-        <Section
+        <Fold
+          {...fold("noi-zalo")}
           icon={MessageCircle}
           title="Zalo"
-          desc="Dùng lại tài khoản Zalo bạn đã kết nối."
-          actions={zaloReady ? <Badge tone="green" dot>{zaloChannel === "oa" ? "Official Account" : "Zalo cá nhân"}</Badge> : <Badge tone="gray">Chưa kết nối Zalo</Badge>}
+          note="Dùng lại tài khoản Zalo bạn đã kết nối."
+          badge={zaloReady ? <Badge tone="green" dot>{zaloChannel === "oa" ? "Official Account" : "Zalo cá nhân"}</Badge> : <Badge tone="gray">Chưa kết nối Zalo</Badge>}
         >
           {zaloReady ? (
             <div className="flex flex-col gap-4">
@@ -243,12 +261,12 @@ export default function ChannelsV2(props: ChannelsProps) {
               </Link>
             </div>
           )}
-        </Section>
+        </Fold>
       </div>
 
       {/* ── Facebook / Instagram ─────────────────────────────────────────── */}
       <div id="noi-meta" style={{ scrollMarginTop: 80 }}>
-        <Section icon={Facebook} title="Facebook Messenger & Instagram DM" desc="Đăng nhập Facebook và chọn Trang — không cần token, không cần khai webhook.">
+        <Fold {...fold("noi-meta")} icon={Facebook} title="Facebook Messenger & Instagram DM" note="Đăng nhập Facebook và chọn Trang — không cần token, không cần khai webhook.">
           <div className="flex flex-col gap-4">
             {metaOAuthReady ? (
               <>
@@ -328,12 +346,12 @@ export default function ChannelsV2(props: ChannelsProps) {
               )}
             </div>
           </div>
-        </Section>
+        </Fold>
       </div>
 
       {/* ── TikTok ───────────────────────────────────────────────────────── */}
       <div id="noi-tiktok" style={{ scrollMarginTop: 80 }}>
-        <Section icon={Music2} title="TikTok" desc="Nối qua cầu nối của đối tác nhắn tin.">
+        <Fold {...fold("noi-tiktok")} icon={Music2} title="TikTok" note="Nối qua cầu nối của đối tác nhắn tin.">
           <div className="flex flex-col gap-4">
             <p className="text-[13px] leading-relaxed" style={{ color: "var(--tx2)" }}>
               TikTok có API nhắn tin cho <b>tài khoản doanh nghiệp</b> (khu vực châu Á – Thái Bình Dương, gồm Việt Nam) nhưng còn ở
@@ -390,7 +408,7 @@ export default function ChannelsV2(props: ChannelsProps) {
               ]}
             />
           </div>
-        </Section>
+        </Fold>
       </div>
     </Stack>
   );

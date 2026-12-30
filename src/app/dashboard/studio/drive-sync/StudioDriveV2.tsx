@@ -6,7 +6,7 @@ import {
   Save, Trash2, Unplug,
 } from "lucide-react";
 import { Badge, Callout, Field, PageHead, Progress, Section, Stack, btn, iconBtn, inputCls } from "@/components/v2/kit";
-import { Switch } from "@/components/v2/kit-client";
+import { Fold, Switch } from "@/components/v2/kit-client";
 import { ROLE_LABEL, useStudioDrive, type DriveRole } from "./useStudioDrive";
 import LocalAlbumSettingsV2 from "./LocalAlbumSettingsV2";
 
@@ -84,6 +84,25 @@ export default function StudioDriveV2() {
       <Badge tone="amber" dot>Chưa kết nối</Badge>
     );
 
+  const stepList = (
+    <ol className="flex flex-col gap-4">
+      {steps.map((st, i) => (
+        <li key={i} className="flex gap-3">
+          <span
+            className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-[12.5px] font-bold"
+            style={st.done ? { background: "var(--gn)", color: "#fff" } : { background: "var(--acS)", color: "var(--ac)" }}
+          >
+            {st.done ? <Check size={15} strokeWidth={2.6} /> : i + 1}
+          </span>
+          <div className="min-w-0 flex-1 pt-0.5">
+            <p className="text-[14px] font-semibold" style={st.done ? { color: "var(--tx2)" } : undefined}>{st.title}</p>
+            <div className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--tx2)" }}>{st.body}</div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+
   const renderGroup = (group: "photo" | "video", label: string, hint: string) =>
     tpl && (
       <div>
@@ -131,7 +150,7 @@ export default function StudioDriveV2() {
   return (
     <div className="mx-auto w-full max-w-[920px]">
       <Stack>
-        <PageHead desc="Kết nối Drive của studio một lần. Khi hợp đồng đã ký, MStudo Desktop tạo thư mục theo tên hợp đồng và tự tải ảnh/video lên: JPG Goc thành album chọn ảnh, File ChinhSua thành gallery giao khách." />
+        <PageHead desc="Kết nối một lần. Hợp đồng đã ký tự có thư mục, ảnh trong máy tự lên Drive và thành album cho khách." />
 
         {d.flash && <Callout tone="blue" icon={Info}>{d.flash}</Callout>}
 
@@ -198,29 +217,20 @@ export default function StudioDriveV2() {
         )}
 
         {/* ── Ba bước ─────────────────────────────────────────────────── */}
-        <Section
-          icon={ListChecks}
-          title="Cách để ảnh/video tự đồng bộ lên Drive"
-          desc={doneCount === steps.length ? "Đã xong cả 3 bước." : `Đã xong ${doneCount}/${steps.length} bước.`}
-          actions={<div className="w-24"><Progress value={(doneCount / steps.length) * 100} tone={doneCount === steps.length ? "green" : "brand"} /></div>}
-        >
-          <ol className="flex flex-col gap-4">
-            {steps.map((st, i) => (
-              <li key={i} className="flex gap-3">
-                <span
-                  className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-[12.5px] font-bold"
-                  style={st.done ? { background: "var(--gn)", color: "#fff" } : { background: "var(--acS)", color: "var(--ac)" }}
-                >
-                  {st.done ? <Check size={15} strokeWidth={2.6} /> : i + 1}
-                </span>
-                <div className="min-w-0 flex-1 pt-0.5">
-                  <p className="text-[14px] font-semibold" style={st.done ? { color: "var(--tx2)" } : undefined}>{st.title}</p>
-                  <div className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--tx2)" }}>{st.body}</div>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </Section>
+        {doneCount === steps.length ? (
+          <Fold icon={ListChecks} title="Cách để ảnh/video tự đồng bộ lên Drive" badge={<Badge tone="green" icon={Check}>Đã xong cả 3 bước</Badge>}>
+            {stepList}
+          </Fold>
+        ) : (
+          <Section
+            icon={ListChecks}
+            title="Cách để ảnh/video tự đồng bộ lên Drive"
+            desc={`Đã xong ${doneCount}/${steps.length} bước.`}
+            actions={<div className="w-24"><Progress value={(doneCount / steps.length) * 100} /></div>}
+          >
+            {stepList}
+          </Section>
+        )}
 
         {/* ── Thư mục trên Drive ──────────────────────────────────────── */}
         <Section icon={FolderTree} title="Thư mục trên Drive" desc="Giống hệt trên Drive và trên máy. Loại dịch vụ và tháng chỉ tạo một lần, hợp đồng sau lưu đúng vào đó.">
@@ -246,16 +256,15 @@ export default function StudioDriveV2() {
                   <input value={d.rootName} onChange={(e) => d.setRootName(e.target.value)} placeholder="MStudo" className={`${inputCls} max-w-sm`} />
                 </Field>
 
-                <div className="h-px" style={{ background: "var(--bd2)" }} />
-
-                <div>
-                  <p className="text-[14px] font-semibold">Mẫu thư mục trong mỗi hợp đồng</p>
-                  <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--tx3)" }}>
-                    Áp dụng cho hợp đồng tạo cây SAU khi lưu. Tắt “Lên Drive” để giữ thư mục chỉ ở máy (vd Raw, Video gốc).
-                  </p>
-                </div>
-                {renderGroup("photo", "Photo/", "ảnh")}
-                {renderGroup("video", "Video/", "khi hợp đồng có quay")}
+                <Fold title="Mẫu thư mục trong mỗi hợp đồng" note={[...tpl.photo, ...tpl.video].map((n) => n.name).filter(Boolean).join(" · ")}>
+                  <div className="flex flex-col gap-5">
+                    <p className="text-[12.5px]" style={{ color: "var(--tx3)" }}>
+                      Chỉ áp dụng cho hợp đồng tạo thư mục sau khi lưu. Tắt “Lên Drive” để giữ thư mục chỉ ở máy (vd Raw, Video gốc).
+                    </p>
+                    {renderGroup("photo", "Photo/", "ảnh")}
+                    {renderGroup("video", "Video/", "khi hợp đồng có quay")}
+                  </div>
+                </Fold>
 
                 {!d.dirty && (
                   <div className="flex items-center gap-3">

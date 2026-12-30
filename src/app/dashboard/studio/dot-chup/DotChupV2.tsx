@@ -120,7 +120,7 @@ export default function DotChupV2({ sessions, locks, deposits, migrated, studioH
         key={s.id}
         type="button"
         onClick={() => { setErr(null); setActiveId(s.id); }}
-        className="flex w-full min-w-0 flex-col gap-2 px-4 py-3.5 text-left sm:flex-row sm:items-center sm:gap-4"
+        className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3.5 text-left sm:flex-nowrap sm:gap-4"
         style={{ borderBottom: "1px solid var(--bd2)" }}
       >
         <span className="flex h-11 w-11 flex-none flex-col items-center justify-center rounded-[12px]" style={{ background: toneBg("brand"), color: toneFg("brand") }}>

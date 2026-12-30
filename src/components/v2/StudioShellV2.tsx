@@ -421,7 +421,8 @@ export default function StudioShellV2({
     (role === "admin" || !hiddenNav.includes("/dashboard/studio/desktop"));
 
   const badges = useNavBadges(pathname);
-  const [title, sub] = pageTitle(pathname);
+  // Không vẽ phụ đề: mỗi màn đã có câu mô tả riêng ngay bên dưới (PageHead).
+  const [title] = pageTitle(pathname);
   const initials = (profile.full_name || profile.email || "?")
     .split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   const ctx: NavCtx = { pathname, badges, comingSoon, isAdmin: role === "admin" };
@@ -651,7 +652,6 @@ export default function StudioShellV2({
 
             <div className="min-w-0 flex-1">
               <h1 className="truncate text-[16px] font-bold sm:text-[17px]" style={{ letterSpacing: "-.2px" }}>{title}</h1>
-              {sub ? <p className="hidden truncate text-[12px] sm:block" style={{ color: "var(--tx3)" }}>{sub}</p> : null}
             </div>
 
             {branchCookie && (

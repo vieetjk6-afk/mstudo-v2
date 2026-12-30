@@ -388,9 +388,10 @@ function QuoteTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id: st
         {groups.map((g) => (
           <tbody key={g.key}>
             <tr>
-              <td colSpan={6} style={{ background: "var(--sf2)", padding: "8px 16px" }}>
+              <td colSpan={5} style={{ background: "var(--sf2)", padding: "8px 16px" }}>
                 <GroupHead g={g} />
               </td>
+              <td className="hidden xl:table-cell" style={{ background: "var(--sf2)" }} />
             </tr>
             {g.rows.map((r) => {
               const v = validity(r);
