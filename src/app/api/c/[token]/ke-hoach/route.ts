@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkPortalKey } from "@/lib/portal-key-server";
+import { portalGate } from "@/lib/portal-key-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { effectivePlan, planAllowsContracts } from "@/lib/plans";
 import { getStudioBrand } from "@/lib/studio-brand";
@@ -41,8 +41,8 @@ type InvRow = { id: string; slug: string; edit_token: string; published: boolean
 export async function POST(req: Request, props: { params: Promise<{ token: string }> }) {
   const params = await props.params;
   // Trang này ghi theo từng cú bấm (tick một việc, sửa một khoản tiền) nên trần
-  // rộng hơn cổng khách chính. Lượt dò SĐT SAI thì tính chung vào trần 20/phút
-  // của cổng chính ở dưới — mở thêm route này không được nới cửa dò số.
+  // rộng hơn cổng khách chính. Lượt dò SĐT SAI thì tính chung với mọi
+  // route khác của hợp đồng trong portalGate — mở thêm route này không nới cửa dò số.
   const rl = await limitByIpDurable(req, `c-plan:${params.token}`, 120, 60_000, { failClosed: true });
   if (rl) return rl;
   const body = (await req.json().catch(() => ({}))) as { phone?: string; op?: unknown };
@@ -55,11 +55,8 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     .maybeSingle();
   if (!contract) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  if (!(await checkPortalKey(db, contract as { id: string; client_phone: string | null }, body.phone))) {
-    const slow = await limitByIpDurable(req, `c-portal:${params.token}`, 20, 60_000, { failClosed: true });
-    if (slow) return slow;
-    return NextResponse.json({ error: "wrong_phone" }, { status: 401 });
-  }
+  const denied = await portalGate(db, contract as { id: string; client_phone: string | null }, body.phone);
+  if (denied) return denied;
 
   const cId = contract.id as string;
   const [{ data: ownerObj }, brand, { data: items }, { data: service }, { data: toggleRow }, flags] = await Promise.all([
@@ -180,7 +177,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       .eq("client_visible", true)
       .neq("status", "cancelled")
       .order("appt_date"),
-    db.from("wedding_invitations").select(INV_COLS).eq("contract_id", cId).maybeSingle(),
+    db.from("wedding_invitations").select(INV_COLS).eq("contract_id", cId).eq("owner_id", contract.owner_id).maybeSingle(),
     linkedIds.length
       ? db.from("albums").select("id, slug, status, phase, is_gallery").in("id", linkedIds)
       : Promise.resolve({ data: [] }),

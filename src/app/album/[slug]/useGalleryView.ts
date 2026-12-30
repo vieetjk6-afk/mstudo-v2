@@ -132,6 +132,8 @@ export function useGalleryView({
 }: GalleryViewProps) {
   const wm = gallery.watermark || null;
   const [unlocked, setUnlocked] = useState(!gallery.hasPassword);
+  // Album có mật khẩu: ảnh bìa đến cùng lượt mở khoá, trang không gửi trước.
+  const [cover, setCover] = useState<string | null>(gallery.cover_url);
   // Album lấy ảnh từ máy studio: link ảnh chỉ đến sau khi mở khoá (xem LocalAlbumImg).
   const setLocalAlbum = useSetLocalAlbum();
   const [photos, setPhotos] = useState<GalleryPhoto[]>(initialPhotos ?? []);
@@ -318,6 +320,7 @@ export function useGalleryView({
     setOriginalFolders(data.originalFolders ?? []);
     setPeople(data.people ?? []);
     setScan((data.faceScan ?? null) as TienDoQuet | null);
+    setCover(typeof data.coverUrl === "string" ? data.coverUrl : null);
     setAccess(typeof data.access === "string" ? data.access : undefined);
     setLocalAlbum(data.local ?? null);
     setUnlocked(true);
@@ -437,6 +440,7 @@ export function useGalleryView({
     wm,
     // mở khoá
     unlocked,
+    cover,
     password,
     setPassword,
     pwError,

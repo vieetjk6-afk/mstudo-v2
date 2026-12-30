@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireStudio } from "@/lib/auth-guards";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ensureContractDriveTree } from "@/lib/studio-drive";
+import { canActOnContract, isBranchScopedRole } from "@/lib/studio-roles";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -34,19 +35,21 @@ export async function POST(req: Request) {
 
   const body = (await req.json().catch(() => null)) as { contractId?: string; all?: boolean } | null;
   const db = createAdminClient();
+  // Kế toán chỉ đọc hợp đồng.
+  if (profile.actingRole === "accountant") return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   // ── Một hợp đồng ────────────────────────────────────────────────────
   if (body?.contractId) {
     const { data: ct } = await db
       .from("studio_contracts")
-      .select(`${COLS}, owner_id, assigned_to`)
+      .select(`${COLS}, owner_id, assigned_to, branch_id`)
       .eq("id", body.contractId)
       .maybeSingle();
     if (!ct || (ct as { owner_id: string }).owner_id !== profile.id) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
-    // Nhân viên thường chỉ tạo thư mục cho hợp đồng ĐƯỢC GIAO cho mình.
-    if (profile.actingRole === "staff" && (ct as { assigned_to?: string | null }).assigned_to !== profile.actingUserId) {
+    // Nhân viên: hợp đồng ĐƯỢC GIAO; quản lý chi nhánh: hợp đồng chi nhánh mình.
+    if (!canActOnContract(profile, ct as { assigned_to?: string | null; branch_id?: string | null })) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
     const res = await ensureContractDriveTree(profile.id, ct as never);
@@ -72,13 +75,17 @@ export async function POST(req: Request) {
   // một nhân viên — chặn vai trò staff ở đường này.
   if (profile.actingRole === "staff") return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  const { data: cts } = await db
+  const branch = isBranchScopedRole(profile.actingRole as string) ? ((profile.actingBranchId as string | null) ?? null) : undefined;
+  if (branch === null) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+  let q = db
     .from("studio_contracts")
     .select(COLS)
     .eq("owner_id", profile.id)
     .in("status", READY)
-    .is("drive_folder_id", null)
-    .order("event_date", { ascending: false });
+    .is("drive_folder_id", null);
+  if (branch) q = q.eq("branch_id", branch);
+  const { data: cts } = await q.order("event_date", { ascending: false });
 
   const startedAt = Date.now();
   let created = 0;

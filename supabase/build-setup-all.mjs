@@ -140,6 +140,7 @@ const ORDER = [
   ["migrations/khoa_chon_anh.sql", "Khoá lựa chọn ảnh sau khi khách chốt gửi studio + yêu cầu chọn thêm (chạy SAU album_selection_done)"],
   ["migrations/album_theo_su_kien.sql", "Thêm album cho sự kiện khác trong cùng hợp đồng (đính hôn + đám cưới = hai album)"],
   ["migrations/phan_quyen_vai_tro_hop_dong.sql", "Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)"],
+  ["migrations/bao_mat_ra_soat_12_2026.sql", "Rà soát bảo mật 12/2026: album hợp đồng phải cùng chủ, khoản chi theo vai trò, ghim album đúng gói, chốt quyền sửa cột profiles (chạy CUỐI)"],
 ];
 
 /**
@@ -225,6 +226,7 @@ const MOI = [
   "migrations/khoa_chon_anh.sql",
   "migrations/album_theo_su_kien.sql",
   "migrations/phan_quyen_vai_tro_hop_dong.sql",
+  "migrations/bao_mat_ra_soat_12_2026.sql",
 ];
 
 /**

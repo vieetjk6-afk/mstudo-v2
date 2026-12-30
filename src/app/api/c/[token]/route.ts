@@ -1,5 +1,5 @@
 import { NextResponse, after } from "next/server";
-import { checkPortalKey } from "@/lib/portal-key-server";
+import { portalGate } from "@/lib/portal-key-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { effectivePlan, planAllowsContracts, planAllowsWatermark, type Plan } from "@/lib/plans";
 import { brandFrom, type StudioBrandInfo } from "@/lib/studio-brand";
@@ -98,9 +98,8 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       .eq("client_token", params.token)
       .maybeSingle();
     if (!c) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    if (!(await checkPortalKey(db, c as { id: string; client_phone: string | null }, body.phone))) {
-      return NextResponse.json({ error: "wrong_phone" }, { status: 401 });
-    }
+    const denied = await portalGate(db, c as { id: string; client_phone: string | null }, body.phone);
+    if (denied) return denied;
     const [{ data: pays }, { data: plan }] = await Promise.all([
       db.from("contract_payments").select("id, amount, kind, paid_at").eq("contract_id", c.id),
       db.from("contract_payment_plan").select("id, label, amount, paid, paid_at").eq("contract_id", c.id),
@@ -128,9 +127,8 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
   // profiles — sai SĐT thì khỏi tốn thêm câu đọc nào (phản hồi y hệt trước).
   // SĐT khách, hoặc MÃ SỐ studio đặt cho khách không dùng điện thoại
   // (xem @/lib/portal-key). Chưa có cái nào thì cổng vẫn khoá.
-  if (!(await checkPortalKey(db, contract as { id: string; client_phone: string | null }, body.phone))) {
-    return NextResponse.json({ error: "wrong_phone" }, { status: 401 });
-  }
+  const denied = await portalGate(db, contract as { id: string; client_phone: string | null }, body.phone);
+  if (denied) return denied;
 
   const cId = contract.id as string;
 
@@ -212,7 +210,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
   }
 
   if (body.action === "review") {
-    const content = body.message?.trim();
+    const content = body.message?.trim().slice(0, 2000);
     // Không chấm sao (chỉ viết lời) thì để null — trước đây Math.max(1, 0) biến
     // nó thành 1★ công khai trên album.
     const raw = Math.round(Number(body.rating) || 0);
@@ -416,13 +414,13 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       // thiệp. Thiếu cột (chưa chạy thiep_tuy_chon_hop_dong.sql) thì coi như bật.
       (async () => {
         const [inv, off] = await Promise.all([
-          db.from("wedding_invitations").select("slug, edit_token, published").eq("contract_id", cId).maybeSingle(),
+          db.from("wedding_invitations").select("slug, edit_token, published").eq("contract_id", cId).eq("owner_id", contract!.owner_id).maybeSingle(),
           db.from("studio_contracts").select("gift_invitation_off").eq("id", cId).maybeSingle(),
         ]);
         return (off.data as { gift_invitation_off?: boolean | null } | null)?.gift_invitation_off ? { data: null } : inv;
       })(),
       // Free Love Story page linked to this contract (if the studio made one).
-      db.from("story_pages").select("slug, edit_token, published").eq("contract_id", cId).maybeSingle(),
+      db.from("story_pages").select("slug, edit_token, published").eq("contract_id", cId).eq("owner_id", contract!.owner_id).maybeSingle(),
       getFeatureFlags(),
       // Link album / video hoàn thiện studio dán tay trên hợp đồng — đọc gộp cả
       // cột file gốc trong MỘT câu (trước đây hai câu trên cùng một dòng). Câu gộp

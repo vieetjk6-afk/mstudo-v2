@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireStudio } from "@/lib/auth-guards";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
+import { canActOnContract } from "@/lib/studio-roles";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,12 +27,13 @@ export async function POST(req: Request) {
   const db = createAdminClient();
   const { data: c } = await db
     .from("studio_contracts")
-    .select("id, owner_id, assigned_to, gallery_album_id")
+    .select("id, owner_id, assigned_to, branch_id, gallery_album_id")
     .eq("id", contractId)
     .maybeSingle();
   if (!c || c.owner_id !== profile.id) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  // Nhân viên thường chỉ giao khách hợp đồng ĐƯỢC GIAO cho mình (giống contract-crew).
-  if (profile.actingRole === "staff" && c.assigned_to !== profile.actingUserId) {
+  // Nhân viên thường chỉ giao khách hợp đồng ĐƯỢC GIAO cho mình, quản lý
+  // chi nhánh chỉ hợp đồng chi nhánh mình, kế toán không giao (giống contract-crew).
+  if (profile.actingRole === "accountant" || !canActOnContract(profile, c)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 

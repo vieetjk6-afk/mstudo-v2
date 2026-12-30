@@ -132,7 +132,7 @@ export default function GalleryViewV2(props: GalleryViewProps) {
       />
 
       <AlbumHeroV2
-        cover={gallery.cover_url}
+        cover={g.cover}
         title={gallery.title}
         eyebrow={`${studioName} gửi bạn`}
         meta={

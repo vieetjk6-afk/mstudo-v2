@@ -45,6 +45,7 @@ export default function GalleryView(props: GalleryViewProps) {
     tr,
     wm,
     unlocked,
+    cover,
     password,
     setPassword,
     pwError,
@@ -173,9 +174,9 @@ export default function GalleryView(props: GalleryViewProps) {
 
       {/* Ảnh bìa chiếm trọn màn hình, tên album ở giữa, nút "Xem album" ngay
           dưới — xem src/components/AlbumCover.tsx. */}
-      {gallery.cover_url && (
+      {cover && (
         <AlbumCover
-          url={gallery.cover_url}
+          url={cover}
           title={gallery.title}
           note={gallery.event_date ? fmtDate(gallery.event_date) : null}
           buttonLabel={tr.viewAlbum}
@@ -183,12 +184,12 @@ export default function GalleryView(props: GalleryViewProps) {
         />
       )}
 
-      <div className="mx-auto max-w-[1800px] px-4 md:px-6" style={{ marginTop: gallery.cover_url ? "24px" : "28px", position: "relative" }}>
-        {!gallery.cover_url && (
+      <div className="mx-auto max-w-[1800px] px-4 md:px-6" style={{ marginTop: cover ? "24px" : "28px", position: "relative" }}>
+        {!cover && (
           <h1 className="text-[clamp(34px,6vw,64px)] leading-[1.06]" style={ALBUM_TITLE_FONT}>{gallery.title}</h1>
         )}
         <p className="mt-2 flex items-center gap-3 text-[13.5px]" style={{ color: "var(--text2)" }}>
-          {gallery.event_date && !gallery.cover_url && (<span className="flex items-center gap-1"><Calendar size={13} /> {fmtDate(gallery.event_date)}</span>)}
+          {gallery.event_date && !cover && (<span className="flex items-center gap-1"><Calendar size={13} /> {fmtDate(gallery.event_date)}</span>)}
           <span>{shareMode ? visible.length : (totalPhotos ?? photos.length)} {tr.photoCount}</span>
         </p>
         {shareMode ? (

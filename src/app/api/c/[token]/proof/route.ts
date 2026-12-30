@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkPortalKey } from "@/lib/portal-key-server";
+import { portalGate } from "@/lib/portal-key-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { driveImageUrlOrNull } from "@/lib/mstudo-drive";
 import { limitByIpDurable } from "@/lib/rate-limit";
@@ -32,9 +32,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ token: s
   // M1: cùng cổng SĐT như route hợp đồng chính (fail-closed) — chỉ khách đã xác
   // thực SĐT mới upload được, tránh ai cầm link token cũng spam bucket/notification.
   const phone = form.get("phone") as string | null;
-  if (!(await checkPortalKey(db, contract, phone))) {
-    return NextResponse.json({ error: "wrong_phone" }, { status: 401 });
-  }
+  const denied = await portalGate(db, contract, phone);
+  if (denied) return denied;
 
   const file = form.get("file") as File | null;
   if (!file) return NextResponse.json({ error: "no_file" }, { status: 400 });

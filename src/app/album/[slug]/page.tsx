@@ -244,7 +244,8 @@ export default async function GalleryPage(
           slug: album.slug,
           title: album.title,
           event_date: album.event_date,
-          cover_url: album.cover_url,
+          // Có mật khẩu: ảnh bìa đến cùng /access sau khi mở khoá, như mọi ảnh khác.
+          cover_url: hasPassword ? null : album.cover_url,
           hasPassword,
           allowDownload: album.download_enabled !== false,
           // Nguồn có gắn giai đoạn "giao khách" ⇒ thư mục Drive đúng là FILE

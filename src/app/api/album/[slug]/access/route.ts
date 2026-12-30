@@ -25,7 +25,7 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
 
   const { data: album } = await admin
     .from("albums")
-    .select("id, owner_id, status, is_gallery, phase, password_hash, gallery_pinned")
+    .select("id, owner_id, status, is_gallery, phase, password_hash, gallery_pinned, cover_url")
     .eq("slug", params.slug)
     .single();
 
@@ -95,5 +95,5 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
 
   // Album lấy ảnh từ máy studio: chỉ gửi link ảnh (có khoá ký) sau khi mật khẩu đúng.
   const local = await loadAlbumLocal(admin, album.id, album.owner_id);
-  return NextResponse.json({ photos, sources, driveFolders, originalFolders, people, faceScan, access, local });
+  return NextResponse.json({ photos, sources, driveFolders, originalFolders, people, faceScan, access, local, coverUrl: album.cover_url });
 }

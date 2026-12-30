@@ -69,12 +69,13 @@ async function loadContract(profile: Ctx, contractId: string | null | undefined,
   return { db, contract: c as Record<string, unknown> & { id: string; owner_id: string } } as const;
 }
 
-async function albumInfo(db: ReturnType<typeof createAdminClient>, albumId: string | null) {
+async function albumInfo(db: ReturnType<typeof createAdminClient>, ownerId: string, albumId: string | null) {
   if (!albumId) return null;
   const { data: al } = await db
     .from("albums")
     .select("id, title, slug, phase, is_gallery, status")
     .eq("id", albumId)
+    .eq("owner_id", ownerId)
     .maybeSingle();
   if (!al) return null;
   const { data: srcRows } = await db
@@ -113,7 +114,7 @@ async function snapshot(profile: Ctx, db: ReturnType<typeof createAdminClient>, 
   ]);
   const extras = await Promise.all(
     extra.rows.map(async (x) => {
-      const a = await albumInfo(db, x.albumId);
+      const a = await albumInfo(db, profile.id as string, x.albumId);
       return a ? { ...a, label: x.label } : null;
     })
   );
@@ -130,9 +131,9 @@ async function snapshot(profile: Ctx, db: ReturnType<typeof createAdminClient>, 
     readiness: { ...readiness, ready: isDesktopReady(readiness), hints: readinessHints(readiness) },
     selectionAlbumId: (c?.selection_album_id as string | null) ?? null,
     galleryAlbumId: (c?.gallery_album_id as string | null) ?? null,
-    album: await albumInfo(db, (c?.selection_album_id as string | null) ?? null),
+    album: await albumInfo(db, profile.id as string, (c?.selection_album_id as string | null) ?? null),
     /** Album giao khách riêng (nếu có). */
-    gallery: await albumInfo(db, (c?.gallery_album_id as string | null) ?? null),
+    gallery: await albumInfo(db, profile.id as string, (c?.gallery_album_id as string | null) ?? null),
   };
 }
 
