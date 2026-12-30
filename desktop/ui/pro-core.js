@@ -271,8 +271,10 @@
    * một MỤC của album (như thư mục con trên Drive); ảnh nằm ngay thư mục gốc vào
    * mục mang tên thư mục gốc. Không có thư mục con nào → album một mục (section null).
    */
-  function publishFiles(scans, { thumbMode = false, kinds = "jpg", now = Date.now(), settleMs = 60_000 } = {}) {
+  function publishFiles(scans, { thumbMode = false, kinds = "jpg", now = Date.now(), settleMs = 60_000, skips = {} } = {}) {
     const out = [];
+    const skip = (why) => { skips[why] = (skips[why] || 0) + 1; };
+    const stem = (r) => r.replace(/\.[^./]+$/, "").toLowerCase();
     const seen = new Set();
     const natural = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
     for (const s of scans || []) {
@@ -282,13 +284,22 @@
         const da = ra.includes("/") ? 1 : 0, db = rb.includes("/") ? 1 : 0;
         return da - db || natural(ra, rb); // ảnh ở gốc trước, rồi từng thư mục con theo tên
       });
+      const viewable = new Set(files.filter((f) => viewKindOk(f, "jpg")).map((f) => stem(relOf(f))));
       const grouped = s.rootName != null && files.some((f) => relOf(f).includes("/"));
       for (const f of files) {
         const rel = relOf(f);
         if (!f.name || rel.split("/").some((p) => !p || p.startsWith(".") || p.startsWith("~"))) continue;
-        if (now - (+f.mtime_ms || 0) < settleMs) continue;
+        // Ngày sửa ở tương lai (máy ảnh / máy khác sai giờ) không phải là đang chép.
+        const age = now - (+f.mtime_ms || 0);
+        const fresh = !f.settled && age < settleMs && age > -settleMs;
         const okKind = thumbMode ? viewKindOk(f, kinds) : f.kind === "photo" || f.kind === "video";
-        if (!okKind) continue;
+        if (!okKind) {
+          // Chỉ đếm ảnh studio có thể tưởng là đã lên (RAW có JPG cùng tên thì không tính).
+          if (thumbMode && f.kind === "raw" && !viewable.has(stem(rel))) skip("raw");
+          else if (thumbMode && f.kind === "photo" && cleanKinds(kinds) !== "raw") skip("type");
+          continue;
+        }
+        if (fresh) { skip("fresh"); continue; }
         const local_id = `${s.dir}/${rel}`;
         if (seen.has(local_id.toLowerCase())) continue;
         seen.add(local_id.toLowerCase());
@@ -297,6 +308,17 @@
       }
     }
     return out;
+  }
+
+  /** Câu báo ảnh trong thư mục mà KHÔNG lên album, kèm lý do. */
+  function skipNote(k = {}) {
+    const t = [
+      k.fresh && `${k.fresh} ảnh đang chép dở (app tự thêm sau ít phút)`,
+      k.raw && `${k.raw} ảnh chỉ có file RAW (muốn lên thì chọn thêm RAW ở “Loại file…” hoặc “Thư mục…”)`,
+      k.type && `${k.type} ảnh loại chưa hỗ trợ (HEIC, TIF…) — xuất ra JPG`,
+      k.copy && `${k.copy} file trong thư mục chép ảnh khách chọn`,
+    ].filter(Boolean);
+    return t.length ? `Chưa lên album: ${t.join("; ")}.` : "";
   }
 
   /** Chữ ký danh sách ảnh — đổi là phải đăng lại. */
@@ -455,5 +477,5 @@
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, skipNote, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

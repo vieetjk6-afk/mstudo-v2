@@ -297,6 +297,15 @@ check("ảnh thu nhỏ: ghi lại sau mỗi đợt (mất điện không làm l�
   check("sổ ảnh nhỏ nằm ở IndexedDB, không bị đầy như localStorage", /indexedDB\.open\("mstudo-thumbs"/.test(pro) && !/saveThumbs|loadThumbs/.test(pro), true);
   check("không mở được thư mục → báo lỗi, không đăng danh sách rỗng", /if \(sc\.sub \|\| strict\) throw new Error/.test(pro), true);
   check("đợt hỏng không chặn đợt sau", /catch \(e\) \{ console\.warn\("chuẩn bị ảnh nhỏ", e\); \}/.test(pro) && /catch_unwind\(std::panic::AssertUnwindSafe\(\|\| work\(j/.test(rs), true);
+  const T0 = 1e12, fx = (name, kind, extra) => ({ name, rel: name, path: "D:/" + name, kind, size: 1, mtime_ms: 1, ...extra });
+  const sk = {};
+  const got = P.publishFiles([{ dir: "d", role: "selection", files: [
+    fx("cu.JPG", "photo"), fx("cu.NEF", "raw"), fx("chep.JPG", "photo", { mtime_ms: T0 - 5000 }), fx("xong.JPG", "photo", { mtime_ms: T0 - 5000, settled: true }),
+    fx("saigio.JPG", "photo", { mtime_ms: T0 + 9e6 }), fx("le.NEF", "raw"), fx("dt.HEIC", "photo"), fx("a.xmp", "sidecar"),
+  ] }], { thumbMode: true, now: T0, skips: sk }).map((f) => f.name);
+  check("ảnh vừa chép xong / sai giờ vẫn lên, đang chép thì chờ", got, ["cu.JPG", "saigio.JPG", "xong.JPG"]);
+  check("đếm ảnh không lên theo lý do", sk, { fresh: 1, type: 1, raw: 1 });
+  check("câu báo ảnh không lên", [P.skipNote({}), /1 ảnh đang chép dở.*2 ảnh chỉ có file RAW/.test(P.skipNote({ fresh: 1, raw: 2 }))], ["", true]);
   check("album đăng dở: mở lại app làm tiếp như bấm tay", /publishContract\(c, !!cfg\.local\.unfinished\["c:" \+ c\.id\]\)/.test(pro), true);
   check("còn ảnh chưa tải được → chưa chốt chữ ký", /sig: again\.again \? "" : sig/.test(pro) && /sig: retry \|\| again\.again \? "" : sig/.test(pro), true);
 }

@@ -733,6 +733,8 @@
   const emptyMsg = (scans, thumbMode, kinds) => scans.length
     ? `${EMPTY}${thumbMode ? { jpg: " JPG/PNG", raw: " RAW", both: " JPG hoặc RAW" }[P.cleanKinds(kinds)] : ""} (đã xem: ${scans.map((x) => shortPath(x.abs)).join(", ")}).`
     : `${EMPTY}: hợp đồng không có thư mục chọn ảnh / giao khách — bấm “Thư mục…” để chọn.`;
+  /** Bấm đăng mà thư mục không có gì mới: nói rõ app đang xem thư mục nào. */
+  const sameNote = (same, scans) => (same ? `Không thấy ảnh mới trong ${scans.map((x) => x.abs).join(", ")}.` : "");
   const PUB_ERR = {
     folder_album: "Hợp đồng này đang dùng album tạo từ thư mục — đăng lại ở mục “Album từ thư mục” bên dưới.",
     not_main_device: "Máy này không còn là máy chính.",
@@ -831,11 +833,12 @@
   }
 
   /** strict: album đã có ảnh → thư mục nào không mở được cũng báo lỗi (cây hợp đồng mới thì có thể chưa tạo). */
-  async function scanAll(scans, strict) {
+  async function scanAll(scans, strict, { manual, skips = {} } = {}) {
     const out = [];
+    const read = (sc) => invoke("media_scan", { path: sc.abs, recursive: !!sc.sub, withMeta: false });
     for (const sc of scans) {
       let files = [];
-      try { files = await invoke("media_scan", { path: sc.abs, recursive: !!sc.sub, withMeta: false }); }
+      try { files = await read(sc); }
       catch {
         // Không mở được (ổ rời chưa cắm, ổ mạng rớt, thư mục đổi tên) KHÁC với thư mục trống:
         // đăng danh sách rỗng là xoá hết ảnh + lượt chọn của khách trong album.
@@ -843,7 +846,16 @@
         files = [];
       }
       // Bản ảnh khách chọn đã chép cho thợ chỉnh (“Khach Chon” / thư mục studio chọn) — không đăng lại vào album.
+      const all = files.length;
       files = files.filter((f) => !S.isPickCopy(f.path, sc.abs));
+      if (all > files.length) skips.copy = (skips.copy || 0) + all - files.length;
+      // Bấm tay: ảnh vừa chép / vừa xuất vẫn lấy ngay nếu sau 3 giây file không đổi nữa
+      // (tự đăng định kỳ thì chờ file yên 1 phút). Chép xong mới đổi ngày → lượt sau tự đăng lại.
+      if (manual && files.some((f) => Math.abs(Date.now() - f.mtime_ms) < 60_000)) {
+        await new Promise((ok) => setTimeout(ok, 3000));
+        const again = new Map((await read(sc).catch(() => [])).map((f) => [f.path, f]));
+        files = files.map((f) => { const g = again.get(f.path); return { ...f, settled: !!g && g.size === f.size && g.mtime_ms === f.mtime_ms }; });
+      }
       // sub: thư mục tự chọn → thư mục con thành mục album (tên mục gốc = tên thư mục).
       out.push({ dir: sc.dir, role: sc.role, files, rootName: sc.sub ? String(sc.abs).split(/[\\/]/).filter(Boolean).pop() || "Ảnh" : null });
     }
@@ -928,11 +940,12 @@
     const old = cfg.local.published[c.id];
     // Cây hợp đồng: chỉ báo lỗi khi cả thư mục gốc hợp đồng không mở được (thư mục con có thể chưa tạo).
     const lost = !!base && (old?.albums || []).some((a) => (a.matched ?? a.count) > 0) && !(await invoke("path_exists", { path: base }).catch(() => true));
-    const scanned = await scanAll(scans, lost);
+    const skips = {};
+    const scanned = await scanAll(scans, lost, { manual, skips });
     const isThumb = (x) => thumbRoles.includes(x.role);
     const files = [
       ...P.publishFiles(scanned.filter((x) => !isThumb(x)), { thumbMode: false }),
-      ...P.publishFiles(scanned.filter(isThumb), { thumbMode: true, kinds: custom?.kinds }),
+      ...P.publishFiles(scanned.filter(isThumb), { thumbMode: true, kinds: custom?.kinds, skips }),
     ];
     // Album id trong chữ ký: hợp đồng vừa có album (sang "đang thực hiện") → đăng lại.
     const sig = P.signature(files) + "|" + roots.map((r) => r.base + (r.mount || "")).join(",") + "|" + (plan.selectionAlbumId || "") + (plan.galleryAlbumId || "");
@@ -1016,13 +1029,14 @@
       parts.push(`Đã đăng — ${albums.map((a) => { const sc = secsOf(a.role); return `album ${ROLE_VI[a.role]}: ${a.matched}/${a.local ?? a.count} ảnh${sc.length ? ` (${sc.length} mục: ${sc.join(", ")})` : ""}`; }).join(", ")}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.`);
       if (pendingDrive) parts.push("Ảnh chưa lên Google Drive hết — app tự ghép thêm sau khi đồng bộ Drive xong.");
     }
+    if (files.length) parts.push(sameNote(!!prev?.sig && prev.sig === sig, scans), P.skipNote(skips));
     if (waiting.length) {
       const n = files.filter((f) => waiting.includes(f.role)).length;
       parts.push(manual
         ? `${n} ảnh ${waiting.map((w) => ROLE_VI[w]).join(" / ")} chưa lên album: album chuyển sang giao khách trên mstudo thì ảnh này mới hiện.`
         : `${n} ảnh ${waiting.map((w) => ROLE_VI[w]).join(" / ")} trên máy nhưng hợp đồng chưa có album. Bấm “Đăng ảnh” để tạo.`);
     }
-    return parts.join(" ") || emptyMsg(scans, thumbMode, custom?.kinds);
+    return parts.filter(Boolean).join(" ") || emptyMsg(scans, thumbMode, custom?.kinds);
   }
 
   // ─── Album từ thư mục (không hợp đồng) ───────────────────────────────────
@@ -1047,8 +1061,10 @@
     const f = cfg.local.folders[key];
     if (!f) return SAME;
     if (!cfg.local.secret) throw new Error("Máy này chưa là máy chính.");
-    const scanned = await scanAll([{ abs: f.path, dir: P.MOUNT.folder, role: f.role, sub: true }]);
-    const files = P.publishFiles(scanned, { thumbMode: true, kinds: f.kinds });
+    const skips = {};
+    const scanned = await scanAll([{ abs: f.path, dir: P.MOUNT.folder, role: f.role, sub: true }], false, { manual, skips });
+    const files = P.publishFiles(scanned, { thumbMode: true, kinds: f.kinds, skips });
+    const same = !!f.sig && f.sig === P.signature(files);
     const sig = P.signature(files);
     if (!manual && f.sig === sig) return SAME;
     await forgetGone("f:" + key, files);
@@ -1085,7 +1101,8 @@
     setUnfinished("f:" + key, null);
     await restartServer();
     const secs = [...new Set(list.map((x) => x.section).filter(Boolean))];
-    return list.length ? `Đã đăng ${list.length} ảnh${secs.length ? ` · ${secs.length} mục: ${secs.join(", ")}` : ""}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.` : files.length ? "Chưa tải được ảnh thu nhỏ nào lên Drive mstudo — thử “Đăng lại” sau." : emptyMsg([{ abs: f.path }], true, f.kinds);
+    const more = [sameNote(same, [{ abs: f.path }]), P.skipNote(skips)].filter(Boolean).map((x) => " " + x).join("");
+    return list.length ? `Đã đăng ${list.length} ảnh${secs.length ? ` · ${secs.length} mục: ${secs.join(", ")}` : ""}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.${more}` : files.length ? "Chưa tải được ảnh thu nhỏ nào lên Drive mstudo — thử “Đăng lại” sau." : emptyMsg([{ abs: f.path }], true, f.kinds);
   }
 
   function renderFolders() {

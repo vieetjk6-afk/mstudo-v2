@@ -176,6 +176,8 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - Ảnh hỏng / đợt lỗi không chặn các đợt sau; ảnh chưa tải được thì tự thử lại, tối đa 5 lượt với cùng bộ ảnh.
 - Không mở được thư mục (ổ rời chưa cắm…) → báo lỗi, KHÔNG đăng danh sách rỗng (xoá ảnh trong album).
 
+**Bổ sung 1.7.3** — bấm “Đăng ảnh” lấy luôn ảnh vừa chép / vừa xuất (quét lại sau 3 giây, file không đổi là lấy; tự đăng định kỳ vẫn chờ file yên 1 phút); ảnh có ngày sửa ở tương lai không còn bị bỏ. Thẻ kết quả nói rõ ảnh nào không lên và lý do (`ProCore.skipNote`), hoặc “Không thấy ảnh mới trong <thư mục>”.
+
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.
 
