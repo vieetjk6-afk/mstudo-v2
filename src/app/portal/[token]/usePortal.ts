@@ -34,6 +34,14 @@ function trimForSnapshot(p: PortalPayload): PortalPayload {
   return { ...p, album: { ...p.album, photos: p.album.photos.slice(0, SNAPSHOT_PHOTOS) } };
 }
 
+/**
+ * Tên đợt ngắn để đặt trên nút: "Đợt 2 — trước ngày chụp" → "đợt 2". Tên đầy đủ
+ * đã nằm ngay cạnh số tiền; để cả câu trên nút thì điện thoại hẹp bị cắt chữ.
+ */
+export function shortDue(label: string): string {
+  return (label.split(/\s+[—–-]\s+/)[0].trim() || label).toLowerCase();
+}
+
 /* ── Cổng SĐT + tải dữ liệu ─────────────────────────────────────────────── */
 export function usePortalSession(token: string) {
   const [phone, setPhone] = useState("");

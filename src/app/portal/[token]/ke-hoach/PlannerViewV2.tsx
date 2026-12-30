@@ -106,8 +106,9 @@ export default function PlannerViewV2({
   };
 
   // Tab đang mở luôn nằm trong tầm nhìn của thanh tab cuộn ngang (điện thoại).
+  // Canh giữa chứ không sát mép: phông tải xong chữ nở ra thì tab vẫn không bị khuất.
   useEffect(() => {
-    tabBar.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    tabBar.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [tab]);
 
   const ctx: Ctx = { data, plan, today, readOnly, onOp, replies, unmatched, go: setTab, guestView, openInvite: onOpenInvite };
@@ -161,7 +162,8 @@ export default function PlannerViewV2({
                 <CalendarHeart size={22} />
               </span>
             </div>
-            <div className="mt-4 border-t pt-3.5" style={{ borderColor: "var(--bd2)" }}>
+            {/* Điện thoại: các tab đã có số này, bỏ ở đây cho nội dung lên gần đầu màn. */}
+            <div className="mt-4 border-t pt-3.5 max-sm:hidden" style={{ borderColor: "var(--bd2)" }}>
               <div className="flex items-baseline justify-between gap-3 text-[13px]">
                 <span style={{ color: "var(--tx3)" }}>Việc đã xong</span>
                 <span className="tnum font-semibold">{stats.done}/{stats.total} · {stats.pct}%</span>

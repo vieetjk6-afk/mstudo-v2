@@ -6,7 +6,7 @@ import Turnstile from "@/components/Turnstile";
 import { VietQR } from "@/components/VietQR";
 import { CustomerHeaderV2, CustomerMainV2, CustomerRootV2 } from "@/components/v2/customer";
 import { Callout, Card, Field, Stack, btn, inputCls } from "@/components/v2/kit";
-import { fmtDate, fmtDowDayMonth } from "@/lib/date";
+import { fmtDate, fmtDow } from "@/lib/date";
 import { useTheme } from "@/lib/theme";
 import { vnd } from "@/lib/types";
 import type { BankInfo } from "@/lib/vietqr";
@@ -220,14 +220,14 @@ export default function SlotBooking({
     <Card>
       <h1 className="text-[20px] font-bold" style={{ letterSpacing: "-.3px", textWrap: "balance" }}>{s.title}</h1>
       <div className="mt-2 grid gap-1.5 text-[13.5px]" style={{ color: "var(--tx2)" }}>
-        <p className="flex items-start gap-2"><CalendarDays size={15} className="mt-0.5 flex-none" /> <span>{fmtDowDayMonth(s.session_date)} · {fmtDate(s.session_date)}</span></p>
+        <p className="flex items-start gap-2"><CalendarDays size={15} className="mt-0.5 flex-none" /> <span>{fmtDow(s.session_date)} · {fmtDate(s.session_date)}</span></p>
         <p className="flex items-start gap-2"><Clock size={15} className="mt-0.5 flex-none" /> <span>{range ?? `${s.slot_minutes}′ ${t.perSlot}`}</span></p>
         {s.location ? <p className="flex items-start gap-2"><MapPin size={15} className="mt-0.5 flex-none" /> <span className="min-w-0 break-words">{s.location}</span></p> : null}
       </div>
       {s.price || s.deposit ? (
         <p className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           {s.price ? <><b className="tnum text-[17px]">{vnd(s.price)}</b><span className="text-[12.5px]" style={{ color: "var(--tx3)" }}>/ {t.perSlot}</span></> : null}
-          <span className="text-[12.5px]" style={{ color: "var(--tx2)" }}>{s.deposit ? `· ${t.depositLine(vnd(s.deposit))}` : s.price ? `· ${t.noDeposit}` : ""}</span>
+          <span className="text-[12.5px]" style={{ color: "var(--tx2)" }}>{s.deposit ? t.depositLine(vnd(s.deposit)) : s.price ? t.noDeposit : ""}</span>
         </p>
       ) : null}
       {s.note ? <p className="mt-3 whitespace-pre-wrap rounded-[10px] px-3 py-2 text-[13px]" style={{ background: "var(--sf2)", color: "var(--tx2)" }}>{s.note}</p> : null}

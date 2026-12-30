@@ -224,8 +224,8 @@ export default function BookingFormV2(
         <div data-testid="booking-voucher">
           {voucher.ok ? (
             <Callout tone="green" icon={Gift} title={<>Đang dùng voucher <span className="font-mono">{voucher.code}</span> · {voucher.label}</>}>
-              <p>Studio sẽ trừ ưu đãi này thẳng vào hợp đồng của bạn.</p>
-              {voucher.terms && voucher.terms.length > 0 && <p className="mt-0.5 text-[12px]" style={{ color: "var(--tx3)" }}>{voucher.terms.join(" · ")}</p>}
+              {step === 0 && <p>Studio sẽ trừ ưu đãi này thẳng vào hợp đồng của bạn.</p>}
+              {step === 0 && voucher.terms && voucher.terms.length > 0 && <p className="mt-0.5 text-[12px]" style={{ color: "var(--tx3)" }}>{voucher.terms.join(" · ")}</p>}
             </Callout>
           ) : (
             <Callout tone="amber" icon={Gift} title={<>Mã <span className="font-mono">{voucher.code}</span>: {voucher.message}</>}>

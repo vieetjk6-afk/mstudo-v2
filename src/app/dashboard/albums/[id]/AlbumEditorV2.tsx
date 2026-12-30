@@ -233,7 +233,8 @@ export default function AlbumEditorV2({
                       ? "Ảnh tự đồng bộ từ mstudo desktop qua thư mục Drive của hợp đồng."
                       : "Album gắn với hợp đồng này."}
                 </p>
-                {e.manualContract && linkedContract.status === "completed" && !isDelivery && (
+                {/* Đã có album giao riêng thì không nhắc dán link nữa — khung vàng bên dưới nói rõ. */}
+                {e.manualContract && linkedContract.status === "completed" && !isDelivery && !e.twinTakesOver && (
                   <p className="mt-0.5 text-[12.5px] font-semibold" style={{ color: "var(--am)" }}>
                     Hợp đồng đã hoàn thành, dán link ảnh hoàn thiện để giao khách.
                   </p>
@@ -284,8 +285,7 @@ export default function AlbumEditorV2({
             </div>
           }
         >
-          Hợp đồng đã có album “{deliveryTwin.title}”, nên link khách của album chọn ảnh này tự chuyển sang đó. Hậu kỳ chưa
-          xong thì đưa về để khách chọn ảnh tiếp.
+          Khách bấm link này sẽ vào “{deliveryTwin.title}”. Nếu hậu kỳ chưa xong, bấm “Về Chọn ảnh” để khách chọn tiếp.
         </Callout>
       )}
 

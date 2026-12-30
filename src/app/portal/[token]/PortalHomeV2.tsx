@@ -17,7 +17,7 @@ import { LinkRow } from "./AlbumViewV2";
 import type { PortalPay } from "./PaymentPanelV2";
 import type { PortalTabKey } from "./PortalShellV2";
 import { PORTAL_STEPS, portalAlbumLinks, portalSteps, type PortalPayload } from "./types";
-import { usePortalTimeline, type PortalTimelineItem } from "./usePortal";
+import { shortDue, usePortalTimeline, type PortalTimelineItem } from "./usePortal";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    TỔNG QUAN — cổng khách, giao diện mới.
@@ -68,7 +68,7 @@ export default function PortalHomeV2({
   const plannerHref = `/portal/${token}/ke-hoach`;
 
   /* ── Một nút chính theo việc cần làm tiếp ── */
-  const payAction: Action = { label: nextDue ? `Thanh toán ${nextDue.label.toLowerCase()}` : "Thanh toán đợt tiếp theo", icon: Wallet, onClick: () => pay.setQrOpen(true) };
+  const payAction: Action = { label: nextDue ? `Thanh toán ${shortDue(nextDue.label)}` : "Thanh toán đợt tiếp theo", icon: Wallet, onClick: () => pay.setQrOpen(true) };
   const action: Action | null = completed
     ? { label: "Xem ảnh & video", icon: Images, onClick: () => go("media") }
     : !signed
@@ -300,7 +300,7 @@ function ActionButton({ a }: { a: Action }) {
   const cls = btn("primary", "lg", "w-full sm:w-auto");
   const body = (
     <>
-      <a.icon size={18} /> {a.label} <ArrowRight size={16} />
+      <a.icon size={18} className="flex-none" /> <span className="min-w-0 truncate">{a.label}</span> <ArrowRight size={16} className="flex-none" />
     </>
   );
   return a.href ? <Link href={a.href} className={cls}>{body}</Link> : <button type="button" onClick={a.onClick} className={cls}>{body}</button>;

@@ -125,7 +125,7 @@ export function Section({
             <Icon size={17} />
           </span>
         ) : null}
-        <div className="min-w-0 flex-1">
+        <div className="v2-section-text min-w-0 flex-1">
           <h3 className="v2-section-title">{title}</h3>
           {desc ? <p className="v2-section-desc">{desc}</p> : null}
         </div>
@@ -402,11 +402,11 @@ export function Callout({
   return (
     <div className="v2-callout" style={{ background: toneBg(tone), borderColor: `color-mix(in srgb, ${toneFg(tone)} 22%, transparent)` }}>
       {Icon ? <Icon size={18} style={{ color: toneFg(tone), flex: "none", marginTop: 1 }} /> : null}
-      <div className="min-w-0 flex-1">
+      <div className="v2-callout-text min-w-0 flex-1">
         {title ? <p className="text-[13.5px] font-semibold" style={{ color: toneFg(tone) }}>{title}</p> : null}
         {children ? <div className="text-[13px]" style={{ color: "var(--tx2)" }}>{children}</div> : null}
       </div>
-      {action ? <div className="flex flex-none items-center gap-2">{action}</div> : null}
+      {action ? <div className="v2-callout-action flex flex-none items-center gap-2">{action}</div> : null}
     </div>
   );
 }

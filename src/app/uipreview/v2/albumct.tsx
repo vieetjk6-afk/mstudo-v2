@@ -149,6 +149,15 @@ export const SCREENS_ALBUMCT: Record<string, { title: string; render: () => Reac
     render: () => editor("photos", { selection_done_at: "2026-10-19T13:10:00Z" } as Partial<Album>),
     bare: true,
   },
+  "v2-album-giao-rieng": {
+    title: "V2 · Album chọn ảnh khi hợp đồng đã có album giao riêng (link khách chuyển sang album giao)",
+    render: () =>
+      editor("photos", { selection_done_at: "2026-10-19T13:10:00Z" } as Partial<Album>, {
+        linkedContract: { ...CONTRACT, status: "completed", albumMode: "manual" },
+        deliveryTwin: { id: "twin", slug: "giao-quy-lam", title: "Giao khách · Quy Lâm", status: "published", phase: "delivery", is_gallery: true },
+      }),
+    bare: true,
+  },
   "v2-album-xin-chon-them": {
     title: "V2 · Album — khách đã chốt (khoá) và xin chọn thêm",
     render: () =>
