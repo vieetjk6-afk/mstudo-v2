@@ -19,8 +19,13 @@ export const SCREENS_KHALBUM: Record<string, { title: string; render: () => Reac
     render: () => <KhAlbumChonDemo variant="moi" />,
     bare: true,
   },
+  "v2-album-chon-matkhau": {
+    title: "V2 · Album chọn ảnh — có mật khẩu (xem tự do, chọn mới hỏi)",
+    render: () => <KhAlbumChonDemo variant="matkhau" />,
+    bare: true,
+  },
   "v2-album-chon-khoa": {
-    title: "V2 · Album chọn ảnh — có mật khẩu",
+    title: "V2 · Album chọn ảnh — khoá xem (phải có mật khẩu)",
     render: () => <KhAlbumChonDemo variant="khoa" />,
     bare: true,
   },

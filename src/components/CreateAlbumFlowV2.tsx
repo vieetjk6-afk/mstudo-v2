@@ -139,7 +139,7 @@ export default function CreateAlbumFlowV2(props: CreateAlbumProps) {
               <Step n={3} last title="Tuỳ chọn cho khách" desc="Không bắt buộc, sửa lại được sau trong trang album." optional>
                 <div className="flex flex-col gap-4">
                   <div className={c.isDelivery ? "grid gap-3" : "grid gap-3 sm:grid-cols-2"}>
-                    <Field label={<span className="inline-flex items-center gap-1.5"><Lock size={13} /> Mật khẩu</span>} hint="Để trống là ai có link cũng xem được.">
+                    <Field label={<span className="inline-flex items-center gap-1.5"><Lock size={13} /> Mật khẩu</span>} hint={c.isDelivery ? "Để trống là ai có link cũng xem được." : "Có link là xem được; có mật khẩu mới chọn được ảnh."}>
                       <input value={c.password} onChange={(e) => c.setPassword(e.target.value)} placeholder="Tuỳ chọn" className={inputCls} />
                     </Field>
                     {/* Album giao khách không có giới hạn chọn ảnh. */}

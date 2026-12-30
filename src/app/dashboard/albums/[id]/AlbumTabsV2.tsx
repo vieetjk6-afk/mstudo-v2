@@ -343,7 +343,7 @@ function PasswordCardV2({ e }: { e: AlbumEditorState }) {
     <Section
       icon={Lock}
       title="Mật khẩu album"
-      desc="Khách phải nhập đúng mật khẩu mới xem được album."
+      desc="Giai đoạn chọn ảnh: ai có link cũng xem được, nhập đúng mật khẩu mới chọn được ảnh. Giai đoạn giao khách: phải có mật khẩu mới xem được."
       actions={e.hasPassword ? <Badge tone="green" dot>Đang bật</Badge> : <Badge tone="gray" dot>Chưa đặt</Badge>}
     >
       <form
@@ -353,7 +353,7 @@ function PasswordCardV2({ e }: { e: AlbumEditorState }) {
           void e.savePassword();
         }}
       >
-        <Field label={e.hasPassword ? "Đổi mật khẩu" : "Đặt mật khẩu"} hint={e.hasPassword ? "Để trống rồi bấm Gỡ để bỏ mật khẩu." : "Để trống là ai có link cũng xem được."}>
+        <Field label={e.hasPassword ? "Đổi mật khẩu" : "Đặt mật khẩu"} hint={e.hasPassword ? "Để trống rồi bấm Gỡ để bỏ mật khẩu." : "Để trống là ai có link cũng xem và chọn được."}>
           <input
             type="text"
             className={inputCls}

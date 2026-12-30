@@ -4,6 +4,7 @@ import { limitByIp } from "@/lib/rate-limit";
 import { verifyAlbumAccess } from "@/lib/album-access";
 import { albumDataVersion, loadAlbumPhotos } from "@/lib/album-data-cache";
 import { loadAlbumLocal } from "@/lib/local-album";
+import { albumViewLocked } from "@/lib/album-phase";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,8 @@ export const dynamic = "force-dynamic";
  * Danh sách ảnh MỚI NHẤT của album chọn ảnh — trang khách gọi khi studio đang
  * đăng dần ảnh từ máy (app desktop báo "còn N ảnh"), để ảnh mới tự hiện mà
  * khách không phải tải lại trang. Cùng cách lọc nguồn với src/app/a/[slug]/page.tsx.
- * Album có mật khẩu: cần vé mở khoá (x-album-access) như /select.
+ * Giai đoạn chọn ảnh thì xem tự do; album khoá xem (xem albumViewLocked) cần vé
+ * mở khoá (x-album-access).
  */
 export async function GET(req: Request, props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
@@ -20,11 +22,11 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   const admin = createAdminClient();
   const { data: album } = await admin
     .from("albums")
-    .select("id, owner_id, status, password_hash")
+    .select("id, owner_id, status, password_hash, phase, is_gallery")
     .eq("slug", params.slug)
     .single();
   if (!album || album.status !== "published") return NextResponse.json({ error: "not_found" }, { status: 404 });
-  if (album.password_hash && !verifyAlbumAccess(album.id, album.password_hash, req.headers.get("x-album-access"))) {
+  if (albumViewLocked(album) && !verifyAlbumAccess(album.id, album.password_hash, req.headers.get("x-album-access"))) {
     return NextResponse.json({ error: "locked" }, { status: 401 });
   }
 

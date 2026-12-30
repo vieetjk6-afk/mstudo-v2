@@ -11,7 +11,7 @@
  *
  * Nạp thẳng code thật ở src/lib/album-phase.ts.
  */
-import { isDeliveryPhase } from "../../src/lib/album-phase.ts";
+import { albumViewLocked, isDeliveryPhase } from "../../src/lib/album-phase.ts";
 
 let fail = 0;
 const check = (name, got, want) => {
@@ -34,6 +34,12 @@ check("album cũ, phase null + is_gallery tắt", isDeliveryPhase({ phase: null,
 check("thiếu hẳn hai cột", isDeliveryPhase({}), false);
 check("không có album", isDeliveryPhase(null), false);
 check("phase lạ → rơi về is_gallery", isDeliveryPhase({ phase: "abc", is_gallery: true }), true);
+
+// Mật khẩu: giai đoạn chọn ảnh xem tự do (chỉ chặn chọn), giao khách mới khoá xem.
+check("chọn ảnh có mật khẩu → vẫn xem được", albumViewLocked({ phase: "selection", is_gallery: true, password_hash: "x" }), false);
+check("giao khách có mật khẩu → khoá xem", albumViewLocked({ phase: "delivery", password_hash: "x" }), true);
+check("album giao khách cũ (phase null) → khoá xem", albumViewLocked({ phase: null, is_gallery: true, password_hash: "x" }), true);
+check("giao khách không mật khẩu → xem được", albumViewLocked({ phase: "delivery", password_hash: null }), false);
 
 console.log(fail === 0 ? "\nTất cả đều đạt." : `\n${fail} ca KHÔNG đạt.`);
 process.exit(fail === 0 ? 0 : 1);

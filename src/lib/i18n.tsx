@@ -397,6 +397,14 @@ export const dict: Dict = {
     en: "Your selection is locked so no one can change it. Need more photos? Send the studio a request.",
   },
   caLockedToast: { vi: "Lựa chọn đã chốt gửi studio. Gửi yêu cầu chọn thêm nếu muốn đổi.", en: "Your selection was sent and is locked. Request more picks to change it." },
+  // album có mật khẩu: xem tự do, chọn ảnh mới hỏi
+  caPwTitle: { vi: "Nhập mật khẩu để chọn ảnh", en: "Enter the password to pick photos" },
+  caPwBody: { vi: "Ai có link cũng xem được album. Chỉ người có mật khẩu studio đưa mới chọn được ảnh.", en: "Anyone with the link can view. Only people with the studio's password can pick photos." },
+  caPwCallout: { vi: "Bạn đang xem album. Bấm chọn một ảnh bất kỳ rồi nhập mật khẩu studio đã đưa.", en: "You're viewing the album. Tap to pick any photo, then enter the password from the studio." },
+  caPwBar: { vi: "Đang ở chế độ chỉ xem", en: "View only" },
+  caPwBtn: { vi: "Nhập mật khẩu để chọn", en: "Unlock picking" },
+  caPwGo: { vi: "Mở khoá", en: "Unlock" },
+  caPwLater: { vi: "Chỉ xem", en: "Just viewing" },
   caMoreAsk: { vi: "Yêu cầu chọn thêm", en: "Request more picks" },
   caMoreTitle: { vi: "Yêu cầu chọn thêm ảnh", en: "Request to pick more photos" },
   caMoreHint: {

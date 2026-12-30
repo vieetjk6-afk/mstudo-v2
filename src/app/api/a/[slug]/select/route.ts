@@ -251,13 +251,15 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   }
 
   // Album CÓ mật khẩu: chỉ trả lựa chọn + ghi chú (client_note là văn bản tự do
-  // của khách) cho ai cầm vé hợp lệ. Không vé → trả rỗng như album chưa có gì,
-  // nên không phân biệt được "sai vé" với "chưa chọn" → không làm máy dò.
+  // của khách) cho ai cầm vé hợp lệ. Không vé → không trả lựa chọn, chỉ báo
+  // cần mật khẩu + số ảnh studio còn đang tải lên (người đang xem vẫn thấy ảnh mới).
   if (
     album.password_hash &&
     !verifyAlbumAccess(album.id, album.password_hash, req.headers.get("x-album-access"))
   ) {
-    return NextResponse.json({ selected: [], disliked: [], notes: {} });
+    const { data: loc } = await admin.from("album_local").select("pending, pending_at").eq("album_id", album.id).maybeSingle();
+    const pending = livePending(loc as { pending?: number; pending_at?: string } | null);
+    return NextResponse.json({ selected: [], disliked: [], notes: {}, needsPassword: true, ...(loc ? { pending } : {}) });
   }
 
   const [{ data: sel }, { data: dis }, { data: loc }, lock] = await Promise.all([

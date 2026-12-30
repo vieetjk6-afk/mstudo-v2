@@ -6,7 +6,7 @@ import { pickFolderLinks } from "@/lib/album-original";
 import { faceChips } from "@/lib/face-people";
 import { tienDoChoKhach } from "@/lib/face-pending";
 import { effectivePlan, planAllowsFaceSearch, type Plan } from "@/lib/plans";
-import { mintAlbumAccess } from "@/lib/album-access";
+import { mintAlbumAccess, verifyAlbumAccess } from "@/lib/album-access";
 import { albumDataVersion, loadAlbumPeopleCached, loadAlbumPhotos } from "@/lib/album-data-cache";
 import { loadAlbumLocal } from "@/lib/local-album";
 import { readSelectionLock } from "@/lib/album-lock";
@@ -20,13 +20,19 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request, props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
-  // H7: chặn dò mật khẩu album (giới hạn theo IP + slug).
-  const limited = await limitByIpDurable(req, `album-pw:${params.slug}`, 10, 60_000, { failClosed: true });
+  const { password, access } = (await req.json().catch(() => ({}))) as {
+    password?: string;
+    /** Vé đã phát lần trước (máy khách nhớ lại) — thay cho gõ lại mật khẩu. */
+    access?: string;
+  };
+  // H7: chặn dò mật khẩu album (giới hạn theo IP + slug). Vé là HMAC, không dò
+  // được, nên đếm riêng: khách tải lại trang không ăn vào lượt gõ mật khẩu.
+  const byTicket = typeof access === "string" && !!access;
+  const limited = byTicket
+    ? await limitByIpDurable(req, `album-ve:${params.slug}`, 60, 60_000, { failClosed: false })
+    : await limitByIpDurable(req, `album-pw:${params.slug}`, 10, 60_000, { failClosed: true });
   if (limited) return limited;
 
-  const { password } = (await req.json().catch(() => ({}))) as {
-    password?: string;
-  };
   const admin = createAdminClient();
 
   const { data: album } = await admin
@@ -40,9 +46,11 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   }
 
   if (album.password_hash) {
-    const ok = password
-      ? await bcrypt.compare(password, album.password_hash)
-      : false;
+    const ok = byTicket
+      ? verifyAlbumAccess(album.id, album.password_hash, access)
+      : password
+        ? await bcrypt.compare(password, album.password_hash)
+        : false;
     if (!ok) {
       return NextResponse.json({ error: "wrong_password" }, { status: 401 });
     }

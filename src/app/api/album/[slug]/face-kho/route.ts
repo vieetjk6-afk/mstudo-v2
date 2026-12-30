@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nearestPerson } from "@/lib/face-group";
 import { limitByIpDurable } from "@/lib/rate-limit";
+import { albumViewLocked } from "@/lib/album-phase";
 import { chuAlbumDuocTimMat } from "@/lib/face-pending";
 import { laDescriptorHopLe } from "@/lib/face-scan-core";
 import { apDungLocCanQuet, apDungLocConQuet } from "@/lib/face-can-quet";
@@ -46,7 +47,7 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   const admin = createAdminClient();
   const { data: album } = await admin
     .from("albums")
-    .select("id, owner_id, status, password_hash, gallery_pinned")
+    .select("id, owner_id, status, password_hash, gallery_pinned, phase, is_gallery")
     .eq("slug", slug)
     .single();
   if (!album || album.status !== "published") return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -84,7 +85,8 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   }
 
   // Album có mật khẩu: chung hạn mức đoán với /access và /face-match.
-  if (!album.gallery_pinned && album.password_hash) {
+  // Giai đoạn chọn ảnh xem tự do nên không hỏi (xem albumViewLocked).
+  if (!album.gallery_pinned && albumViewLocked(album)) {
     const pwLimited = await limitByIpDurable(req, `gallery-pw:${slug}`, 10, 60_000, { failClosed: true });
     if (pwLimited) return pwLimited;
     const ok = matKhau ? await bcrypt.compare(matKhau, album.password_hash) : false;

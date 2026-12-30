@@ -20,6 +20,7 @@ import { faceChips, type PersonChip } from "@/lib/face-people";
 import { tienDoChoKhach, type TienDoQuet } from "@/lib/face-pending";
 import { albumDataVersion, loadAlbumPeopleCached, loadAlbumPhotos } from "@/lib/album-data-cache";
 import { NO_LOCK, readSelectionLock } from "@/lib/album-lock";
+import { albumViewLocked } from "@/lib/album-phase";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ const getAlbumBySlug = cache(async (slug: string) => {
   const { data } = await createAdminClient()
     .from("albums")
     .select(
-      "id, owner_id, slug, title, description, status, password_hash, selection_limit, watermark_enabled, watermark_text, download_enabled, phase, cover_url"
+      "id, owner_id, slug, title, description, status, password_hash, selection_limit, watermark_enabled, watermark_text, download_enabled, phase, is_gallery, cover_url"
     )
     .eq("slug", slug)
     .maybeSingle();
@@ -43,11 +44,11 @@ const getAlbumBySlug = cache(async (slug: string) => {
 export async function generateMetadata(props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
   const data = await getAlbumBySlug(params.slug);
-  // Album chưa xuất bản: không lộ gì qua thẻ xem trước. Album có mật khẩu: giữ
-  // tên + thương hiệu studio nhưng KHÔNG đưa mô tả / ảnh bìa ra thẻ og — ai đoán
-  // được đường dẫn cũng không xem trộm được ảnh khi chưa có mật khẩu.
+  // Album chưa xuất bản: không lộ gì qua thẻ xem trước. Album phải có
+  // mật khẩu mới XEM được: giữ tên + thương hiệu studio nhưng KHÔNG đưa mô tả /
+  // ảnh bìa ra thẻ og.
   if (!data?.title || data.status !== "published") return { title: "Album ảnh" };
-  const locked = !!data.password_hash;
+  const locked = albumViewLocked(data);
   const meta = await buildAlbumMetadata({
     title: data.title,
     description: locked ? null : data.description,
@@ -139,7 +140,11 @@ export default async function PublicAlbumPage(
     );
   }
 
+  // Giai đoạn CHỌN ẢNH: mật khẩu chỉ chặn việc CHỌN, ai có link cũng xem được.
+  // `viewLocked` = phải nhập mật khẩu mới xem được (album đã giao khách).
+  // Lựa chọn + ghi chú của khách và link thư mục Drive thì luôn chờ mật khẩu.
   const hasPassword = !!album.password_hash;
+  const viewLocked = albumViewLocked(album);
 
   // View only specific photos (read-only): ?s=token (short link) or the legacy
   // ?share=id1,id2,id3. Token links keep the URL short for large selections.
@@ -199,9 +204,9 @@ export default async function PublicAlbumPage(
   const notes: Record<string, string> = {};
   let people: PersonChip[] = [];
   // Máy chủ còn đang quét → khối tìm theo khuôn mặt nói ĐÃ QUÉT BAO NHIÊU/BAO
-  // NHIÊU thay vì biến mất. Album có mật khẩu thì để route mở khoá trả lời.
+  // NHIÊU thay vì biến mất. Album khoá xem thì để route mở khoá trả lời.
   let faceScan: TienDoQuet | null = null;
-  if (!hasPassword) {
+  if (!viewLocked) {
     // Ảnh + khuôn mặt nhớ giữa các request (xem @/lib/album-data-cache); lựa
     // chọn / không thích của khách luôn đọc mới.
     const versionP = albumDataVersion(album.id);
@@ -213,14 +218,12 @@ export default async function PublicAlbumPage(
         .select("id, name, position, stage, drive_url, kind")
         .eq("album_id", album.id)
         .order("position"),
-      admin
-        .from("selections")
-        .select("photo_id, client_note")
-        .eq("album_id", album.id),
-      admin
-        .from("dislikes")
-        .select("photo_id, client_note")
-        .eq("album_id", album.id),
+      hasPassword
+        ? { data: null }
+        : admin.from("selections").select("photo_id, client_note").eq("album_id", album.id),
+      hasPassword
+        ? { data: null }
+        : admin.from("dislikes").select("photo_id, client_note").eq("album_id", album.id),
       // Nhóm người studio đã lưu. Chưa chạy migration album_people.sql thì
       // trả rỗng — album vẫn chạy y như trước, chỉ không có hàng chip. Gói không
       // có tìm theo khuôn mặt thì không đọc gì (xem @/lib/face-people-load).
@@ -239,7 +242,7 @@ export default async function PublicAlbumPage(
     sources = shown.map(({ id, name, position }) => ({ id, name, position }));
     // Link thư mục mở ra CẢ album nên vẫn theo cờ "cho phép tải" của album, chỉ
     // không còn theo gói (xem allowDrive ở trên).
-    if (allowDrive) driveFolders = pickFolderLinks(shown);
+    if (allowDrive && !hasPassword) driveFolders = pickFolderLinks(shown);
     selected = (sel ?? []).map((r) => r.photo_id);
     disliked = (dis ?? []).map((r) => r.photo_id);
     for (const r of sel ?? []) if (r.client_note) notes[r.photo_id] = r.client_note;
@@ -256,10 +259,10 @@ export default async function PublicAlbumPage(
   const textSearch = planAllowsTextSearch(ownerPlan, isAdminOwner) && (await albumCoChu(admin, album.id));
 
   // Album "link máy studio": ảnh lấy thẳng từ máy studio (qua Cloudflare), máy
-  // tắt thì lùi về Drive. Album có mật khẩu: khoá ký link ảnh không được lộ
+  // tắt thì lùi về Drive. Album khoá xem: khoá ký link ảnh không được lộ
   // trước khi khách nhập mật khẩu — /access gửi sau khi mở khoá (xem
   // LocalAlbumImg). Album thường: 1 câu đọc. Cả V1 lẫn V2.
-  const local = !hasPassword ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
+  const local = !viewLocked ? await loadAlbumLocal(admin, album.id, album.owner_id) : null;
   // Khách đã chốt gửi studio ⇒ trang mở ở chế độ chỉ xem. Album có mật khẩu: lấy
   // cùng lượt mở khoá (/access), như lựa chọn.
   const lock = !hasPassword && !shareIds ? await readSelectionLock(admin, album.id) : NO_LOCK;
@@ -279,6 +282,7 @@ export default async function PublicAlbumPage(
           watermark_enabled: canWatermark && album.watermark_enabled,
           watermark_text: album.watermark_text,
           hasPassword,
+          viewLocked,
           allowDownload,
           allowDrive,
           allowNotes,

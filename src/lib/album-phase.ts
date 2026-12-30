@@ -20,3 +20,17 @@ export function isDeliveryPhase(
   if (a.phase === "selection") return false;
   return !!a.is_gallery;
 }
+
+/**
+ * Phải nhập mật khẩu mới XEM được album?
+ *
+ * Mật khẩu album có hai nghĩa theo giai đoạn:
+ *   • CHỌN ẢNH   — ai có link cũng xem được; mật khẩu chỉ cần khi CHỌN ảnh
+ *     (chọn / không thích / ghi chú / chốt gửi — các route ghi vẫn đòi vé).
+ *   • GIAO KHÁCH — chưa nhập mật khẩu thì không xem được gì.
+ */
+export function albumViewLocked(
+  a: { phase?: string | null; is_gallery?: boolean | null; password_hash?: string | null } | null | undefined
+): boolean {
+  return !!a?.password_hash && isDeliveryPhase(a);
+}
