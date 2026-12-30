@@ -42,6 +42,7 @@ import { useDuplicateScan } from "./useDuplicateScan";
 import FaceFinderV2, { FaceAvatar, faceToolAvailable } from "./FaceFinderV2";
 import TextSearchBar from "@/components/album/TextSearchBar";
 import PhotoEditButton from "@/components/album/PhotoEditRequest";
+import FolderShareDialog from "./FolderShareDialog";
 import PickPasswordDialog from "./PickPasswordDialog";
 import DuplicatesV2 from "./DuplicatesV2";
 import { AlbumHeroV2, ChipRow, ChipV2, LangToggleV2, LockScreenV2, SelectDot, ToastV2, ViewerV2, useAlbumImg } from "./album-v2-ui";
@@ -151,7 +152,9 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
   const n = selected.size;
   const limit = a.limit;
   const hasLimit = limit != null && limit > 0;
-  const canDone = !a.shareMode && !a.locked && (n > 0 || disliked.size > 0);
+  // Hạn mức tính cho cả album, kể cả ảnh phía bên kia đã chọn.
+  const used = a.totalSelected;
+  const canDone = !a.shareMode && !a.folderMode && !a.locked && (n > 0 || disliked.size > 0);
   const moreSent = a.locked && !!a.lock.moreRequestedAt;
   const badge = syncBadge(a.ledger, a.saveActivity, a.online, lang);
   const hasPhotos = photos.length > 0;
@@ -170,6 +173,9 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
     { label: a.copied ? t("copied") : t("caCopyNames"), icon: a.copied ? Check : Copy, onClick: a.copyList, disabled: n === 0 },
     { label: t("caExportTxt"), icon: FileText, onClick: a.exportList, disabled: n === 0 },
     { label: a.shareBusy ? t("caShareBusy") : t("caShareSelected"), hint: t("caShareSelectedHint"), icon: Share2, onClick: a.shareSelected, disabled: n === 0 || a.shareBusy },
+    ...(a.canShareFolders
+      ? [{ label: t("caFolderShareTitle"), hint: t("caFolderShareHint"), icon: FolderDown, onClick: () => a.setFolderShareOpen(true) } as MenuItem]
+      : []),
     ...(showDrive
       ? (["divider", ...a.driveFolders.map((f) => ({
           label: a.driveFolders.length > 1 && f.name ? `${t("driveFolder")} · ${f.name}` : t("driveFolder"),
@@ -273,6 +279,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
         meta={
           <>
             <span>
+              {a.folderMode ? `${a.folderName} · ` : ""}
               {a.shareMode ? shareIds!.length : photos.length} {t("photos")}
             </span>
             {!a.shareMode && hasLimit && photos.length > 0 ? (
@@ -292,6 +299,11 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
             <p className="max-w-[70ch] text-[14px]" style={{ color: "var(--tx2)" }}>
               {album.description}
             </p>
+          ) : null}
+          {a.folderMode ? (
+            <Callout tone="blue" icon={Share2} title={t("caFolderModeTitle").replace("{name}", a.folderName)}>
+              {t("caFolderModeBody")}
+            </Callout>
           ) : null}
           {a.locked ? (
             <Callout tone="green" icon={Lock} title={`${t("caLockedTitle")} · ${n} ${t("resetAskSelected")}`}>
@@ -368,6 +380,11 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
                   </ChipV2>
                 );
               })}
+              {a.canShareFolders && (
+                <button type="button" onClick={() => a.setFolderShareOpen(true)} className={btn("secondary", "sm", "flex-none")}>
+                  <Share2 size={14} /> {t("caFolderShareBtn")}
+                </button>
+              )}
             </ChipRow>
           </div>
         )}
@@ -535,10 +552,10 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
             <div className={a.canPick ? "min-w-0 flex-1" : "hidden"}>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-[13px]" style={{ color: "var(--tx2)" }}>
-                  {t("caPicked")}
+                  {t(a.folderMode && limit != null ? "caFolderTotal" : "caPicked")}
                 </span>
                 <span className="tnum text-[19px] font-bold leading-none">
-                  {n}
+                  {limit != null ? used : n}
                   {limit != null ? (
                     <span className="text-[14px] font-semibold" style={{ color: "var(--tx3)" }}>
                       /{limit}
@@ -555,7 +572,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
               </div>
               <div className="mt-1.5">
                 {hasLimit ? (
-                  <Progress value={(n / limit!) * 100} tone={n >= limit! ? "green" : "brand"} />
+                  <Progress value={(used / limit!) * 100} tone={used >= limit! ? "green" : "brand"} />
                 ) : (
                   <p className="truncate text-[12px]" style={{ color: "var(--tx3)" }}>
                     {disliked.size > 0 ? `${disliked.size} ${t("resetAskDisliked")} · ` : ""}
@@ -580,6 +597,10 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
                 <Send size={16} />
                 {a.notifyingDone ? t("caSending") : t("caDoneSelecting")}
               </button>
+            ) : a.folderMode && n > 0 ? (
+              <span className="max-w-[190px] flex-none text-right text-[12.5px] leading-snug" style={{ color: "var(--tx3)" }}>
+                {t("caFolderSaved")}
+              </span>
             ) : (
               <span className="flex-none text-right text-[12.5px] leading-snug" style={{ color: "var(--tx3)" }}>
                 {t("caTapHintA")} <Check size={13} className="inline -mt-0.5" /> {t("caTapHintB")}
@@ -649,6 +670,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
       <ToastV2 text={a.toast} lifted={!a.shareMode && hasPhotos} top={a.lbIdx !== null} />
 
       <PickPasswordDialog a={a} />
+      <FolderShareDialog a={a} hasPassword={album.hasPassword} />
 
       {/* Chốt là KHOÁ — hỏi lại một lần, nói rõ hệ quả. */}
       <Modal
@@ -799,7 +821,7 @@ function ViewerActions({
   const isSel = a.selected.has(photoId);
   const isDis = a.disliked.has(photoId);
   const note = a.notes[photoId] ?? "";
-  const n = a.selected.size;
+  const n = a.limit != null ? a.totalSelected : a.selected.size;
   const of = a.limit != null ? `${n}/${a.limit}` : `${n}`;
   const status = isDis ? t("caStatusDisliked") : isSel ? t("caStatusPicked").replace("{n}", of) : t("caStatusUnpicked").replace("{n}", of);
   const act = "flex h-[58px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-[14px] text-[12.5px] font-semibold transition-colors active:scale-[.98]";

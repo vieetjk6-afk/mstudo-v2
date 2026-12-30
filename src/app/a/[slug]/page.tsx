@@ -7,6 +7,7 @@ import { albumCoChu } from "@/lib/photo-text-server";
 import CustomerAlbum from "./CustomerAlbum";
 import CustomerAlbumV2 from "./CustomerAlbumV2";
 import LocalAlbumImg from "./LocalAlbumImg";
+import { folderPath, parseFolders, pickFolders } from "@/lib/album-folders";
 import { loadAlbumLocal } from "@/lib/local-album";
 import AlbumUnavailableV2 from "./AlbumUnavailableV2";
 import { customerUiV2 } from "@/lib/ui-server";
@@ -41,30 +42,37 @@ const getAlbumBySlug = cache(async (slug: string) => {
   return data;
 });
 
-export async function generateMetadata(props: { params: Promise<{ slug: string }> }) {
+export async function generateMetadata(props: { params: Promise<{ slug: string }>; searchParams?: Promise<{ f?: string }> }) {
   const params = await props.params;
+  const folders = parseFolders((await props.searchParams)?.f);
   const data = await getAlbumBySlug(params.slug);
   // Album chưa xuất bản: không lộ gì qua thẻ xem trước. Album phải có
   // mật khẩu mới XEM được: giữ tên + thương hiệu studio nhưng KHÔNG đưa mô tả /
   // ảnh bìa ra thẻ og.
   if (!data?.title || data.status !== "published") return { title: "Album ảnh" };
   const locked = albumViewLocked(data);
+  // Link riêng từng thư mục: thẻ xem trước ghi rõ "… · Nhà trai".
+  let folderNames = "";
+  if (folders?.length && !locked) {
+    const { data: s } = await createAdminClient().from("album_sources").select("name").eq("album_id", data.id).in("id", folders).order("position");
+    folderNames = (s ?? []).map((x) => x.name).join(" + ");
+  }
   const meta = await buildAlbumMetadata({
-    title: data.title,
+    title: folderNames ? `${data.title} · ${folderNames}` : data.title,
     description: locked ? null : data.description,
     coverUrl: locked ? null : data.cover_url,
-    path: `/a/${params.slug}`,
+    path: folderPath(params.slug, folders ?? []),
     ownerId: data.owner_id,
   });
   // Manifest RIÊNG của album này → khách cài được trang chọn ảnh lên màn hình
   // chính, mang tên album và logo studio (xem @/lib/client-manifest).
-  return { ...meta, manifest: `/a/${params.slug}/manifest.webmanifest` };
+  return { ...meta, manifest: `/a/${params.slug}/manifest.webmanifest${folders?.length ? `?f=${folders.join(",")}` : ""}` };
 }
 
 export default async function PublicAlbumPage(
   props: {
     params: Promise<{ slug: string }>;
-    searchParams?: Promise<{ share?: string; s?: string }>;
+    searchParams?: Promise<{ share?: string; s?: string; f?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
@@ -123,7 +131,7 @@ export default async function PublicAlbumPage(
     }
   }
 
-  if (!album || album.status !== "published") {
+  const unavailable = async () => {
     const ownerBrand = album?.owner_id ? (await getAlbumOwner(album.owner_id)).brand : null;
     // Giao diện mới theo studio sở hữu album (xem customerUiV2).
     if (await customerUiV2(album?.owner_id)) return <AlbumUnavailableV2 brand={ownerBrand} title="Album này hiện không xem được" />;
@@ -138,7 +146,8 @@ export default async function PublicAlbumPage(
         </div>
       </main>
     );
-  }
+  };
+  if (!album || album.status !== "published") return unavailable();
 
   // Giai đoạn CHỌN ẢNH: mật khẩu chỉ chặn việc CHỌN, ai có link cũng xem được.
   // `viewLocked` = phải nhập mật khẩu mới xem được (album đã giao khách).
@@ -149,6 +158,10 @@ export default async function PublicAlbumPage(
   // View only specific photos (read-only): ?s=token (short link) or the legacy
   // ?share=id1,id2,id3. Token links keep the URL short for large selections.
   let shareIds: string[] | null = searchParams?.share ? searchParams.share.split(",").filter(Boolean) : null;
+
+  // Link riêng từng thư mục (?f=): chỉ thấy ảnh thư mục đó, vẫn chọn được và lựa
+  // chọn gộp chung vào album (xem @/lib/album-folders).
+  const folders = shareIds || searchParams?.s ? null : parseFolders(searchParams?.f);
 
   // Owner permissions gate customer download (ZIP) and notes.
   // getAlbumOwner (cache theo request) đọc profiles MỘT lần cho cả quyền lẫn
@@ -237,8 +250,11 @@ export default async function PublicAlbumPage(
     const selSources = (s ?? []).filter((x) => x.stage !== "delivery");
     const selSourceIds = new Set(selSources.map((x) => x.id));
     const filtered = (p ?? []).filter((ph) => !ph.source_id || selSourceIds.has(ph.source_id));
-    photos = filtered.length > 0 ? filtered : (p ?? []);
-    const shown = filtered.length > 0 ? selSources : (s ?? []);
+    const only = pickFolders(filtered.length > 0 ? filtered : (p ?? []), filtered.length > 0 ? selSources : (s ?? []), folders);
+    // Thư mục đã bị studio gỡ: báo không xem được, đừng mở ra cả album.
+    if (folders && only.sources.length === 0) return unavailable();
+    photos = only.photos;
+    const shown = only.sources;
     sources = shown.map(({ id, name, position }) => ({ id, name, position }));
     // Link thư mục mở ra CẢ album nên vẫn theo cờ "cho phép tải" của album, chỉ
     // không còn theo gói (xem allowDrive ở trên).
@@ -294,6 +310,7 @@ export default async function PublicAlbumPage(
         initialNotes={notes}
         initialLock={lock}
         shareIds={shareIds}
+        folders={viewLocked ? null : folders}
         initialDriveFolders={driveFolders}
         initialPeople={people}
         faceScan={faceScan}

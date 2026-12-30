@@ -405,6 +405,17 @@ export const dict: Dict = {
   caPwBtn: { vi: "Nhập mật khẩu để chọn", en: "Unlock picking" },
   caPwGo: { vi: "Mở khoá", en: "Unlock" },
   caPwLater: { vi: "Chỉ xem", en: "Just viewing" },
+  // link riêng từng thư mục (nhà trai / nhà gái…)
+  caFolderShareTitle: { vi: "Chia sẻ riêng từng thư mục", en: "Share by folder" },
+  caFolderShareHint: { vi: "VD: nhà trai, nhà gái mỗi bên một link", en: "e.g. one link for each family" },
+  caFolderShareBtn: { vi: "Chia sẻ riêng", en: "Share folder" },
+  caFolderShareBody: { vi: "Người nhận chỉ thấy ảnh trong thư mục bạn tick. Ảnh họ chọn được gộp chung vào album này.", en: "Recipients only see photos in the folders you tick. Their picks are merged into this album." },
+  caFolderSharePw: { vi: "Muốn chọn ảnh, họ cần mật khẩu album.", en: "They need the album password to pick." },
+  caFolderShareNone: { vi: "Tick ít nhất một thư mục để có link.", en: "Tick at least one folder to get a link." },
+  caFolderModeTitle: { vi: "Thư mục {name}", en: "Folder {name}" },
+  caFolderModeBody: { vi: "Ảnh bạn chọn ở đây tự lưu chung vào album. Người giữ link cả album sẽ chốt gửi studio.", en: "Your picks are saved into the shared album. Whoever has the full album link sends the final selection." },
+  caFolderTotal: { vi: "Cả album đã chọn", en: "Album total" },
+  caFolderSaved: { vi: "Đã gộp vào album, không cần gửi", en: "Merged into the album, nothing to send" },
   caMoreAsk: { vi: "Yêu cầu chọn thêm", en: "Request more picks" },
   caMoreTitle: { vi: "Yêu cầu chọn thêm ảnh", en: "Request to pick more photos" },
   caMoreHint: {

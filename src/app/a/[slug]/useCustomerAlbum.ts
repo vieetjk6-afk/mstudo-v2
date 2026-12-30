@@ -8,6 +8,7 @@ import { filterByPerson, type PersonChip } from "@/lib/face-people";
 import type { TienDoQuet } from "@/lib/face-pending";
 import {
   applyEdit,
+  changedIds,
   isPending,
   markSynced,
   mergeFromServer,
@@ -16,6 +17,7 @@ import {
   type AlbumPicks,
   type SaveActivity,
 } from "@/lib/album-offline";
+import { folderPath } from "@/lib/album-folders";
 import { loadLedger, saveLedger } from "@/lib/album-store";
 import { triggerDownload } from "@/lib/download";
 import { useFullImageWidth } from "@/lib/use-img-width";
@@ -81,6 +83,8 @@ export type CustomerAlbumProps = {
   /** Khách đã chốt gửi studio ⇒ chỉ xem (xem @/lib/album-lock). Album có mật khẩu: đến cùng /access. */
   initialLock?: SelectionLock;
   shareIds?: string[] | null;
+  /** Link riêng từng thư mục (?f=) — ảnh đã lọc sẵn từ máy chủ; lựa chọn chung cả album. */
+  folders?: string[] | null;
   initialDriveFolders?: DriveFolder[];
   /**
    * Người trong album, do studio gom & đặt tên sẵn (studio quét MỘT LẦN trên máy
@@ -137,6 +141,7 @@ export function useCustomerAlbum({
   initialNotes,
   initialLock = NO_LOCK,
   shareIds,
+  folders = null,
   initialDriveFolders,
   initialPeople,
   faceScan = null,
@@ -192,10 +197,17 @@ export function useCustomerAlbum({
   const [pwError, setPwError] = useState(false);
   const [pwLoading, setPwLoading] = useState(false);
 
-  const [selected, setSelected] = useState<Set<string>>(new Set(initialSelected ?? []));
+  // CẢ ALBUM (kể cả ảnh thư mục khác khi mở bằng link riêng từng thư mục). Phần
+  // hiển thị dùng `selected` / `disliked` ở dưới — chỉ ảnh của link này.
+  const [allSelected, setSelected] = useState<Set<string>>(new Set(initialSelected ?? []));
   // Ảnh khách KHÔNG THÍCH: ẩn khỏi lưới chọn, chỉ hiện ở tab riêng để khách xem
   // lại / bỏ đánh dấu. Studio dùng danh sách này để xoá file trên Drive gốc.
-  const [disliked, setDisliked] = useState<Set<string>>(new Set(initialDisliked ?? []));
+  const [allDisliked, setDisliked] = useState<Set<string>>(new Set(initialDisliked ?? []));
+  const folderMode = !!folders?.length;
+  const folderKey = folders?.join(",") ?? "";
+  const ownIds = useMemo(() => (folderMode ? new Set(photos.map((p) => p.id)) : null), [folderMode, photos]);
+  const selected = useMemo(() => (ownIds ? new Set([...allSelected].filter((id) => ownIds.has(id))) : allSelected), [allSelected, ownIds]);
+  const disliked = useMemo(() => (ownIds ? new Set([...allDisliked].filter((id) => ownIds.has(id))) : allDisliked), [allDisliked, ownIds]);
   const [notes, setNotes] = useState<Record<string, string>>(initialNotes ?? {});
   // Ba chế độ xem: tất cả (đã ẩn ảnh không thích) · chỉ ảnh đã chọn · ảnh không thích.
   const [view, setView] = useState<AlbumView>("all");
@@ -225,7 +237,7 @@ export function useCustomerAlbum({
     }
     liveDue.current = false;
     try {
-      const res = await fetch(`/api/a/${album.slug}/live`, {
+      const res = await fetch(`/api/a/${album.slug}/live${folderKey ? `?f=${folderKey}` : ""}`, {
         cache: "no-store",
         headers: accessRef.current ? { "x-album-access": accessRef.current } : undefined,
       });
@@ -237,7 +249,7 @@ export function useCustomerAlbum({
     } catch {
       /* mất mạng — lượt hỏi sau thử lại */
     }
-  }, [album.slug, setLocalAlbum]);
+  }, [album.slug, setLocalAlbum, folderKey]);
   useEffect(() => {
     if (lbIdx === null && liveDue.current) void loadLive();
   }, [lbIdx, loadLive]);
@@ -295,6 +307,13 @@ export function useCustomerAlbum({
   const shareSet = useMemo(() => shareIds ? new Set(shareIds) : null, [shareIds]);
 
   const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [folderShareOpen, setFolderShareOpen] = useState(false);
+  /** Link chỉ thấy ảnh của các thư mục này, trên tên miền của studio. */
+  function folderUrl(ids: string[]): string {
+    const rel = folderPath(album.slug, ids);
+    const built = studioUrl(studioHost, rel);
+    return /^https?:\/\//i.test(built) ? built : `${window.location.origin}${rel}`;
+  }
   const [shareBusy, setShareBusy] = useState(false);
   async function shareSelected() {
     if (selected.size === 0 || shareBusy) return;
@@ -323,8 +342,8 @@ export function useCustomerAlbum({
   }
 
   // Refs hold the latest selection so the debounced save uses fresh data.
-  const selectedRef = useRef(selected);
-  const dislikedRef = useRef(disliked);
+  const selectedRef = useRef(allSelected);
+  const dislikedRef = useRef(allDisliked);
   const notesRef = useRef(notes);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Sổ trên máy, bản ref — để lượt lưu đã hẹn giờ và các trình xử lý sự kiện đọc
@@ -342,6 +361,9 @@ export function useCustomerAlbum({
   // `finally` bên dưới lại hẹn giờ gửi tiếp sau 250ms và ta có một vòng lặp vô
   // hạn nã 4xx vào máy chủ.
   const rejectedRef = useRef(false);
+  // Ảnh nằm trong lượt gửi KHÔNG rõ kết quả (rớt mạng giữa chừng, máy chủ lỗi): có
+  // thể đã ghi rồi, nên lượt sau phải gửi lại dù khách đã bấm trả về như cũ.
+  const unsureRef = useRef<Set<string>>(new Set());
 
   /** Ghi sổ vào state + ổ đĩa. Mọi thay đổi sổ đều phải đi qua đây. */
   const commitLedger = useCallback((next: AlbumLedger) => {
@@ -426,6 +448,7 @@ export function useCustomerAlbum({
     // vẫn còn trong hàng chờ thay vì bị coi là đã lưu.
     const sentAt = l.editedAt;
     const sentPicks = l.picks;
+    const changed = [...new Set([...changedIds(l.base, sentPicks), ...unsureRef.current])];
     savingRef.current = true;
     setSaveActivity("saving");
     try {
@@ -435,6 +458,8 @@ export function useCustomerAlbum({
         body: JSON.stringify({
           sessionId: SHARED,
           photoIds: sentPicks.selected,
+          // Máy chủ chỉ ghi các ảnh này — không đè lựa chọn của người đang chọn cùng.
+          changed,
           dislikedIds: sentPicks.disliked,
           notes: sentPicks.notes,
           access: accessRef.current || undefined,
@@ -469,20 +494,23 @@ export function useCustomerAlbum({
         // trặc tạm thời thì cứ thử lại.
         if (res.status >= 400 && res.status < 500 && res.status !== 429) {
           rejectedRef.current = true;
-          flashToast(`${t("saveErr")} (${d.error ?? res.status})`);
+          flashToast(d.error === "limit_exceeded" ? t("limitReached") : `${t("saveErr")} (${d.error ?? res.status})`);
         } else {
+          unsureRef.current = new Set(changed);
           scheduleRetry();
         }
         return;
       }
       retryDelay.current = 0;
       rejectedRef.current = false;
+      unsureRef.current = new Set();
       commitLedger(markSynced(ledgerRef.current, sentAt, sentPicks));
       setSaveActivity("idle");
     } catch {
       // Mất mạng. KHÔNG báo toast: lựa chọn đã nằm an toàn trên máy, và viên
       // trạng thái đã nói "chờ mạng" — hiện thêm thông báo lỗi mỗi lần bấm chỉ
       // làm khách tưởng mình mất công chọn lại.
+      unsureRef.current = new Set(changed);
       setSaveActivity("failed");
       scheduleRetry();
     } finally {
@@ -756,13 +784,15 @@ export function useCustomerAlbum({
   function resetPicks() {
     setResetArmed(false);
     if (blocked()) return;
-    if (selectedRef.current.size === 0 && dislikedRef.current.size === 0) return;
-    selectedRef.current = new Set();
-    dislikedRef.current = new Set();
-    notesRef.current = {};
-    setSelected(new Set());
-    setDisliked(new Set());
-    setNotes({});
+    if (selected.size === 0 && disliked.size === 0) return;
+    // Link riêng từng thư mục: chỉ bỏ ảnh của thư mục này, không đụng phía bên kia.
+    const other = (id: string) => !!ownIds && !ownIds.has(id);
+    selectedRef.current = new Set([...selectedRef.current].filter(other));
+    dislikedRef.current = new Set([...dislikedRef.current].filter(other));
+    notesRef.current = Object.fromEntries(Object.entries(notesRef.current).filter(([id]) => other(id)));
+    setSelected(selectedRef.current);
+    setDisliked(dislikedRef.current);
+    setNotes(notesRef.current);
     // Về lại lưới đầy đủ: đứng ở tab "ảnh đã chọn" sau khi vừa xoá sạch thì
     // khách nhìn thấy một trang trắng và tưởng album hỏng.
     setView("all");
@@ -806,7 +836,7 @@ export function useCustomerAlbum({
       const res = await fetch(`/api/a/${album.slug}/access`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(cred),
+        body: JSON.stringify({ ...cred, f: folderKey || undefined }),
       });
       if (!res.ok) {
         // Vé nhớ sẵn hỏng thì im lặng ở chế độ chỉ xem, khách bấm chọn sẽ được hỏi.
@@ -1198,6 +1228,16 @@ export function useCustomerAlbum({
     setShareUrl,
     shareBusy,
     shareSelected,
+    // link riêng từng thư mục
+    /** Đang mở bằng link riêng từng thư mục: không có quyền chốt cả album. */
+    folderMode,
+    folderName: folderMode ? sources.map((s) => s.name).join(" + ") : "",
+    /** Số ảnh đã chọn của CẢ album — hạn mức tính theo số này. */
+    totalSelected: allSelected.size,
+    canShareFolders: !shareMode && !folderMode && !viewLocked && tabSources.length > 1,
+    folderShareOpen,
+    setFolderShareOpen,
+    folderUrl,
     copied,
     copyList,
     exportList,

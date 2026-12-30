@@ -13,7 +13,7 @@
  * CustomerAlbum.tsx dùng.
  */
 import {
-  applyEdit,
+  changedIds, applyEdit,
   diffCount,
   isPending,
   markSynced,
@@ -230,6 +230,23 @@ check("chỉ đổi ghi chú → 1", diffCount(picks(["a"], [], { a: "x" }), pic
   const out2 = mergeFromServer(led2, remote, SLUG, 3000);
   check("máy kia vừa thêm ảnh 'd' → giữ lại 'd' dù máy này xoá sạch",
     out2.ledger.picks.selected, ["d"]);
+}
+
+/* Chỉ gửi ảnh máy này vừa đổi — hai nhà chọn cùng lúc không xoá của nhau. */
+check("đổi: thêm, bỏ, chuyển sang không thích, sửa ghi chú",
+  changedIds(picks(["a", "b", "c", "g"], [], { g: "cũ" }), picks(["a", "d", "g"], ["b"], { g: "mới" })).sort(), ["b", "c", "d", "g"]);
+check("không đổi gì → không gửi ảnh nào", changedIds(picks(["a"], ["x"]), picks(["a"], ["x"])), []);
+
+/* Link riêng từng thư mục. */
+{
+  const { parseFolders, pickFolders, folderPath } = await import("../../src/lib/album-folders.ts");
+  const T = "11111111-1111-4111-8111-111111111111", G = "22222222-2222-4222-8222-222222222222";
+  const ph = [{ id: 1, source_id: T }, { id: 2, source_id: G }, { id: 3, source_id: null }], sr = [{ id: T }, { id: G }];
+  check("đọc ?f=", [parseFolders(undefined), parseFolders(`${T},${G}`), parseFolders("rác")], [null, [T, G], []]);
+  check("không có ?f= → cả album", pickFolders(ph, sr, null).photos.length, 3);
+  check("link nhà trai chỉ có ảnh nhà trai", pickFolders(ph, sr, [T]), { photos: [ph[0]], sources: [sr[0]] });
+  check("?f= rác → không mở ra cả album", pickFolders(ph, sr, []), { photos: [], sources: [] });
+  check("đường dẫn", [folderPath("cuoi", [T]), folderPath("cuoi", [])], [`/a/cuoi?f=${T}`, "/a/cuoi"]);
 }
 
 console.log(fail ? `\n${fail} kiểm thử KHÔNG đạt` : "\nTất cả kiểm thử đạt");
