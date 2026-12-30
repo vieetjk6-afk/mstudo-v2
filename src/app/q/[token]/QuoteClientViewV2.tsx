@@ -211,7 +211,8 @@ export default function QuoteClientViewV2(props: QuoteClientProps) {
               </dl>
             </header>
 
-            {expiring && (
+            {/* Số ngày còn lại đã có ở ô "Hiệu lực báo giá" — chỉ nhắc riêng khi sát hạn. */}
+            {expiring && q.daysLeftNum! <= 1 && (
               <Callout tone="amber" icon={Clock}>
                 {q.daysLeftNum! <= 0 ? tr.expiringToday : tr.expiringIn.replace("{n}", String(q.daysLeftNum))}
               </Callout>

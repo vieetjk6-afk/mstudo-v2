@@ -551,7 +551,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
             )}
             <div className={a.canPick ? "min-w-0 flex-1" : "hidden"}>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-[13px]" style={{ color: "var(--tx2)" }}>
+                <span className="whitespace-nowrap text-[13px]" style={{ color: "var(--tx2)" }}>
                   {t(a.folderMode && limit != null ? "caFolderTotal" : "caPicked")}
                 </span>
                 <span className="tnum text-[19px] font-bold leading-none">
@@ -562,7 +562,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
                     </span>
                   ) : null}
                 </span>
-                <span title={badge.detail} aria-live="polite" className="ml-1 inline-flex min-w-0 items-center gap-1 truncate text-[11.5px] font-semibold" style={{ color: badge.tone === "wait" ? "var(--am)" : "var(--tx3)" }}>
+                <span title={badge.detail} aria-live="polite" className={`${a.locked && badge.tone === "ok" ? "hidden" : "inline-flex"} ml-1 min-w-0 items-center gap-1 truncate text-[11.5px] font-semibold`} style={{ color: badge.tone === "wait" ? "var(--am)" : "var(--tx3)" }}>
                   <span
                     className={`h-1.5 w-1.5 flex-none rounded-full${badge.tone === "busy" ? " animate-pulse" : ""}`}
                     style={{ background: badge.tone === "ok" ? "var(--gn)" : badge.tone === "wait" ? "var(--am)" : "var(--tx3)" }}

@@ -236,7 +236,7 @@ function GuestRow({ g, ctx, onEdit }: { g: PlanGuest; ctx: Ctx; onEdit: () => vo
       <div className="min-w-0 flex-1">
         <p className="text-[14px] font-semibold leading-snug" style={{ textWrap: "pretty", color: rsvp === "no" ? "var(--tx3)" : "var(--tx)" }}>
           {readOnly ? g.name : <button type="button" onClick={onEdit} className="text-left">{g.name}</button>}
-          {n > 1 && <span className="tnum ml-1.5 text-[12.5px] font-medium" style={{ color: "var(--tx3)" }}>· {n} người</span>}
+          {n > 1 && <span className="tnum ml-1.5 text-[12.5px] font-medium" style={{ color: "var(--tx3)" }}>{n} người</span>}
         </p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <span className="text-[12px]" style={{ color: "var(--tx3)" }}>{GUEST_GROUP_LABEL[g.group]}</span>

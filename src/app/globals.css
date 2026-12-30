@@ -1184,6 +1184,7 @@ body {
 }
 @media (max-width: 640px) {
   .ui-v2 .v2-section-head { padding: 12px 16px; flex-wrap: wrap; }
+  .ui-v2 .v2-section-text { flex: 1 1 165px; }
 }
 .ui-v2 .v2-section-icon {
   display: inline-flex;
@@ -1383,6 +1384,13 @@ body {
   border: 1px solid;
 }
 
+/* Điện thoại: nút rộng thì tự xuống dòng dưới, không ép chữ thành cột hẹp. */
+@media (max-width: 640px) {
+  .ui-v2 .v2-callout { flex-wrap: wrap; padding: 12px 14px; }
+  .ui-v2 .v2-callout-text { flex: 1 1 190px; }
+  .ui-v2 .v2-callout-action { flex: 0 1 auto; flex-wrap: wrap; max-width: 100%; }
+}
+
 /* ── Menu ⋯ ── */
 .ui-v2 .v2-menu-pop {
   position: absolute;
@@ -1469,7 +1477,7 @@ body {
   white-space: nowrap;
 }
 /* Điện thoại: bỏ biểu tượng để thấy được nhiều tab hơn mà không phải vuốt. */
-@media (max-width: 640px) { .ui-v2 .v2-tabs > .v2-tab > svg { display: none; } }
+@media (max-width: 640px) { .ui-v2 .v2-tabs .v2-tab > svg { display: none; } }
 .ui-v2 .v2-tab:hover:not(.is-on) { color: var(--tx); }
 .ui-v2 .v2-tab.is-on { color: var(--ac); border-bottom-color: var(--ac); font-weight: 650; }
 .ui-v2 .v2-tab-count {

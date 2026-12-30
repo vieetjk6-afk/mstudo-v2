@@ -41,7 +41,7 @@ export function FaceScanCardView({ v, onStart, onPause }: { v: FaceScanView; onS
     <Section
       icon={ScanFace}
       title="Tìm theo khuôn mặt"
-      desc="Khách mở album chạm vào một khuôn mặt (hoặc chọn một ảnh của mình) là ra những ảnh có người đó. Việc quét chạy ngay trên máy này, không tốn máy chủ."
+      desc="Khách chạm vào một khuôn mặt là ra những ảnh có người đó. Quét ngay trên máy này."
       actions={badge}
     >
       {v.phase === "tai" ? (

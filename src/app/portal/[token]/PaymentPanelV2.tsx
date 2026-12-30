@@ -7,7 +7,7 @@ import { Modal } from "@/components/v2/kit-client";
 import { fmtDate } from "@/lib/date";
 import { PAYMENT_KIND_LABEL, vnd } from "@/lib/types";
 import type { PortalPayment, PortalPlanRow } from "./types";
-import type { usePortalPayment } from "./usePortal";
+import { shortDue, type usePortalPayment } from "./usePortal";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    THANH TOÁN — cổng khách, giao diện mới. Cùng dữ liệu và cùng thao tác với
@@ -67,13 +67,15 @@ export default function PaymentPanelV2({
                   <p className="text-[12.5px]" style={{ color: overdue ? "var(--rd)" : "var(--tx3)" }}>
                     Đợt tiếp theo · {nextDue.due_date ? `${overdue ? "quá hạn từ" : "hạn"} ${fmtDate(nextDue.due_date)}` : "chưa đặt hạn"}
                   </p>
-                  <p className="text-[14px] font-semibold leading-snug" style={{ textWrap: "pretty" }}>{nextDue.label}</p>
+                  <p className="flex items-baseline justify-between gap-3 text-[14px] font-semibold leading-snug">
+                    <span className="min-w-0" style={{ textWrap: "pretty" }}>{nextDue.label}</span>
+                    <span className="tnum flex-none font-bold">{vnd(nextDue.amount)}</span>
+                  </p>
                 </div>
-                <span className="tnum flex-none text-[14px] font-bold">{vnd(nextDue.amount)}</span>
               </div>
             )}
             <button type="button" onClick={() => pay.setQrOpen(true)} className={btn("primary", "lg", "mt-4 w-full")}>
-              <QrCode size={18} /> {nextDue ? `Thanh toán ${nextDue.label.toLowerCase()}` : "Thanh toán đợt tiếp theo"}
+              <QrCode size={18} className="flex-none" /> <span className="min-w-0 truncate">{nextDue ? `Thanh toán ${shortDue(nextDue.label)}` : "Thanh toán đợt tiếp theo"}</span>
             </button>
             <p className="mt-2 text-center text-[12px] leading-relaxed" style={{ color: "var(--tx3)", textWrap: "pretty" }}>
               {bank.account
