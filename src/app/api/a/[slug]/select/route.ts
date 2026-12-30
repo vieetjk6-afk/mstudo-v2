@@ -31,6 +31,8 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     dislikedIds?: string[];
     notes?: Record<string, string>;
     access?: string;
+    /** Chỉ những ảnh máy này vừa đổi (xem changedIds). Không gửi = bản trang cũ. */
+    changed?: string[];
   };
 
   const sessionId = body.sessionId?.trim().slice(0, 100);
@@ -74,20 +76,41 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     return NextResponse.json({ error: "locked", ...lock }, { status: 423 });
   }
 
+  const clientName = body.clientName?.trim().slice(0, 200) || null;
+  const pickIds = onlyUuids(photoIds);
+  const dislikeIds = onlyUuids(dislikedIds);
+
+  // Trang mới gửi kèm danh sách ảnh VỪA ĐỔI: chỉ ghi đúng các ảnh đó, phần còn lại
+  // của album (người khác đang chọn ở link khác / thư mục khác) giữ nguyên.
+  if (Array.isArray(body.changed)) {
+    const scope = onlyUuids(body.changed.slice(0, 5000));
+    const inScope = new Set(scope);
+    const pick = pickIds.filter((id) => inScope.has(id));
+    // Hạn mức tính trên CẢ album: ảnh ngoài lượt này đang lưu + ảnh lượt này chọn.
+    if (album.selection_limit && pick.length > 0) {
+      const saved = await savedPickIds(admin, album.id, sessionId);
+      if (!saved) return NextResponse.json({ error: "server_error" }, { status: 500 });
+      const total = [...saved].filter((id) => !inScope.has(id)).length + pick.length;
+      const adds = pick.some((id) => !saved.has(id));
+      if (adds && total > album.selection_limit) return NextResponse.json({ error: "limit_exceeded" }, { status: 400 });
+    }
+    return saveByDiff(admin, {
+      albumId: album.id,
+      sessionId,
+      clientName,
+      pickIds: pick,
+      dislikeIds: hasDislikes ? dislikeIds.filter((id) => inScope.has(id)) : null,
+      notes: cleanNotesOf(notes, scope),
+      scope,
+    });
+  }
+
   if (album.selection_limit && photoIds.length > album.selection_limit) {
     return NextResponse.json({ error: "limit_exceeded" }, { status: 400 });
   }
 
-  const clientName = body.clientName?.trim().slice(0, 200) || null;
-  const pickIds = onlyUuids(photoIds);
-  const dislikeIds = onlyUuids(dislikedIds);
   // Chỉ gửi ghi chú của đúng những ảnh đang lưu, đã cắt gọn.
-  const cleanNotes: Record<string, string> = {};
-  for (const id of [...pickIds, ...dislikeIds]) {
-    const n = notes[id];
-    const t = typeof n === "string" ? n.trim().slice(0, 2000) : "";
-    if (t) cleanNotes[id] = t;
-  }
+  const cleanNotes = cleanNotesOf(notes, [...pickIds, ...dislikeIds]);
 
   // Đường chính: một transaction trong Postgres, mảng đi trong thân POST.
   if (!conNho(rpcThieuDen)) {
@@ -118,6 +141,37 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   });
 }
 
+function cleanNotesOf(notes: Record<string, string>, ids: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const id of ids) {
+    const n = notes[id];
+    const t = typeof n === "string" ? n.trim().slice(0, 2000) : "";
+    if (t) out[id] = t;
+  }
+  return out;
+}
+
+/** Id mọi ảnh đang được chọn của phiên (đọc theo trang, PostgREST cắt ở 1000). */
+async function savedPickIds(
+  admin: ReturnType<typeof createAdminClient>,
+  albumId: string,
+  sessionId: string
+): Promise<Set<string> | null> {
+  const out = new Set<string>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin
+      .from("selections")
+      .select("photo_id")
+      .eq("album_id", albumId)
+      .eq("session_id", sessionId)
+      .order("photo_id")
+      .range(from, from + 999);
+    if (error) return null;
+    for (const r of data ?? []) out.add(r.photo_id as string);
+    if (!data || data.length < 1000) return out;
+  }
+}
+
 /**
  * Nhớ (cấp tiến trình, có hạn) rằng database CHƯA có hàm save_album_selection,
  * để mỗi lần khách bấm không phải đâm vào lỗi rồi mới lùi. Hết hạn thì thử lại —
@@ -132,7 +186,7 @@ const thieuHam = (e: { code?: string | null }) => e.code === "PGRST202" || e.cod
 const thieuBang = (e: { code?: string | null; message?: string | null } | null) => phanLoaiLoi(e) === "thieu-bang";
 
 /**
- * Đường LÙI khi chưa có hàm SQL: vẫn ghi theo phần chênh (upsert dòng mới/đổi,
+ * Ghi đúng phần vừa đổi (`scope`), và là đường LÙI khi chưa có hàm SQL: vẫn ghi theo phần chênh (upsert dòng mới/đổi,
  * xoá đúng dòng đã bỏ) và chia nhỏ mọi `.in()`. Upsert chạy TRƯỚC xoá — hỏng
  * giữa chừng thì khách chỉ còn thừa vài ảnh cũ, không bao giờ mất ảnh đã chọn.
  */
@@ -145,6 +199,8 @@ async function saveByDiff(
     pickIds: string[];
     dislikeIds: string[] | null;
     notes: Record<string, string>;
+    /** Chỉ được đụng tới các ảnh này. Không có = cả phiên. */
+    scope?: string[];
   }
 ) {
   // Ảnh có thật trong album? Mỗi khúc một câu ngắn, chạy song song.
@@ -198,12 +254,22 @@ async function syncTable(
   admin: ReturnType<typeof createAdminClient>,
   table: "selections" | "dislikes",
   cols: string,
-  o: { albumId: string; sessionId: string },
+  o: { albumId: string; sessionId: string; scope?: string[] },
   want: SavedRow[]
 ): Promise<"ok" | "missing" | "error"> {
   // Đọc dòng đang lưu theo trang — PostgREST cắt mỗi lượt ở max_rows (1000).
   const existing: SavedRow[] = [];
-  for (let from = 0; ; from += 1000) {
+  for (const ids of o.scope ? chunk(o.scope) : []) {
+    const { data, error } = await admin
+      .from(table)
+      .select(cols)
+      .eq("album_id", o.albumId)
+      .eq("session_id", o.sessionId)
+      .in("photo_id", ids);
+    if (error) return thieuBang(error) ? "missing" : "error";
+    existing.push(...((data ?? []) as unknown as SavedRow[]));
+  }
+  for (let from = 0; !o.scope; from += 1000) {
     const { data, error } = await admin
       .from(table)
       .select(cols)

@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { folderPath, parseFolders } from "@/lib/album-folders";
 import { getStudioBrand } from "@/lib/studio-brand";
 import { buildClientManifest, manifestResponse } from "@/lib/client-manifest";
 
@@ -11,8 +12,9 @@ export const dynamic = "force-dynamic";
  * (chọn 300 ảnh không xong trong một lượt). Cài được lên màn hình chính nghĩa là
  * không phải đi tìm lại link trong tin nhắn Zalo.
  */
-export async function GET(_req: Request, props: { params: Promise<{ slug: string }> }) {
+export async function GET(req: Request, props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
+  const path = folderPath(params.slug, parseFolders(new URL(req.url).searchParams.get("f")) ?? []);
   const db = createAdminClient();
   const { data: album } = await db
     .from("albums")
@@ -28,11 +30,11 @@ export async function GET(_req: Request, props: { params: Promise<{ slug: string
 
   return manifestResponse(
     buildClientManifest({
-      id: `/a/${params.slug}`,
+      id: path,
       name: title,
       shortName: title,
       description: `Chọn ảnh cho album “${title}” — ${brand.name}.`,
-      startUrl: `/a/${params.slug}`,
+      startUrl: path,
       logoUrl: brand.logoUrl,
     })
   );

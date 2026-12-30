@@ -140,6 +140,19 @@ export function pendingCount(l: AlbumLedger): number {
   return diffCount(l.base, l.picks);
 }
 
+/**
+ * Những ảnh có trạng thái hoặc ghi chú khác nhau giữa hai bản — phần máy này THẬT
+ * SỰ đổi. Gửi kèm lượt lưu để máy chủ chỉ đụng tới đúng các ảnh đó: nhà trai và nhà
+ * gái chọn cùng lúc trên hai link, bên lưu sau không xoá ảnh bên kia vừa chọn.
+ */
+export function changedIds(base: AlbumPicks, picks: AlbumPicks): string[] {
+  const A = index(base);
+  const B = index(picks);
+  return unionIds(base, picks).filter(
+    (id) => A.state.get(id) !== B.state.get(id) || (A.notes.get(id) ?? "") !== (B.notes.get(id) ?? "")
+  );
+}
+
 /** Số ảnh/ghi chú khác nhau giữa hai bộ lựa chọn. */
 export function diffCount(a: AlbumPicks, b: AlbumPicks): number {
   const A = index(a);

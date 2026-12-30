@@ -42,6 +42,7 @@ import { ICON_HALO } from "@/lib/album-icon";
 import { ALBUM_TITLE_FONT } from "@/lib/album-title";
 import AlbumCover from "@/components/AlbumCover";
 import DriveFolderLinks from "@/components/DriveFolderLinks";
+import FolderShareDialog from "./FolderShareDialog";
 import PickPasswordDialog from "./PickPasswordDialog";
 import AlbumDuplicateFinder from "./AlbumDuplicateFinder";
 import { useCustomerAlbum, type CustomerAlbumProps } from "./useCustomerAlbum";
@@ -250,9 +251,15 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
             </>
           )}
           <p className="text-[13.5px]" style={{ color: "var(--text2)" }}>
+            {a.folderMode ? `${a.folderName} · ` : ""}
             {photos.length} {t("photos")}
             {album.description ? ` · ${album.description}` : ""}
           </p>
+          {a.folderMode && (
+            <p className="mt-2 text-[13px]" style={{ color: "var(--text2)" }}>
+              {t("caFolderModeBody")}
+            </p>
+          )}
         </div>
 
         {/* Link tabs — switch between Drive sources */}
@@ -283,6 +290,15 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
                 </button>
               );
             })}
+            {a.canShareFolders && (
+              <button
+                onClick={() => a.setFolderShareOpen(true)}
+                className="flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-semibold"
+                style={{ border: "1px solid var(--accent)", color: "var(--text)" }}
+              >
+                <Share2 size={14} /> {t("caFolderShareBtn")}
+              </button>
+            )}
           </div>
         )}
 
@@ -375,7 +391,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
                            vẫn báo tổng cả album thì con số đó nói về một lưới khác. Phần
                            "đã chọn" thì vẫn tính cả album — hạn chọn ảnh áp cho cả album,
                            không phải cho từng người. */
-                        `${selected.size}${limit != null ? `/${limit}` : ""} đã chọn · ${
+                        `${limit != null ? a.totalSelected : selected.size}${limit != null ? `/${limit}` : ""} đã chọn · ${
                           activePerson
                             ? `${activePerson.photoIds.filter((id) => !disliked.has(id)).length} ảnh của ${activePerson.name}`
                             : `${photos.length - disliked.size} ảnh`
@@ -455,7 +471,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
             >
               <MessageSquarePlus size={15} /> {t("caMoreAsk")}
             </button>
-          ) : !shareMode && (selected.size > 0 || disliked.size > 0) ? (
+          ) : !shareMode && !a.folderMode && (selected.size > 0 || disliked.size > 0) ? (
             <button
               onClick={() => setDoneAsk(true)}
               disabled={notifyingDone}
@@ -999,6 +1015,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
       )}
 
       <PickPasswordDialog a={a} />
+      <FolderShareDialog a={a} hasPassword={album.hasPassword} />
 
       {/* Toast */}
       {toast && (

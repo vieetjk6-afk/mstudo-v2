@@ -8,6 +8,7 @@ import { tienDoChoKhach } from "@/lib/face-pending";
 import { effectivePlan, planAllowsFaceSearch, type Plan } from "@/lib/plans";
 import { mintAlbumAccess, verifyAlbumAccess } from "@/lib/album-access";
 import { albumDataVersion, loadAlbumPeopleCached, loadAlbumPhotos } from "@/lib/album-data-cache";
+import { parseFolders } from "@/lib/album-folders";
 import { loadAlbumLocal } from "@/lib/local-album";
 import { readSelectionLock } from "@/lib/album-lock";
 
@@ -20,10 +21,12 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request, props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
-  const { password, access } = (await req.json().catch(() => ({}))) as {
+  const { password, access, f } = (await req.json().catch(() => ({}))) as {
     password?: string;
     /** Vé đã phát lần trước (máy khách nhớ lại) — thay cho gõ lại mật khẩu. */
     access?: string;
+    /** Link riêng từng thư mục: chỉ trả link Drive của các thư mục này. */
+    f?: string;
   };
   // H7: chặn dò mật khẩu album (giới hạn theo IP + slug). Vé là HMAC, không dò
   // được, nên đếm riêng: khách tải lại trang không ăn vào lượt gõ mật khẩu.
@@ -86,8 +89,9 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     effectivePlan(owner?.plan as Plan, owner?.plan_expires_at),
     owner?.role === "admin",
   );
+  const folders = parseFolders(f);
   const driveFolders = allowDrive
-    ? pickFolderLinks((sources ?? []).filter((x) => x.stage !== "delivery"))
+    ? pickFolderLinks((sources ?? []).filter((x) => x.stage !== "delivery" && (!folders || folders.includes(x.id))))
     : [];
 
   const [{ data: sel }, { data: dis }, peopleData, local, lock] = await Promise.all([

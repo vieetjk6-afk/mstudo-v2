@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { limitByIp } from "@/lib/rate-limit";
 import { verifyAlbumAccess } from "@/lib/album-access";
 import { albumDataVersion, loadAlbumPhotos } from "@/lib/album-data-cache";
+import { parseFolders, pickFolders } from "@/lib/album-folders";
 import { loadAlbumLocal } from "@/lib/local-album";
 import { albumViewLocked } from "@/lib/album-phase";
 
@@ -39,8 +40,12 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   const selSources = (s ?? []).filter((x) => x.stage !== "delivery");
   const selIds = new Set(selSources.map((x) => x.id));
   const filtered = (p ?? []).filter((ph) => !ph.source_id || selIds.has(ph.source_id));
-  const photos = filtered.length > 0 ? filtered : (p ?? []);
-  const shown = filtered.length > 0 ? selSources : (s ?? []);
+  // Link riêng từng thư mục (?f=) chỉ nhận ảnh của thư mục đó.
+  const { photos, sources: shown } = pickFolders(
+    filtered.length > 0 ? filtered : (p ?? []),
+    filtered.length > 0 ? selSources : (s ?? []),
+    parseFolders(new URL(req.url).searchParams.get("f"))
+  );
   return NextResponse.json(
     { photos, sources: shown.map(({ id, name, position }) => ({ id, name, position })), local },
     { headers: { "Cache-Control": "no-store" } }
