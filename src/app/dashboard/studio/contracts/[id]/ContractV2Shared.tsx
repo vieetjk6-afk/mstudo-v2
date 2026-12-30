@@ -196,34 +196,27 @@ export function LifeBar({ ed }: { ed: Ed }) {
   const cur = steps.findIndex((s) => !ed.lifecycle[s.key]);
   const doneAll = cur === -1;
   return (
-    <div className="min-w-0">
-      <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
-        <span style={{ color: "var(--tx3)" }}>Tiến độ hợp đồng</span>
-        <span className="truncate font-semibold" style={{ color: doneAll ? "var(--gn)" : "var(--tx)" }}>
-          {doneAll ? "Đã xong cả 7 bước" : `Bước ${cur + 1}/7 · ${steps[cur].label}`}
-        </span>
-      </div>
-      <ol className="mt-2 grid grid-cols-7 gap-1" aria-label="Các bước của hợp đồng">
+    <span className="block min-w-0">
+      <span className="block truncate" style={{ color: doneAll ? "var(--gn)" : "var(--tx)" }}>
+        {doneAll ? "Đã xong" : steps[cur].label}
+      </span>
+      <span className="mt-1.5 grid grid-cols-7 gap-1" aria-hidden>
         {steps.map((s, i) => {
           const done = ed.lifecycle[s.key];
-          const now = i === cur;
           return (
-            <li key={s.key} className="min-w-0" title={`${s.label}${done ? " · xong" : now ? " · đang ở bước này" : ""}`}>
-              <span
-                className="block h-[5px] rounded-full"
-                style={{ background: done ? "var(--gn)" : now ? "var(--ac)" : "var(--bd2)" }}
-              />
-              <span
-                className="mt-1.5 hidden truncate text-[11px] md:block"
-                style={{ color: done ? "var(--gn)" : now ? "var(--ac)" : "var(--tx3)", fontWeight: done || now ? 600 : 500 }}
-              >
-                {s.label}
-              </span>
-            </li>
+            <span
+              key={s.key}
+              title={`${s.label}${done ? " · xong" : i === cur ? " · đang ở bước này" : ""}`}
+              className="block h-[5px] rounded-full"
+              style={{ background: done ? "var(--gn)" : i === cur ? "var(--ac)" : "var(--bd2)" }}
+            />
           );
         })}
-      </ol>
-    </div>
+      </span>
+      <span className="mt-1 block text-[12.5px] font-medium" style={{ color: "var(--tx3)" }}>
+        {doneAll ? "Cả 7 bước" : `Bước ${cur + 1}/7${steps[cur + 1] ? ` · tiếp: ${steps[cur + 1].label}` : ""}`}
+      </span>
+    </span>
   );
 }
 

@@ -6,8 +6,9 @@ import { CalendarClock, CalendarPlus, FileText, ListPlus, PenLine, Plus, ScrollT
 import DateInput from "@/components/DateInput";
 import MoneyInput from "@/components/MoneyInput";
 import { Badge, Callout, Empty, Field, Section, btn, iconBtn, inputCls } from "@/components/v2/kit";
-import { Menu, Segmented, type MenuItem } from "@/components/v2/kit-client";
+import { Fold, Menu, Segmented, type MenuItem } from "@/components/v2/kit-client";
 import { vnd } from "@/lib/types";
+import { fmtDate } from "@/lib/date";
 import { PRESET_ITEMS_BY_KIND } from "@/lib/contract-kind";
 import ContractAddendaV2 from "./ContractAddendaV2";
 import { nextTier, type ItemRow } from "./useContractEditor";
@@ -73,13 +74,13 @@ export default function ContractV2Items({ ctx }: { ctx: V2Ctx }) {
       <Section
         title="Hạng mục & báo giá"
         icon={ListPlus}
-        desc={itemsLocked ? "Khách đã ký — bảng giá gốc đã khoá." : "Sửa xong bấm Lưu hạng mục. Khách thấy đúng bảng này trên cổng và bản in."}
+        desc={itemsLocked ? undefined : "Khách thấy đúng bảng này trên cổng và bản in."}
         flush
       >
         {itemsLocked && (
           <div className="px-4 pt-4 sm:px-5" data-testid="items-locked">
             <Callout tone="amber" icon={PenLine}>
-              Khách đã ký hợp đồng nên bảng giá gốc đã khoá. Thêm/bớt dịch vụ bằng phụ lục bên dưới — khách ký phụ lục thì mới cộng vào tổng.
+              Khách đã ký nên bảng giá đã khoá. Muốn thêm, bớt dịch vụ thì tạo phụ lục ở bên dưới.
             </Callout>
           </div>
         )}
@@ -122,9 +123,15 @@ export default function ContractV2Items({ ctx }: { ctx: V2Ctx }) {
           </div>
         )}
 
-        <fieldset disabled={itemsLocked} className="m-0 min-w-0 border-0 p-0">
-          {items.length === 0 ? (
-            <Empty compact icon={ListPlus} title="Chưa có hạng mục" hint="Chọn từ bảng giá ở trên hoặc bấm Tự nhập." />
+        {/* Đã khoá thì chỉ để đọc: mỗi hạng mục một dòng, không vẽ ô nhập bị mờ. */}
+        {itemsLocked && items.length > 0 ? (
+          <ul className="mt-3" style={{ borderTop: "1px solid var(--bd2)" }}>
+            {items.map((it, i) => (
+              <LockedRow key={i} it={it} date={milestones.find((m) => m.id === it.event_id)?.event_date ?? ""} />
+            ))}
+          </ul>
+        ) : items.length === 0 ? (
+            <Empty compact icon={ListPlus} title="Chưa có hạng mục" hint={itemsLocked ? undefined : "Chọn từ bảng giá ở trên hoặc bấm Tự nhập."} />
           ) : (
             <ul className="flex flex-col gap-2.5 p-4 sm:p-5">
               {items.map((it, idx) => (
@@ -142,8 +149,7 @@ export default function ContractV2Items({ ctx }: { ctx: V2Ctx }) {
                 />
               ))}
             </ul>
-          )}
-        </fieldset>
+        )}
 
         <div className="flex flex-col gap-1.5 px-4 py-4 sm:px-5" style={{ borderTop: "1px solid var(--bd2)", background: "var(--sf2)" }}>
           {(disc > 0 || addendumSum !== 0) && (
@@ -184,7 +190,7 @@ export default function ContractV2Items({ ctx }: { ctx: V2Ctx }) {
       )}
 
       {/* Dịch vụ & điều khoản: chọn dịch vụ là nạp lại bộ điều khoản ngay dưới. */}
-      <Section title="Dịch vụ & điều khoản" icon={ScrollText} desc="Chọn dịch vụ là nạp lại bộ điều khoản in trên hợp đồng.">
+      <Section title="Dịch vụ & điều khoản" icon={ScrollText} desc="Đổi dịch vụ thì bộ điều khoản in trên hợp đồng đổi theo.">
         <div className="flex flex-col gap-4">
           <Field label="Loại dịch vụ" htmlFor="it-svc">
             {services.length > 0 ? (
@@ -200,11 +206,11 @@ export default function ContractV2Items({ ctx }: { ctx: V2Ctx }) {
               <input id="it-svc" className={inputCls} value="Khác" disabled />
             )}
           </Field>
+          <Fold title="Điều khoản hợp đồng" note={f.note.trim() ? "Bấm để đọc" : "Chưa có điều khoản"}>
           <Field
-            label="Điều khoản hợp đồng"
             hint={
               <>
-                Cố định theo dịch vụ — không sửa ở đây.{" "}
+                Cố định theo dịch vụ.{" "}
                 <Link href="/dashboard/studio/services" className="font-semibold" style={{ color: "var(--ac)" }}>
                   Sửa trong Dịch vụ &amp; điều khoản
                 </Link>
@@ -219,6 +225,7 @@ export default function ContractV2Items({ ctx }: { ctx: V2Ctx }) {
               </p>
             )}
           </Field>
+          </Fold>
         </div>
       </Section>
     </>
@@ -233,6 +240,38 @@ function TotalLine({ label, value, tone }: { label: string; value: string; tone?
         {value}
       </span>
     </div>
+  );
+}
+
+/* ── Hạng mục đã khoá: chỉ đọc ── */
+function LockedRow({ it, date }: { it: ItemRow; date: string }) {
+  const disc = !!it.is_discount;
+  const price = Math.abs(it.unit_price || 0);
+  const sub = [
+    it.tier === "main" ? "Chính" : it.tier === "sub" ? "Phụ" : "",
+    !disc && (it.qty || 0) > 1 ? `${it.qty} × ${vnd(price)}` : "",
+    date ? `Mốc lịch ${fmtDate(date)}` : "",
+  ].filter(Boolean);
+  return (
+    <li className="px-4 py-3 sm:px-5" style={{ borderBottom: "1px solid var(--bd2)" }}>
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="min-w-0 text-[14px] font-semibold">{it.name}</p>
+        <p className="v2-num flex-none text-[14px] font-semibold" style={{ color: disc ? "var(--am)" : "var(--tx)" }}>
+          {disc ? "− " : ""}
+          {vnd(disc ? price : (it.qty || 0) * price)}
+        </p>
+      </div>
+      {sub.length > 0 && (
+        <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--tx3)" }}>
+          {sub.join(" · ")}
+        </p>
+      )}
+      {it.description?.trim() && (
+        <p className="mt-1 whitespace-pre-line text-[13px]" style={{ color: "var(--tx2)" }}>
+          {it.description}
+        </p>
+      )}
+    </li>
   );
 }
 

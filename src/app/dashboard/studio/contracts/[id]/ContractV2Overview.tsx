@@ -28,12 +28,12 @@ import { daysFromToday, fmtDate, fmtDateLunar } from "@/lib/date";
 import { kindHasPhotoWork } from "@/lib/contract-kind";
 import { LEAD_SOURCE_LABEL } from "@/lib/lead-source";
 import { INTERNAL_NOTE_MISSING, useInternalNote } from "./InternalNoteCard";
-import { RailCrew, RailMoney, RailShoot } from "./ContractV2Summary";
+import { RailCrew, RailShoot } from "./ContractV2Summary";
 import type { V2Ctx } from "./ContractV2Shared";
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Tab TỔNG QUAN (giao diện mới): việc cần làm ngay → (màn hẹp) ba thẻ tóm tắt
-   → thông tin hợp đồng dạng đọc (sửa trong ngăn kéo) → ghi chú nội bộ.
+   Tab TỔNG QUAN (giao diện mới): trái là việc cần làm + thông tin hợp đồng dạng
+   đọc (chỉ hiện mục ĐÃ có), phải là buổi sắp tới, ê-kíp, ghi chú nội bộ.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 type Todo = {
@@ -86,18 +86,26 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
       sub: `“${ed.openRequests[0].message}”`,
       action: { label: "Xem", run: () => ctx.go("send", "v2-requests") },
     });
-  for (const p of ed.plan) {
-    if (!live || p.paid || !p.due_date || p.due_date >= ed.todayStr) continue;
-    const late = -(daysFromToday(p.due_date) ?? 0);
+  // Nhiều đợt quá hạn gộp MỘT dòng: số tiền là tổng, bấm tới tab Thanh toán.
+  const od = live ? ed.plan.filter((p) => !p.paid && p.due_date && p.due_date < ed.todayStr) : [];
+  if (od.length === 1)
     todos.push({
-      key: `od-${p.id}`,
+      key: "od",
       tone: "red",
       icon: Wallet,
-      title: `${p.label} quá hạn ${late} ngày`,
-      sub: `${vnd(p.amount)} · hạn ${fmtDate(p.due_date)}`,
-      action: { label: "Ghi thu", run: () => ctx.openCollect(p.id) },
+      title: `${od[0].label} quá hạn ${-(daysFromToday(od[0].due_date) ?? 0)} ngày`,
+      sub: `${vnd(od[0].amount)} · hạn ${fmtDate(od[0].due_date)}`,
+      action: { label: "Ghi thu", run: () => ctx.openCollect(od[0].id) },
     });
-  }
+  else if (od.length)
+    todos.push({
+      key: "od",
+      tone: "red",
+      icon: Wallet,
+      title: `${od.length} đợt quá hạn · ${vnd(od.reduce((s, p) => s + p.amount, 0))}`,
+      sub: od.map((p) => p.label).join(", "),
+      action: { label: "Xem các đợt", run: () => ctx.go("pay") },
+    });
   // Đã ký mà chưa có đồng nào — kể cả khi đợt cọc chưa đặt hạn (khi đó mục
   // "quá hạn" ở trên không bắt được).
   const firstUnpaid = ed.plan.find((p) => !p.paid);
@@ -209,7 +217,6 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
   const svcName = services.find((s) => s.id === f.service_id)?.name || SHOOT_TYPE_LABEL[f.shoot_type];
   const staff = staffList.find((s) => s.id === f.assigned_to);
   const branch = branches.find((b) => b.id === f.branch_id);
-  const dash = <span style={{ color: "var(--tx3)" }}>—</span>;
 
   return (
     <>
@@ -246,10 +253,12 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
         </Callout>
       )}
 
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="flex min-w-0 flex-col gap-5">
       <Section
         title="Việc cần làm"
         icon={ListTodo}
-        desc={todos.length ? `${todos.length} việc · làm xong tự biến mất` : undefined}
+        actions={todos.length ? <span className="text-[12.5px]" style={{ color: "var(--tx3)" }}>{todos.length} việc</span> : undefined}
         flush
       >
         {todos.length === 0 ? (
@@ -262,7 +271,7 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
         ) : (
           <ul>
             {todos.map((t) => (
-              <li key={t.key} className="flex items-start gap-3 px-4 py-3.5 sm:px-5" style={{ borderBottom: "1px solid var(--bd2)" }}>
+              <li key={t.key} className="flex items-start gap-3 px-4 py-3 sm:px-5" style={{ borderBottom: "1px solid var(--bd2)" }}>
                 <span
                   className="mt-0.5 flex h-8 w-8 flex-none items-center justify-center rounded-full"
                   style={{ background: toneBg(t.tone), color: toneFg(t.tone) }}
@@ -287,15 +296,6 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
           </ul>
         )}
       </Section>
-
-      {/* Màn hẹp không có cột phải: ba thẻ tóm tắt nằm ngay đây. */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:hidden">
-        <RailMoney ctx={ctx} />
-        <RailShoot ctx={ctx} />
-        <div className="sm:col-span-2">
-          <RailCrew ctx={ctx} />
-        </div>
-      </div>
 
       {ed.reschedules.length > 0 && (
         <Section title={`Đã dời lịch ${ed.reschedules.length} lần`} icon={CalendarClock} flush>
@@ -330,7 +330,7 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
             <GroupLabel>Khách hàng</GroupLabel>
             <InfoList
               items={[
-                { label: "Họ tên", value: f.client_name || dash },
+                { label: "Họ tên", value: f.client_name || <span style={{ color: "var(--rd)" }}>Chưa có</span> },
                 ...([
                   ["Cô dâu", f.bride_name, f.bride_phone, f.bride_address],
                   ["Chú rể", f.groom_name, f.groom_phone, f.groom_address],
@@ -347,18 +347,20 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
                     ),
                   })),
                 { label: "Điện thoại", value: f.client_phone || <span style={{ color: "var(--rd)" }}>Chưa có</span> },
-                { label: "Email", value: f.client_email ? <span className="break-all">{f.client_email}</span> : dash },
-                {
-                  label: "Messenger",
-                  value: f.client_messenger ? (
-                    <a href={f.client_messenger.startsWith("http") ? f.client_messenger : `https://${f.client_messenger}`} target="_blank" rel="noreferrer" className="break-all" style={{ color: "var(--ac)" }}>
-                      {f.client_messenger}
-                    </a>
-                  ) : (
-                    dash
-                  ),
-                },
-                { label: "Nguồn khách", value: f.source ? LEAD_SOURCE_LABEL[f.source] ?? f.source : dash },
+                ...(f.client_email ? [{ label: "Email", value: <span className="break-all">{f.client_email}</span> }] : []),
+                ...(f.client_messenger
+                  ? [
+                      {
+                        label: "Messenger",
+                        value: (
+                          <a href={f.client_messenger.startsWith("http") ? f.client_messenger : `https://${f.client_messenger}`} target="_blank" rel="noreferrer" className="break-all" style={{ color: "var(--ac)" }}>
+                            {f.client_messenger}
+                          </a>
+                        ),
+                      },
+                    ]
+                  : []),
+                ...(f.source ? [{ label: "Nguồn khách", value: LEAD_SOURCE_LABEL[f.source] ?? f.source }] : []),
               ]}
             />
           </div>
@@ -382,17 +384,25 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
                     </>
                   ),
                 })),
-                { label: "Địa điểm", value: f.location || dash },
-                ...(kindHasPhotoWork(ed.kind) ? [{ label: "Hạn giao ảnh", value: f.delivery_due ? fmtDate(f.delivery_due) : dash }] : []),
-                ...(canAssign && staffList.length ? [{ label: "Nhân viên phụ trách", value: staff ? staff.full_name || staff.email : dash }] : []),
-                ...(branches.length ? [{ label: "Chi nhánh", value: branch?.name ?? dash }] : []),
+                ...(f.location ? [{ label: "Địa điểm", value: f.location }] : []),
+                ...(kindHasPhotoWork(ed.kind) && f.delivery_due ? [{ label: "Hạn giao ảnh", value: fmtDate(f.delivery_due) }] : []),
+                ...(canAssign && staff ? [{ label: "Nhân viên phụ trách", value: staff.full_name || staff.email }] : []),
+                ...(branch ? [{ label: "Chi nhánh", value: branch.name }] : []),
               ]}
             />
           </div>
         </div>
       </Section>
 
-      <InternalNote contractId={contract.id} initial={contract.internal_note} />
+      </div>
+      <div className="grid min-w-0 gap-5 sm:grid-cols-2 xl:grid-cols-1">
+        <RailShoot ctx={ctx} />
+        <RailCrew ctx={ctx} />
+        <div className="sm:col-span-2 xl:col-span-1">
+          <InternalNote contractId={contract.id} initial={contract.internal_note} />
+        </div>
+      </div>
+      </div>
     </>
   );
 }
@@ -402,7 +412,7 @@ function InternalNote({ contractId, initial }: { contractId: string; initial: st
   const { value, setValue, state } = useInternalNote(contractId, initial);
   const bad = state === "missing" || state === "error";
   return (
-    <Section title="Ghi chú nội bộ" icon={Lock} desc="Chỉ người trong studio thấy — khách không đọc được ở cổng hợp đồng.">
+    <Section title="Ghi chú nội bộ" icon={Lock} desc="Chỉ người trong studio thấy.">
       <textarea
         className={inputCls}
         rows={3}

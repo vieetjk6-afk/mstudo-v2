@@ -46,7 +46,7 @@ const adjustments: QuoteAdjustment[] = [
 
 export const SCREENS_TAOHD: Record<string, { title: string; render: () => React.ReactNode; bare?: boolean }> = {
   "v2-tao-hop-dong": {
-    title: "Giao diện mới — Tạo hợp đồng (6 bước)",
+    title: "Giao diện mới — Tạo hợp đồng (4 màn)",
     render: () => (
       <PreviewV2 path="/dashboard/studio/contracts/new">
         <NewContractForm

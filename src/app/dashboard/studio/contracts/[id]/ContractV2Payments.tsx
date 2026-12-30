@@ -26,7 +26,7 @@ import MoneyInput from "@/components/MoneyInput";
 import MessengerButton from "@/components/MessengerButton";
 import ZaloSendButton from "@/components/ZaloSendButton";
 import { VietQR } from "@/components/VietQR";
-import { Badge, Empty, Field, GroupLabel, Progress, Section, btn, inputCls } from "@/components/v2/kit";
+import { Badge, Empty, Field, GroupLabel, Section, btn, inputCls } from "@/components/v2/kit";
 import { Drawer, Menu, Modal, Switch, type MenuItem } from "@/components/v2/kit-client";
 import { PAYMENT_KIND_LABEL, paymentMethodLabel, vnd, type ContractPayment, type ContractPaymentPlan } from "@/lib/types";
 import { daysFromToday, fmtDate } from "@/lib/date";
@@ -34,10 +34,11 @@ import { qrUrl } from "@/components/VietQR";
 import VoucherRedeemV2 from "./VoucherRedeemV2";
 import LoyaltyVoucherCardV2 from "./LoyaltyVoucherCardV2";
 import { serializeItems, toItemRow } from "./useContractEditor";
+import { ProfitLine } from "./ContractV2Summary";
 import { ProofThumb, type V2Ctx } from "./ContractV2Shared";
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Tab THANH TOÁN (giao diện mới): tóm tắt tiền ở đầu, mỗi đợt một dòng gọn
+   Tab THANH TOÁN (giao diện mới): tổng / đã thu nằm ở thẻ đầu trang, ở đây mỗi đợt một dòng gọn
    (tên · hạn · số tiền · nút Ghi thu · ⋯). Nhắc khách + mã QR của từng đợt mở
    trong ngăn kéo; sửa đợt trong hộp thoại. Chi phí phát sinh ở khối riêng.
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -50,15 +51,13 @@ export default function ContractV2Payments({ ctx }: { ctx: V2Ctx }) {
   const [editId, setEditId] = useState<string | null>(null);
   const editing = plan.find((p) => p.id === editId) ?? null;
   const looseProofs = clientProofs.filter((cp) => !cp.plan_id);
-  const done = ed.total > 0 && ed.balance <= 0;
   const moneyActions = ed.balance > 0 || f.status !== "cancelled";
 
   return (
     <>
       <Section
-        title="Thanh toán"
+        title="Các đợt thanh toán"
         icon={Wallet}
-        desc="Mỗi đợt đặt sẵn số tiền và hạn. Khách trả thì bấm Ghi thu — quá hạn sẽ được nhắc ở Tổng quan."
         actions={
           <button type="button" className={btn("secondary", "sm")} onClick={() => ctx.openAddPlan()} aria-label="Thêm đợt thanh toán">
             <Plus size={15} /> <span className="hidden sm:inline">Thêm đợt</span>
@@ -66,22 +65,8 @@ export default function ContractV2Payments({ ctx }: { ctx: V2Ctx }) {
         }
         flush
       >
-        {/* Tóm tắt */}
-        <div className="grid gap-2 px-4 pt-4 sm:grid-cols-3 sm:px-5">
-          <Money label="Giá trị hợp đồng" value={vnd(ed.total)} />
-          <Money label="Đã thu" value={vnd(ed.collected)} color="var(--gn)" />
-          <Money label={done ? "Còn lại" : "Còn phải thu"} value={vnd(Math.max(0, ed.balance))} color={ed.balance > 0 ? "var(--am)" : "var(--gn)"} />
-        </div>
-        <div className={`flex items-center gap-3 px-4 pt-3 sm:px-5 ${moneyActions ? "" : "pb-4"}`}>
-          <div className="min-w-0 flex-1">
-            <Progress value={ed.pct} tone={done ? "green" : "brand"} />
-          </div>
-          <span className="v2-num text-[12.5px] font-semibold" style={{ color: "var(--tx2)" }}>
-            {ed.pct}%
-          </span>
-        </div>
         {moneyActions && (
-          <div className="flex flex-wrap items-center gap-1 px-2.5 pb-3 pt-1.5 sm:px-3.5">
+          <div className="flex flex-wrap items-center gap-1 px-2.5 py-2 sm:px-3.5">
             {ed.balance > 0 && (
               <button
                 type="button"
@@ -193,19 +178,6 @@ export default function ContractV2Payments({ ctx }: { ctx: V2Ctx }) {
       {remind && <RemindDrawer ctx={ctx} it={remind} onClose={() => setRemind(null)} />}
       {editing && <EditPlanModal ctx={ctx} it={editing} onClose={() => setEditId(null)} />}
     </>
-  );
-}
-
-function Money({ label, value, color }: { label: string; value: string; color?: string }) {
-  return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3 rounded-[12px] px-3 py-2.5 sm:block" style={{ background: "var(--sf2)" }}>
-      <p className="truncate text-[12.5px] sm:text-[12px]" style={{ color: "var(--tx3)" }}>
-        {label}
-      </p>
-      <p className="v2-num truncate text-[15px] font-bold sm:mt-0.5 sm:text-[16.5px]" style={{ color: color ?? "var(--tx)" }}>
-        {value}
-      </p>
-    </div>
   );
 }
 
@@ -448,11 +420,17 @@ function EditPlanModal({ ctx, it, onClose }: { ctx: V2Ctx; it: ContractPaymentPl
 function Expenses({ ctx }: { ctx: V2Ctx }) {
   const { ed } = ctx;
   const { exp, setExp, expenses } = ed;
+  const [adding, setAdding] = useState(false);
   return (
     <Section
       title="Chi phí phát sinh"
       icon={Receipt}
-      desc="Chi riêng cho hợp đồng này (di chuyển, đạo cụ, thuê ngoài…) — tính vào lãi/lỗ và báo cáo thu chi."
+      desc="Di chuyển, đạo cụ, thuê ngoài… tính vào lãi lỗ và báo cáo thu chi."
+      actions={
+        <button type="button" className={btn("secondary", "sm")} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
+          <Plus size={15} /> Thêm chi phí
+        </button>
+      }
       flush
     >
       {expenses.length === 0 ? (
@@ -503,6 +481,7 @@ function Expenses({ ctx }: { ctx: V2Ctx }) {
         </ul>
       )}
 
+      {adding && (
       <div className="flex flex-col gap-3 px-4 py-4 sm:px-5" style={{ borderTop: expenses.length ? undefined : "1px solid var(--bd2)" }}>
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_160px]">
           <input className={inputCls} placeholder="Nội dung chi" aria-label="Nội dung chi" value={exp.title} onChange={(e) => setExp((p) => ({ ...p, title: e.target.value }))} />
@@ -519,15 +498,13 @@ function Expenses({ ctx }: { ctx: V2Ctx }) {
             />
           </div>
           <button type="button" className={btn("secondary")} onClick={ed.addExpense} disabled={!exp.title.trim() || !(Number(exp.amount) > 0)}>
-            <Plus size={16} /> Thêm chi phí
+            <Check size={16} /> Lưu chi phí
           </button>
         </div>
       </div>
+      )}
 
-      <div className="flex items-baseline justify-between gap-3 px-4 py-3.5 sm:px-5" style={{ borderTop: "1px solid var(--bd2)", background: "var(--sf2)" }}>
-        <span className="text-[13.5px] font-semibold">Tổng chi phí hợp đồng</span>
-        <span className="v2-num text-[16px] font-bold">{vnd(ed.expenseTotal)}</span>
-      </div>
+      <ProfitLine ctx={ctx} />
     </Section>
   );
 }

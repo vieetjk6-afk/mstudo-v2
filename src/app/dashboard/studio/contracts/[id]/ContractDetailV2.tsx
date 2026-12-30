@@ -40,7 +40,6 @@ import { CONTRACT_STATUS_LABEL, vnd, type ContractStatus } from "@/lib/types";
 import { kindHasPhotoWork, kindHasRental } from "@/lib/contract-kind";
 import { useContractEditor, type ContractEditorProps } from "./useContractEditor";
 import { LifeBar, STATUS_TONE, relDay, sessionWhen, toneText, type AskOpts, type V2Ctx, type V2Tab } from "./ContractV2Shared";
-import { ContractV2Rail } from "./ContractV2Summary";
 import { AddPlanModal, CollectModal, CrewDrawer, InfoDrawer, QrModal, SendModal } from "./ContractV2Dialogs";
 import ContractV2Overview from "./ContractV2Overview";
 import ContractV2Items from "./ContractV2Items";
@@ -57,17 +56,15 @@ const CancelDialog = dynamic(() => import("./ContractChangeDialogsV2").then((m) 
 /* ═══════════════════════════════════════════════════════════════════════════
    CHI TIẾT HỢP ĐỒNG — giao diện mới. Cùng state, cùng truy vấn, cùng thao tác
    với bản cũ (logic chung ở ./useContractEditor); khác ở cách sắp xếp:
-     • Thẻ đầu: khách · mã · trạng thái (bấm để đổi) · liên hệ, bốn con số
-       chính (ngày chụp, địa điểm, giá trị, đã thu) và tiến độ 7 bước. MỘT nút
-       chính đổi theo việc cần làm tiếp (gửi ký → thu tiền → ký Bên A →
-       phân công → hoàn thành), các thao tác còn lại dồn vào menu ⋯.
+     • Thẻ đầu: khách · mã · trạng thái (bấm để đổi) · liên hệ, rồi ba ô bấm
+       được — lịch chụp, tiền, tiến độ. Tiền và lịch chỉ tóm tắt Ở ĐÂY, không
+       lặp lại ở cột bên hay đầu tab. MỘT nút chính đổi theo việc cần làm tiếp,
+       các thao tác còn lại dồn vào menu ⋯.
      • Thanh tab dính dưới topbar; cuộn qua thẻ đầu thì hiện tên khách + nút
-       chính ngay trên thanh tab.
-     • Tab: Tổng quan (việc cần làm + thông tin) · Hạng mục · Thanh toán ·
-       Ê-kíp & lịch (buổi chụp gọn, mỗi buổi một nút) · Sản phẩm · Thuê đồ ·
-       Ký & gửi. Khoá tab trùng bản cũ nên link ?tab=pay|crew|send vẫn đúng.
-     • Máy tính rộng: cột phải dính theo cuộn (tiền · buổi sắp tới · ê-kíp).
-       Hẹp hơn: một cột, ba thẻ đó nằm trong tab Tổng quan.
+       chính ngay trên thanh tab. Mỗi tab dùng trọn bề ngang.
+     • Tab: Tổng quan · Hạng mục · Thanh toán · Ê-kíp & lịch · Sản phẩm ·
+       Thuê đồ · Ký & gửi. Khoá tab trùng bản cũ nên link ?tab=pay|crew|send
+       vẫn đúng.
      • Sửa nhanh bằng ngăn kéo / hộp thoại; xoá luôn hỏi lại bằng hộp thoại.
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -298,9 +295,6 @@ export default function ContractDetailV2(props: ContractEditorProps) {
               <ContactChip href={digits ? `tel:${digits}` : undefined} icon={Phone} label={f.client_phone || "Chưa có SĐT"} />
               <ContactChip href={digits ? `https://zalo.me/${digits}` : undefined} external icon={MessageCircle} label="Zalo" />
               <ContactChip href={digits ? `/dashboard/studio/clients/${digits}` : undefined} internal icon={UserRound} label="Hồ sơ khách" />
-              <span className="ml-1 hidden text-[12.5px] md:inline" style={{ color: ed.clientViewedAt ? "var(--gn)" : "var(--tx3)" }}>
-                {ed.clientViewedAt ? `Khách xem lần cuối ${ed.clientViewedAt}` : "Khách chưa mở link"}
-              </span>
             </div>
           </div>
           <div className="hidden flex-none items-center gap-2 sm:flex">
@@ -317,55 +311,46 @@ export default function ContractDetailV2(props: ContractEditorProps) {
           </div>
         </div>
 
-        {/* Bốn con số chính */}
-        <dl className="grid grid-cols-2 lg:grid-cols-4" style={{ borderTop: "1px solid var(--bd2)" }}>
-          <Fact label="Ngày chụp" className="[border-right:1px_solid_var(--bd2)]">
+        {/* Ba ô tóm tắt — bấm là tới đúng tab */}
+        <div className="grid grid-cols-2 lg:grid-cols-3" style={{ borderTop: "1px solid var(--bd2)" }}>
+          <Fact label="Lịch chụp" onClick={f.event_date ? () => go("crew") : ctx.openInfo} className="[border-right:1px_solid_var(--bd2)]">
             {f.event_date ? (
               <>
                 <span className="block">{sessionWhen({ date: f.event_date, time: f.event_time || null })}</span>
                 {rel && (
-                  <span className="mt-0.5 block text-[12.5px] font-medium" style={{ color: toneText(rel.tone) }}>
+                  <span className="block text-[12.5px] font-medium" style={{ color: toneText(rel.tone) }}>
                     {rel.text}
                   </span>
                 )}
               </>
             ) : (
-              <button type="button" onClick={ctx.openInfo} className="text-left" style={{ color: "var(--am)" }}>
-                Chưa có ngày · <span className="underline underline-offset-2">Đặt ngày</span>
-              </button>
+              <span className="underline underline-offset-2" style={{ color: "var(--am)" }}>
+                Đặt ngày chụp
+              </span>
             )}
-          </Fact>
-          <Fact label="Địa điểm" className="lg:[border-right:1px_solid_var(--bd2)]">
-            <span className="line-clamp-2 text-[13.5px] font-medium leading-snug" title={f.location || undefined} style={{ color: f.location ? "var(--tx)" : "var(--tx3)" }}>
+            <span className="mt-0.5 line-clamp-1 text-[12.5px] font-medium" title={f.location || undefined} style={{ color: "var(--tx3)" }}>
               {f.location || "Chưa có địa điểm"}
             </span>
           </Fact>
-          <Fact label="Giá trị hợp đồng" className="[border-right:1px_solid_var(--bd2)] [border-top:1px_solid_var(--bd2)] lg:[border-top:0]">
-            <span className="v2-num block">{vnd(ed.total)}</span>
-            <span className="mt-0.5 block text-[12.5px] font-medium" style={{ color: "var(--tx3)" }}>
-              {ed.items.length} hạng mục{ed.addendumItems.length ? " · có phụ lục" : ""}
-            </span>
-          </Fact>
-          <Fact label="Thanh toán" className="[border-top:1px_solid_var(--bd2)] lg:[border-top:0]">
-            <span className="v2-num block" style={{ color: ed.collected > 0 ? "var(--gn)" : "var(--tx)" }}>
-              {vnd(ed.collected)}
+          <Fact label="Đã thu" onClick={() => go("pay")} className="lg:[border-right:1px_solid_var(--bd2)]">
+            <span className="v2-num block">
+              {vnd(ed.collected)} <span className="whitespace-nowrap text-[12.5px] font-medium" style={{ color: "var(--tx3)" }}>/ {vnd(ed.total)}</span>
             </span>
             <span className="mt-1.5 block">
               <Progress value={ed.pct} tone={ed.balance <= 0 && ed.total > 0 ? "green" : "brand"} />
             </span>
-            <span className="mt-1 block text-[12.5px] font-medium" style={{ color: ed.balance > 0 ? "var(--am)" : "var(--gn)" }}>
-              {ed.total <= 0 ? "Chưa có giá trị" : ed.balance > 0 ? `Còn ${vnd(ed.balance)}${overdue.length ? " · có đợt quá hạn" : ""}` : "Đã thu đủ"}
+            <span className="mt-1 block text-[12.5px] font-medium" style={{ color: overdue.length ? "var(--rd)" : ed.balance > 0 ? "var(--am)" : "var(--gn)" }}>
+              {ed.total <= 0 ? "Chưa có giá trị" : ed.balance > 0 ? `Còn ${vnd(ed.balance)}${overdue.length ? " · quá hạn" : ""}` : "Đã thu đủ"}
             </span>
           </Fact>
-        </dl>
-
-        <div className="px-4 py-3.5 sm:px-5" style={{ borderTop: "1px solid var(--bd2)" }}>
-          <LifeBar ed={ed} />
+          <Fact label="Tiến độ" className="col-span-2 [border-top:1px_solid_var(--bd2)] lg:col-span-1 lg:[border-top:0]">
+            <LifeBar ed={ed} />
+          </Fact>
         </div>
 
         {/* Điện thoại: nút chính chiếm cả hàng, ngay dưới thông tin. */}
         {step && (
-          <div className="flex items-center gap-2 px-4 pb-4 sm:hidden">
+          <div className="flex items-center gap-2 px-4 pb-4 pt-1 sm:hidden">
             {stepBtn("md", true)}
             {step.key !== "send" && (
               <button type="button" onClick={ctx.openSend} className={iconBtn()} aria-label="Gửi khách" title="Gửi khách" style={{ border: "1px solid var(--bd)" }}>
@@ -405,8 +390,7 @@ export default function ContractDetailV2(props: ContractEditorProps) {
         </div>
       </div>
 
-      {/* ── Nội dung + cột phải ── */}
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      {/* ── Nội dung ── */}
         <div className="flex min-w-0 flex-col gap-5">
           {tab === "info" && <ContractV2Overview ctx={ctx} />}
           {tab === "items" && <ContractV2Items ctx={ctx} />}
@@ -425,10 +409,6 @@ export default function ContractDetailV2(props: ContractEditorProps) {
           )}
           {tab === "send" && <ContractV2Send ctx={ctx} />}
         </div>
-        <aside className="hidden xl:sticky xl:top-[124px] xl:flex xl:flex-col xl:gap-4" aria-label="Tóm tắt hợp đồng">
-          <ContractV2Rail ctx={ctx} />
-        </aside>
-      </div>
 
       {/* ── Hộp thoại ── */}
       <SendModal ed={ed} open={ed.sendOpen} onClose={() => ed.setSendOpen(false)} />
@@ -503,14 +483,22 @@ export default function ContractDetailV2(props: ContractEditorProps) {
 }
 
 /* ── Ô số liệu của thẻ đầu ── */
-function Fact({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
-  return (
-    <div className={`min-w-0 px-4 py-3 sm:px-5 sm:py-3.5 ${className}`}>
-      <dt className="text-[12px] font-medium" style={{ color: "var(--tx3)" }}>
+function Fact({ label, children, className = "", onClick }: { label: string; children: React.ReactNode; className?: string; onClick?: () => void }) {
+  const cls = `flex min-w-0 flex-col justify-start px-4 py-3 text-left sm:px-5 ${className}`;
+  const body = (
+    <>
+      <span className="block text-[12px] font-medium" style={{ color: "var(--tx3)" }}>
         {label}
-      </dt>
-      <dd className="mt-1 text-[14.5px] font-semibold">{children}</dd>
-    </div>
+      </span>
+      <span className="mt-0.5 block text-[14.5px] font-semibold">{children}</span>
+    </>
+  );
+  return onClick ? (
+    <button type="button" onClick={onClick} className={`${cls} transition-colors hover:bg-[var(--sf2)]`}>
+      {body}
+    </button>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }
 
