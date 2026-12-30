@@ -67,7 +67,7 @@ export default function RentalManager(props: RentalManagerProps) {
 
 function RentalManagerV1(props: RentalManagerProps) {
   const r = useRental(props);
-  const { items, orders, unitsOut, stats } = r;
+  const { items, orders, outToday, stats } = r;
   const [tab, setTab] = useState<Tab>("inventory");
 
   return (
@@ -115,12 +115,11 @@ function RentalManagerV1(props: RentalManagerProps) {
       </div>
 
       {tab === "inventory" ? (
-        <Inventory items={items} unitsOut={unitsOut} addItem={r.addItem} removeItem={r.removeItem} setItemStatus={r.setItemStatus} />
+        <Inventory items={items} unitsOut={outToday} addItem={r.addItem} removeItem={r.removeItem} setItemStatus={r.setItemStatus} />
       ) : (
         <Orders
           items={items}
           orders={orders}
-          availById={r.availById}
           createOrder={r.createOrder}
           setOrderStatus={r.setOrderStatus}
           removeOrder={r.removeOrder}
@@ -322,33 +321,33 @@ function Inventory({
 function Orders({
   items,
   orders,
-  availById,
   createOrder,
   setOrderStatus,
   removeOrder,
 }: {
   items: RentalItem[];
   orders: RentalOrderWithItems[];
-  availById: Map<string, number>;
   createOrder: (f: OrderForm, lines: Line[]) => Promise<boolean>;
   setOrderStatus: (id: string, status: RentalOrderStatus) => Promise<void>;
   removeOrder: (id: string) => Promise<void>;
 }) {
   const [f, setF] = useState<OrderForm>(emptyOrderForm);
-  const { lines, setLines, selectableItems, total, addLine, setLineQty, removeLine } = useOrderLines(items, availById);
+  const {
+    lines, clearLines, selectableItems, availById, total, problem, warning, emptyHint, addLine, setLineQty, removeLine,
+  } = useOrderLines(items, orders, f.pickup_date, f.return_date);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<RentalOrderStatus | "all">("all");
 
   const shownOrders = useMemo(() => filterOrders(orders, filter), [orders, filter]);
 
   async function create() {
-    if (!f.client_name.trim() || lines.length === 0) return;
+    if (!f.client_name.trim() || lines.length === 0 || problem) return;
     setBusy(true);
     const ok = await createOrder(f, lines);
     setBusy(false);
     if (!ok) return;
     setF(emptyOrderForm());
-    setLines([]);
+    clearLines();
   }
 
   async function setStatus(id: string, status: RentalOrderStatus) {
@@ -381,8 +380,8 @@ function Orders({
                 </option>
               ))}
             </select>
-            {selectableItems.length === 0 && (
-              <p className="mt-1 text-xs" style={{ color: "var(--text3)" }}>Không còn món nào sẵn sàng để thuê.</p>
+            {emptyHint && (
+              <p className="mt-1 text-xs" style={{ color: "var(--text3)" }}>{emptyHint}</p>
             )}
           </div>
 
@@ -392,7 +391,7 @@ function Orders({
                 <div key={l.item_id} className="flex items-center justify-between gap-2 text-sm">
                   <span className="min-w-0 flex-1 truncate">{l.name}</span>
                   <div className="flex shrink-0 items-center gap-2">
-                    {l.max > 1 && (
+                    {(l.max > 1 || l.qty > 1) && (
                       <input
                         type="number"
                         min={1}
@@ -414,9 +413,12 @@ function Orders({
             </div>
           )}
 
+          {problem && <p className="text-xs" style={{ color: "var(--rd)" }}>{problem}</p>}
+          {warning && <p className="text-xs" style={{ color: "var(--am)" }}>{warning}</p>}
+
           <div className="field"><label className="label">Cọc đã thu</label><input className="input" type="number" min={0} placeholder="0" value={f.deposit_paid} onChange={(e) => setF((p) => ({ ...p, deposit_paid: e.target.value }))} /></div>
           <div className="field"><label className="label">Ghi chú</label><input className="input" placeholder="Tuỳ chọn" value={f.note} onChange={(e) => setF((p) => ({ ...p, note: e.target.value }))} /></div>
-          <button onClick={create} disabled={busy || !f.client_name.trim() || lines.length === 0} className="btn-primary w-full"><Plus size={15} /> {busy ? "Đang tạo…" : "Tạo đơn"}</button>
+          <button onClick={create} disabled={busy || !f.client_name.trim() || lines.length === 0 || !!problem} className="btn-primary w-full"><Plus size={15} /> {busy ? "Đang tạo…" : "Tạo đơn"}</button>
         </div>
       </div>
 

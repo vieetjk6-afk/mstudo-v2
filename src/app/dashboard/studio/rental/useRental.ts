@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { todayVN } from "@/lib/date";
+import { fmtDate, todayVN } from "@/lib/date";
+import { requestSpan, uncertainHold, unitsBusy } from "@/lib/rental-availability";
 import type {
   RentalCategory, RentalItem, RentalItemStatus, RentalOrderStatus, RentalOrderWithItems,
 } from "@/lib/types";
@@ -36,6 +37,16 @@ export function computeUnitsOut(orders: RentalOrderWithItems[]): Map<string, num
     }
   }
   return out;
+}
+
+/** Số món còn của từng mẫu đang cho thuê được = số lượng − số đang bận. */
+function freeUnits(items: RentalItem[], busy: Map<string, number>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const it of items) {
+    if (it.status !== "available") continue;
+    m.set(it.id, Math.max(0, (it.quantity || 0) - (busy.get(it.id) ?? 0)));
+  }
+  return m;
 }
 
 /** An order is effectively overdue when its return date has passed & it isn't back. */
@@ -129,15 +140,13 @@ export function useRental({
     };
   }, [orders, items, unitsOut]);
 
-  // Available units per item = quantity − units already out in other active orders.
-  const availById = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const it of items) {
-      if (it.status !== "available") continue;
-      m.set(it.id, Math.max(0, (it.quantity || 0) - (unitsOut.get(it.id) ?? 0)));
-    }
-    return m;
-  }, [items, unitsOut]);
+  // Bận / còn trong HÔM NAY — cho thẻ kho. Đơn đặt cho ngày khác không làm món
+  // thành "hết"; màn tạo đơn tự tính lại theo ngày đang chọn (useOrderLines).
+  const outToday = useMemo(() => {
+    const today = todayISO();
+    return unitsBusy(orders, { from: today, to: today }, today);
+  }, [orders]);
+  const availById = useMemo(() => freeUnits(items, outToday), [items, outToday]);
 
   /* ── Kho ── */
 
@@ -245,48 +254,85 @@ export function useRental({
   }
 
   return {
-    items, orders, unitsOut, stats, availById,
+    items, orders, outToday, stats, availById,
     addItem, removeItem, setItemStatus, createOrder, setOrderStatus, removeOrder,
   };
 }
 
-/** Một dòng món mới từ kho (null nếu món không còn sẵn). */
-function lineFor(items: RentalItem[], availById: Map<string, number>, itemId: string): Line | null {
-  const it = items.find((i) => i.id === itemId);
-  if (!it) return null;
-  const max = availById.get(itemId) ?? 0;
-  if (max <= 0) return null;
-  return { item_id: it.id, name: it.name, price: it.rental_price, qty: 1, max };
-}
-
 /**
  * Các món đang chọn cho một đơn mới — thêm, đổi số lượng, bỏ, tổng tiền.
+ * Còn/hết tính theo ngày nhận – trả đang chọn, nên đổi ngày là tính lại hết.
  * `presetItemId`: mở biểu mẫu với sẵn một món (nút "Cho thuê món này" ở bản mới).
  */
-export function useOrderLines(items: RentalItem[], availById: Map<string, number>, presetItemId: string | null = null) {
-  const [lines, setLines] = useState<Line[]>(() => {
-    const l = presetItemId ? lineFor(items, availById, presetItemId) : null;
-    return l ? [l] : [];
+export function useOrderLines(
+  items: RentalItem[],
+  orders: RentalOrderWithItems[],
+  pickup: string,
+  ret: string,
+  presetItemId: string | null = null
+) {
+  const [picked, setPicked] = useState<{ item_id: string; qty: number }[]>(
+    presetItemId ? [{ item_id: presetItemId, qty: 1 }] : []
+  );
+  const availById = useMemo(
+    () => freeUnits(items, unitsBusy(orders, requestSpan(pickup, ret), todayISO())),
+    [items, orders, pickup, ret]
+  );
+
+  const lines: Line[] = picked.flatMap((p) => {
+    const it = items.find((i) => i.id === p.item_id);
+    return it ? [{ ...p, name: it.name, price: it.rental_price, max: availById.get(it.id) ?? 0 }] : [];
   });
-  const selectableItems = items.filter((i) => i.status === "available" && (availById.get(i.id) ?? 0) > 0);
+  const selectableItems = items.filter((i) => (availById.get(i.id) ?? 0) > 0);
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
 
+  const datesMissing = !pickup || !ret;
+  const short = lines.filter((l) => l.qty > l.max);
+  /** Lý do chưa tạo đơn được (null = ổn). */
+  const problem =
+    pickup && ret && ret < pickup
+      ? "Ngày trả đang trước ngày nhận."
+      : short.length === 0
+        ? null
+        : datesMissing
+          ? `${short.map((l) => l.name).join(", ")} đang có đơn khác — chọn đủ ngày nhận và ngày trả để kiểm tra lịch.`
+          : `Không đủ món trong những ngày này: ${short.map((l) => `${l.name} (còn ${l.max})`).join(", ")}. Đổi ngày hoặc bỏ món.`;
+  /** Không chặn, nhưng studio cần tự kiểm tra. */
+  const warning =
+    lines
+      .flatMap((l) => {
+        const o = uncertainHold(orders, l.item_id, requestSpan(pickup, ret), todayISO());
+        if (!o) return [];
+        return o.return_date
+          ? [`${l.name}: ${o.client_name} hẹn trả ${fmtDate(o.return_date)} nhưng chưa trả.`]
+          : [`${l.name}: đơn của ${o.client_name} nhận ${fmtDate(o.pickup_date)}, chưa hẹn ngày trả.`];
+      })
+      .join(" ") || null;
+  const emptyHint =
+    selectableItems.length > 0
+      ? datesMissing
+        ? "Chọn ngày nhận và ngày trả để thấy cả món đã có đơn vào ngày khác."
+        : null
+      : datesMissing
+        ? "Chọn ngày nhận và ngày trả để xem món trống lịch."
+        : "Không còn món nào trống lịch trong những ngày này.";
+
   function addLine(itemId: string) {
-    const l = lineFor(items, availById, itemId);
-    if (!l) return;
-    setLines((p) => {
-      if (p.some((x) => x.item_id === itemId)) return p;
-      return [...p, l];
-    });
+    if ((availById.get(itemId) ?? 0) <= 0) return;
+    setPicked((p) => (p.some((x) => x.item_id === itemId) ? p : [...p, { item_id: itemId, qty: 1 }]));
   }
 
   function setLineQty(itemId: string, qty: number) {
-    setLines((p) => p.map((l) => (l.item_id === itemId ? { ...l, qty: Math.max(1, Math.min(l.max, qty)) } : l)));
+    const max = availById.get(itemId) ?? 0;
+    setPicked((p) => p.map((l) => (l.item_id === itemId ? { ...l, qty: Math.max(1, Math.min(max, qty)) } : l)));
   }
 
   function removeLine(itemId: string) {
-    setLines((p) => p.filter((l) => l.item_id !== itemId));
+    setPicked((p) => p.filter((l) => l.item_id !== itemId));
   }
 
-  return { lines, setLines, selectableItems, total, addLine, setLineQty, removeLine };
+  return {
+    lines, selectableItems, availById, total, problem, warning, emptyHint,
+    addLine, setLineQty, removeLine, clearLines: () => setPicked([]),
+  };
 }
