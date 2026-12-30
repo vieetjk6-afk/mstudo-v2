@@ -42,6 +42,7 @@ import { useDuplicateScan } from "./useDuplicateScan";
 import FaceFinderV2, { FaceAvatar, faceToolAvailable } from "./FaceFinderV2";
 import TextSearchBar from "@/components/album/TextSearchBar";
 import PhotoEditButton from "@/components/album/PhotoEditRequest";
+import PickPasswordDialog from "./PickPasswordDialog";
 import DuplicatesV2 from "./DuplicatesV2";
 import { AlbumHeroV2, ChipRow, ChipV2, LangToggleV2, LockScreenV2, SelectDot, ToastV2, ViewerV2, useAlbumImg } from "./album-v2-ui";
 
@@ -122,7 +123,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
     return { kept, unpicked };
   }, [photos, selected, disliked]);
 
-  // ── Album có mật khẩu ──
+  // ── Album khoá xem (đã giao khách) ──
   if (!a.unlocked) {
     return (
       <LockScreenV2
@@ -299,6 +300,10 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
           ) : a.shareMode ? (
             <Callout tone="blue" icon={Share2} title={t("caSharedCount").replace("{n}", String(shareIds!.length))}>
               {t("caSharedCalloutBody")}
+            </Callout>
+          ) : !a.canPick && photos.length > 0 ? (
+            <Callout tone="brand" icon={Lock} title={t("caPwTitle")}>
+              {t("caPwCallout")}
             </Callout>
           ) : n === 0 && disliked.size === 0 && photos.length > 0 ? (
             <Callout tone="brand" icon={MousePointerClick} title={t("caHowTo")}>
@@ -522,7 +527,12 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
               paddingBottom: "max(12px, env(safe-area-inset-bottom, 0px))",
             }}
           >
-            <div className="min-w-0 flex-1">
+            {!a.canPick && (
+              <p className="min-w-0 flex-1 text-[13px] leading-snug" style={{ color: "var(--tx2)" }}>
+                {t("caPwBar")}
+              </p>
+            )}
+            <div className={a.canPick ? "min-w-0 flex-1" : "hidden"}>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-[13px]" style={{ color: "var(--tx2)" }}>
                   {t("caPicked")}
@@ -554,7 +564,12 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
                 )}
               </div>
             </div>
-            {a.locked ? (
+            {!a.canPick ? (
+              <button type="button" onClick={() => a.askPassword()} className={btn("primary", "lg", "flex-none")}>
+                <Lock size={16} />
+                {t("caPwBtn")}
+              </button>
+            ) : a.locked ? (
               // Đã chốt: lựa chọn khoá, nút chính thành "xin chọn thêm".
               <button type="button" onClick={() => a.setMoreOpen(true)} className={btn("secondary", "lg", "flex-none")}>
                 {moreSent ? <CheckCircle2 size={17} style={{ color: "var(--gn)" }} /> : <MessageSquarePlus size={16} />}
@@ -591,10 +606,10 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
           topActions={
             <>
             {/* Khoanh chỗ cần sửa — không có ở link chia sẻ (người xem không phải khách). */}
-            {!a.shareMode && (
+            {!a.shareMode && a.canPick && (
               <PhotoEditButton slug={album.slug} password={a.access || a.password} photo={lbPhoto} wm={a.wm} className={iconBtn()} style={{ color: "#fff" }} />
             )}
-            {album.allowDownload ? (
+            {a.canPick && album.allowDownload ? (
               <button
                 type="button"
                 onClick={() => downloadPhoto(lbPhoto.drive_file_id, lbPhoto.name, a.wm, img.download?.(lbPhoto.drive_file_id))}
@@ -610,7 +625,7 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
           }
           hint={
             // Điện thoại: nhấn giữ ảnh để lưu vào thư viện — chỉ khi KHÔNG có watermark.
-            album.allowDownload && !a.wm ? (
+            a.canPick && album.allowDownload && !a.wm ? (
               <p className="hidden px-4 pb-1 text-center text-[11.5px] [@media(hover:none)]:block" style={{ color: "rgba(255,255,255,.5)" }}>
                 {t("saveToPhotosHint")}
               </p>
@@ -632,6 +647,8 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
       )}
 
       <ToastV2 text={a.toast} lifted={!a.shareMode && hasPhotos} top={a.lbIdx !== null} />
+
+      <PickPasswordDialog a={a} />
 
       {/* Chốt là KHOÁ — hỏi lại một lần, nói rõ hệ quả. */}
       <Modal

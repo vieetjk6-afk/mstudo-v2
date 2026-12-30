@@ -28,13 +28,17 @@ export type AlbumKhach = {
  * mười lần cũng không tự khoá mình (hay cả nhóm chung NAT ở sự kiện) khỏi /access.
  *
  * "Ghim vào thư mục chung" chỉ bỏ mật khẩu ở giai đoạn GIAO KHÁCH — đúng như
- * trang /album/[slug]; trang chọn ảnh /a/[slug] luôn hỏi mật khẩu.
+ * trang /album/[slug].
+ *
+ * `chiXem`: route chỉ ĐỌC (tìm ảnh). Album giai đoạn chọn ảnh xem tự do nên không
+ * đòi mật khẩu; route GHI (yêu cầu sửa ảnh) thì vẫn đòi — xem albumViewLocked.
  */
 export async function moCuaAlbumKhach(
   db: any, // eslint-disable-line @typescript-eslint/no-explicit-any
   req: Request,
   slug: string,
-  matKhau: string
+  matKhau: string,
+  { chiXem = false }: { chiXem?: boolean } = {}
 ): Promise<{ loi: NextResponse } | { album: AlbumKhach }> {
   const { data: album } = await db
     .from("albums")
@@ -42,7 +46,7 @@ export async function moCuaAlbumKhach(
     .eq("slug", slug)
     .maybeSingle();
   if (!album || album.status !== "published") return { loi: NextResponse.json({ error: "not_found" }, { status: 404 }) };
-  const boQuaMatKhau = !!album.gallery_pinned && isDeliveryPhase(album);
+  const boQuaMatKhau = isDeliveryPhase(album) ? !!album.gallery_pinned : chiXem;
   if (album.password_hash && !boQuaMatKhau && !verifyAlbumAccess(album.id, album.password_hash, matKhau)) {
     const pwLimited = await limitByIpDurable(req, `gallery-pw:${slug}`, 10, 60_000, { failClosed: true });
     if (pwLimited) return { loi: pwLimited };

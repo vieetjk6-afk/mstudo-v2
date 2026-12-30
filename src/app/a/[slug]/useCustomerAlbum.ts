@@ -60,7 +60,10 @@ export interface PublicAlbum {
   selection_limit: number | null;
   watermark_enabled: boolean;
   watermark_text: string | null;
+  /** Có mật khẩu: phải nhập mới CHỌN được ảnh. */
   hasPassword: boolean;
+  /** Phải nhập mật khẩu mới XEM được (album đã giao khách). Mặc định: xem tự do. */
+  viewLocked?: boolean;
   /** Tải ảnh ngay trong app (byte đi qua hệ thống) — khoá theo gói. */
   allowDownload: boolean;
   /** Mở thư mục Drive của studio — mọi gói, vì Google tự phục vụ file. */
@@ -106,6 +109,25 @@ export type AlbumSection = { id: string; name: string; items: { p: PublicPhoto; 
 // persists and is visible from any browser that opens the link.
 const SHARED = "shared";
 
+/** Vé mở khoá nhớ trên máy: khách quay lại / tải lại trang không phải gõ lại mật
+ *  khẩu và thấy ngay ảnh mình đã chọn. Studio đổi mật khẩu là vé hết hiệu lực. */
+const veKey = (slug: string) => `mstudo_album_ve:${slug}`;
+function docVe(slug: string): string {
+  try {
+    return localStorage.getItem(veKey(slug)) ?? "";
+  } catch {
+    return "";
+  }
+}
+function luuVe(slug: string, ve: string) {
+  try {
+    if (ve) localStorage.setItem(veKey(slug), ve);
+    else localStorage.removeItem(veKey(slug));
+  } catch {
+    /* trình duyệt chặn bộ nhớ — lần sau nhập lại mật khẩu */
+  }
+}
+
 export function useCustomerAlbum({
   album,
   initialPhotos,
@@ -125,7 +147,15 @@ export function useCustomerAlbum({
 }: CustomerAlbumProps) {
   const { t, lang } = useLang();
 
-  const [unlocked, setUnlocked] = useState(!album.hasPassword);
+  const viewLocked = !!album.viewLocked;
+  const [unlocked, setUnlocked] = useState(!viewLocked);
+  // Được CHỌN ảnh chưa (album có mật khẩu: sau khi nhập đúng). Ref để trình xử lý
+  // sự kiện và lượt đọc lại đọc được ngay.
+  const [canPick, setCanPick] = useState(!album.hasPassword);
+  const canPickRef = useRef(!album.hasPassword);
+  const [pwOpen, setPwOpen] = useState(false);
+  /** Thao tác khách vừa bấm lúc chưa mở khoá — làm nốt ngay sau khi mật khẩu đúng. */
+  const afterUnlock = useRef<(() => void) | null>(null);
   // Album lấy ảnh từ máy studio: link ảnh chỉ đến sau khi mở khoá (xem LocalAlbumImg).
   const setLocalAlbum = useSetLocalAlbum();
   // Studio đang đăng dần ảnh từ máy (app desktop): còn bao nhiêu ảnh chưa lên album.
@@ -359,6 +389,16 @@ export function useCustomerAlbum({
     }
   }, []);
 
+  /** Vé không còn dùng được (studio đổi mật khẩu) → về chế độ chỉ xem. */
+  const mustReenter = useCallback(() => {
+    luuVe(album.slug, "");
+    accessRef.current = "";
+    setAccessTok("");
+    setPassword("");
+    canPickRef.current = false;
+    setCanPick(false);
+  }, [album.slug]);
+
   const scheduleRetry = useCallback(() => {
     if (retryTimer.current) return;
     // Lùi dần 3s → 6s → 12s… tối đa 1 phút. Khách ngồi chọn ảnh trong vùng sóng
@@ -410,6 +450,15 @@ export function useCustomerAlbum({
         setSaveActivity("idle");
         flashToast(t("caLockedToast"));
         window.setTimeout(() => void refreshRef.current?.(), 0);
+        return;
+      }
+      if (res.status === 401) {
+        // Studio vừa đổi mật khẩu: vé cũ hết hiệu lực. Lựa chọn vẫn nằm trong sổ
+        // trên máy, nhập mật khẩu mới là gửi nốt.
+        rejectedRef.current = true;
+        setSaveActivity("failed");
+        mustReenter();
+        setPwOpen(true);
         return;
       }
       if (!res.ok) {
@@ -520,12 +569,19 @@ export function useCustomerAlbum({
       });
       if (!res.ok) return;
       const data = await res.json();
-      // Máy chủ cũ (chưa trả `lock`) thì giữ nguyên trạng thái đang có.
-      if ("lock" in data) applyLock(data.lock);
-      await hydrate(
-        { selected: data.selected ?? [], disliked: data.disliked ?? [], notes: data.notes ?? {} },
-        false
-      );
+      if (data.needsPassword) {
+        // Chưa mở khoá: máy chủ không gửi lựa chọn. TUYỆT ĐỐI không hoà giải bản
+        // rỗng này vào sổ trên máy — sẽ xoá mất lựa chọn đã cất. Đang giữ vé mà
+        // vẫn bị đòi = studio vừa đổi mật khẩu.
+        if (canPickRef.current) mustReenter();
+      } else {
+        // Máy chủ cũ (chưa trả `lock`) thì giữ nguyên trạng thái đang có.
+        if ("lock" in data) applyLock(data.lock);
+        await hydrate(
+          { selected: data.selected ?? [], disliked: data.disliked ?? [], notes: data.notes ?? {} },
+          false
+        );
+      }
       // Album đăng dần: số ảnh còn lại đổi = vừa có thêm ảnh lên album → nạp lại danh sách.
       if (typeof data.pending === "number" && data.pending !== pendingRef.current) {
         pendingRef.current = data.pending;
@@ -535,7 +591,7 @@ export function useCustomerAlbum({
     } catch {
       /* mất mạng — sổ trên máy vẫn nguyên, thử lại ở nhịp sau */
     }
-  }, [album.slug, hydrate, loadLive, setPendingPhotos, applyLock]);
+  }, [album.slug, hydrate, loadLive, setPendingPhotos, applyLock, mustReenter]);
   const refreshRef = useRef<(() => Promise<void>) | null>(null);
   refreshRef.current = refresh;
 
@@ -616,8 +672,26 @@ export function useCustomerAlbum({
     setRequestingMore(false);
   }
 
-  /** Lựa chọn đang khoá ⇒ nhắc khách một câu và chặn thao tác. */
-  function blocked() {
+  /** Mở hộp hỏi mật khẩu; `then` = thao tác làm nốt sau khi mở khoá. */
+  function askPassword(then?: () => void) {
+    afterUnlock.current = then ?? null;
+    setPwError(false);
+    setPwOpen(true);
+  }
+  const closePw = useCallback(() => {
+    afterUnlock.current = null;
+    setPwOpen(false);
+  }, []);
+
+  /**
+   * Chặn thao tác chọn: album có mật khẩu mà chưa nhập ⇒ hỏi mật khẩu; lựa chọn
+   * đang khoá ⇒ nhắc khách một câu.
+   */
+  function blocked(then?: () => void) {
+    if (!canPickRef.current) {
+      askPassword(then);
+      return true;
+    }
     if (!lockRef.current.lockedAt) return false;
     flashToast(t("caLockedToast"));
     return true;
@@ -626,7 +700,9 @@ export function useCustomerAlbum({
   const limit = album.selection_limit;
 
   function toggle(id: string) {
-    if (blocked()) return;
+    // Mở khoá xong mới biết ảnh này đã được chọn từ trước hay chưa — chọn rồi thì
+    // để yên, đừng làm nốt cú bấm thành BỎ chọn.
+    if (blocked(() => !selectedRef.current.has(id) && toggle(id))) return;
     const next = new Set(selectedRef.current);
     if (next.has(id)) next.delete(id);
     else {
@@ -651,7 +727,7 @@ export function useCustomerAlbum({
   // Không thích / bỏ không thích. Khi đánh dấu không thích: ảnh rời khỏi lựa chọn
   // (hai trạng thái loại trừ nhau) và bị ẩn khỏi lưới, chuyển sang tab riêng.
   function toggleDislike(id: string) {
-    if (blocked()) return;
+    if (blocked(() => !dislikedRef.current.has(id) && toggleDislike(id))) return;
     const next = new Set(dislikedRef.current);
     const adding = !next.has(id);
     if (adding) next.add(id);
@@ -713,8 +789,14 @@ export function useCustomerAlbum({
   const langRef = useRef(lang);
   langRef.current = lang;
 
-  async function unlock(e: React.FormEvent) {
+  function unlock(e: React.FormEvent) {
     e.preventDefault();
+    void openWith({ password });
+  }
+
+  /** Mở khoá bằng mật khẩu khách gõ, hoặc bằng vé máy này đã nhớ (`access`). */
+  async function openWith(cred: { password: string } | { access: string }) {
+    const quiet = "access" in cred;
     setPwLoading(true);
     setPwError(false);
     // Mất mạng / máy chủ trả trang lỗi: fetch hoặc .json() ném lỗi — không bắt
@@ -724,26 +806,34 @@ export function useCustomerAlbum({
       const res = await fetch(`/api/a/${album.slug}/access`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify(cred),
       });
       if (!res.ok) {
-        setPwError(true);
+        // Vé nhớ sẵn hỏng thì im lặng ở chế độ chỉ xem, khách bấm chọn sẽ được hỏi.
+        if (!quiet) setPwError(true);
+        else if (res.status === 401) luuVe(album.slug, "");
         return;
       }
       data = await res.json();
     } catch {
-      setPwError(true);
+      if (!quiet) setPwError(true);
       return;
     } finally {
       setPwLoading(false);
     }
     accessRef.current = typeof data.access === "string" ? data.access : "";
     setAccessTok(accessRef.current);
-    setPhotos(data.photos ?? []);
-    setSources(data.sources ?? []);
+    luuVe(album.slug, accessRef.current);
     setDriveFolders(data.driveFolders ?? []);
-    setPeople(data.people ?? []);
-    setScan((data.faceScan ?? null) as TienDoQuet | null);
+    // Album xem tự do đã có sẵn ảnh, người, link ảnh từ trang — không đè lại (đè
+    // là mất kết quả khách vừa tự tìm theo khuôn mặt).
+    if (viewLocked) {
+      setPhotos(data.photos ?? []);
+      setSources(data.sources ?? []);
+      setPeople(data.people ?? []);
+      setScan((data.faceScan ?? null) as TienDoQuet | null);
+    }
+    rejectedRef.current = false;
     applyLock(data.lock);
     // Album có mật khẩu: server component chưa gửi lựa chọn nào, nên bản của máy
     // chủ đến ở đây. Vẫn phải hoà giải với sổ trên máy — khách nhập mật khẩu lại
@@ -752,9 +842,24 @@ export function useCustomerAlbum({
       { selected: data.selected ?? [], disliked: data.disliked ?? [], notes: data.notes ?? {} },
       true
     );
-    setLocalAlbum(data.local ?? null);
+    if (viewLocked) setLocalAlbum(data.local ?? null);
+    canPickRef.current = true;
+    setCanPick(true);
     setUnlocked(true);
+    setPwOpen(false);
+    const then = afterUnlock.current;
+    afterUnlock.current = null;
+    then?.();
   }
+
+  // Máy này đã nhập đúng mật khẩu lần trước → mở lại quyền chọn, khỏi gõ lại.
+  // Link chia sẻ chỉ để xem nên không cần.
+  useEffect(() => {
+    if (!album.hasPassword || viewLocked || shareMode) return;
+    const access = docVe(album.slug);
+    if (access) void openWith({ access });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [album.slug]);
 
   // Các tấm bị ẩn khi khách bật "chỉ hiện bản nét nhất". Ảnh khách ĐÃ CHỌN không
   // bao giờ nằm trong đây — một tấm biến mất khỏi lưới ngay sau khi vừa bấm chọn
@@ -1013,6 +1118,11 @@ export function useCustomerAlbum({
     pwError,
     pwLoading,
     unlock,
+    /** Đã được chọn ảnh chưa (album có mật khẩu: sau khi nhập đúng). */
+    canPick,
+    pwOpen,
+    askPassword,
+    closePw,
     // dữ liệu album
     photos,
     /** Số ảnh studio còn đang tải lên album (đăng dần); 0 = xong. */

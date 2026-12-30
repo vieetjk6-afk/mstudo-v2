@@ -123,7 +123,7 @@ const BASE: CustomerAlbumProps = {
   logoUrl: null,
 };
 
-export type ChonVariant = "day" | "moi" | "khoa" | "rong" | "chiase" | "wm" | "chot" | "xinthem";
+export type ChonVariant = "day" | "moi" | "khoa" | "matkhau" | "rong" | "chiase" | "wm" | "chot" | "xinthem";
 
 function chonProps(v: ChonVariant): CustomerAlbumProps {
   switch (v) {
@@ -148,7 +148,10 @@ function chonProps(v: ChonVariant): CustomerAlbumProps {
         faceScan: { daQuet: 120, tong: 300 },
       };
     case "khoa":
-      return { ...BASE, album: { ...BASE.album, slug: "xem-truoc-v2-khoa", hasPassword: true }, initialPhotos: null, initialSources: null };
+      return { ...BASE, album: { ...BASE.album, slug: "xem-truoc-v2-khoa", hasPassword: true, viewLocked: true }, initialPhotos: null, initialSources: null };
+    // Có mật khẩu nhưng xem tự do — bấm chọn mới hỏi mật khẩu.
+    case "matkhau":
+      return { ...BASE, album: { ...BASE.album, slug: "xem-truoc-v2-matkhau", hasPassword: true }, initialSelected: [], initialDisliked: [], initialNotes: {} };
     case "rong":
       return {
         ...BASE,
@@ -202,6 +205,8 @@ if (typeof window !== "undefined" && !(window as { __khalbumFetch?: boolean })._
       return json({ ok: true });
     }
     if (route === "share") return json({ token: "demo123" });
+    // Màn "có mật khẩu, xem tự do": mật khẩu mẫu là 1234.
+    if (route === "access" && slug.endsWith("-matkhau") && String(init?.body ?? "").includes('"1234"')) return json({ access: "", ...picksFor(slug) });
     if (route === "access") return json({ error: "wrong_password" }, 401);
     if (route === "print") return json({ picks: JSON.parse(String(init?.body ?? "{}")).photoIds ?? [], sentAt: new Date().toISOString() });
     return json({ ok: true });

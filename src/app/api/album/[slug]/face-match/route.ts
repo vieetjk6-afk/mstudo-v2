@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nearestPerson } from "@/lib/face-group";
 import { limitByIpDurable } from "@/lib/rate-limit";
+import { albumViewLocked } from "@/lib/album-phase";
 import { chuAlbumDuocTimMat } from "@/lib/face-pending";
 import { faceServerScanEnabled } from "@/lib/plans";
 import { laDescriptorHopLe } from "@/lib/face-scan-core";
@@ -37,7 +38,7 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   const admin = createAdminClient();
   const { data: album } = await admin
     .from("albums")
-    .select("id, owner_id, status, password_hash, gallery_pinned")
+    .select("id, owner_id, status, password_hash, gallery_pinned, phase, is_gallery")
     .eq("slug", params.slug)
     .single();
   if (!album || album.status !== "published") {
@@ -88,7 +89,8 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
 
   // Cùng cánh cửa với ảnh trong album: album có mật khẩu thì hỏi mặt cũng phải
   // có mật khẩu, nếu không đây thành cửa sau để dò "người này có trong album không".
-  if (!album.gallery_pinned && album.password_hash) {
+  // Giai đoạn chọn ảnh xem tự do nên không hỏi (xem albumViewLocked).
+  if (!album.gallery_pinned && albumViewLocked(album)) {
     // Đây là cửa thứ hai thử được mật khẩu album (bên cạnh /access) — dùng CHUNG
     // hạn mức với /access, đóng khi không đếm được, để hai cửa cộng lại vẫn chỉ
     // 10 lượt đoán mỗi phút. Mật khẩu album hay chính là SĐT khách: dễ dò.

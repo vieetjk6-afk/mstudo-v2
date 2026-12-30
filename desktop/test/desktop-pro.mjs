@@ -140,7 +140,7 @@ check("Rust và máy chủ ký cùng một chuỗi", ls.includes('format!("album
 check("token cloudflared qua biến môi trường (không lộ ở danh sách tiến trình)", ls.includes('.env("TUNNEL_TOKEN", token)'), true);
 check("không bao giờ tắt Lightroom/Photoshop/Bridge", ad.includes('["lightroom", "photoshop", "bridge"'), true);
 check("tắt tiến trình không kéo theo cây con (/T)", /taskkill", &\["\/F", "\/PID"/.test(ad) && !ad.includes('"/T"'), true);
-check("album có mật khẩu không lộ khoá ký link ảnh", page.includes("!hasPassword ? await loadAlbumLocal("), true);
+check("album khoá xem không lộ khoá ký link ảnh", page.includes("!viewLocked ? await loadAlbumLocal("), true);
 const acc = rd("../../src/app/api/a/[slug]/access/route.ts");
 check("album có mật khẩu: link ảnh máy studio chỉ gửi SAU khi kiểm mật khẩu", acc.indexOf("loadAlbumLocal(admin") > acc.indexOf("bcrypt.compare(password"), true);
 const acc2 = rd("../../src/app/api/album/[slug]/access/route.ts");
@@ -218,7 +218,7 @@ check("bản đồ ảnh máy: ghi trước, xoá phần thừa sau (không ch�
 }
 check("trang khách: đổi danh sách ảnh để sau khi đóng ảnh lớn", /if \(lbOpenRef\.current\) \{\s*liveDue\.current = true/.test(rd("../../src/app/a/[slug]/useCustomerAlbum.ts")), true);
 const liveRt = rd("../../src/app/api/a/[slug]/live/route.ts");
-check("route ảnh mới: album có mật khẩu cần vé", /password_hash && !verifyAlbumAccess/.test(liveRt), true);
+check("route ảnh mới: album khoá xem cần vé", /albumViewLocked\(album\) && !verifyAlbumAccess/.test(liveRt), true);
 check("Dừng giữa hai đợt cũng dừng hẳn", /localStop = true/.test(pjs) && /if \(localStop\) throw/.test(pjs), true);
 check("dọn bộ nhớ đệm: không dọn khi đang chuẩn bị ảnh", /localCacheClear"\)\.onclick = async \(\) => \{\s*if \(localBusy\)/.test(pjs), true);
 check("dọn bộ nhớ đệm chỉ xoá thư mục thumbs", /fn clear_cache[\s\S]{0,300}cache\.join\("thumbs"\)/.test(rd("../src-tauri/src/localsrv.rs")), true);

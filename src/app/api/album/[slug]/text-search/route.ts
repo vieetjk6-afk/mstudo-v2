@@ -32,7 +32,7 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   if (!tv.ok) return NextResponse.json({ error: tv.loi }, { status: 400 });
 
   const db = createAdminClient();
-  const cua = await moCuaAlbumKhach(db, req, slug, String(body?.password ?? "").trim());
+  const cua = await moCuaAlbumKhach(db, req, slug, String(body?.password ?? "").trim(), { chiXem: true });
   if ("loi" in cua) return cua.loi;
   if (!(await chuAlbumDuocTimChu(db, cua.album.owner_id))) {
     return NextResponse.json({ error: "goi_khong_co_tinh_nang" }, { status: 403 });

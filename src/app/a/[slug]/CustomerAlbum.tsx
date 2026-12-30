@@ -42,6 +42,7 @@ import { ICON_HALO } from "@/lib/album-icon";
 import { ALBUM_TITLE_FONT } from "@/lib/album-title";
 import AlbumCover from "@/components/AlbumCover";
 import DriveFolderLinks from "@/components/DriveFolderLinks";
+import PickPasswordDialog from "./PickPasswordDialog";
 import AlbumDuplicateFinder from "./AlbumDuplicateFinder";
 import { useCustomerAlbum, type CustomerAlbumProps } from "./useCustomerAlbum";
 
@@ -52,7 +53,10 @@ import { useCustomerAlbum, type CustomerAlbumProps } from "./useCustomerAlbum";
 export default function CustomerAlbum(props: CustomerAlbumProps) {
   const img = useAlbumImg();
   const { album, shareIds, studioName = "Studio", logoUrl = null } = props;
+  const a = useCustomerAlbum(props);
   const {
+    canPick,
+    askPassword,
     textSearch,
     textFilter,
     setTextFilter,
@@ -129,7 +133,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
     openFromGrid,
     go,
     fullW,
-  } = useCustomerAlbum(props);
+  } = a;
 
   // Mức phóng chỉ để bật/tắt nút "thu nhỏ" — cử chỉ (chụm ngón, kéo, vuốt, lăn
   // chuột) do PhotoZoom lo và KHÔNG render lại trang, xem @/components/PhotoZoom.
@@ -376,7 +380,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
                             ? `${activePerson.photoIds.filter((id) => !disliked.has(id)).length} ảnh của ${activePerson.name}`
                             : `${photos.length - disliked.size} ảnh`
                         }`}
-                  <SyncPill ledger={ledger} activity={saveActivity} online={online} />
+                  {canPick && <SyncPill ledger={ledger} activity={saveActivity} online={online} />}
                 </span>
               </div>
             </>
@@ -435,7 +439,15 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
           {/* Báo studio đã chọn xong — CTA chính, để riêng ngoài menu cho dễ thấy. */}
           {/* Chốt là KHOÁ lựa chọn (xem @/lib/album-lock) nên bấm vào là hỏi lại
               trước; đã khoá thì nút thành "yêu cầu chọn thêm". */}
-          {!shareMode && locked ? (
+          {!shareMode && !canPick ? (
+            <button
+              onClick={() => askPassword()}
+              className="flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-semibold"
+              style={{ background: "var(--accent)", color: "var(--accentInk)", border: "1px solid var(--accent)" }}
+            >
+              <Lock size={15} /> {t("caPwBtn")}
+            </button>
+          ) : !shareMode && locked ? (
             <button
               onClick={() => setMoreOpen(true)}
               className="flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-semibold"
@@ -792,10 +804,10 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
               {lbIdx + 1} / {lbPhotos.length}
             </span>
             <div className="flex-1" />
-            {!shareMode && (
-              <PhotoEditButton slug={album.slug} password={password} photo={lbPhoto} wm={wm} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }} />
+            {!shareMode && canPick && (
+              <PhotoEditButton slug={album.slug} password={a.access || password} photo={lbPhoto} wm={wm} className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text2)" }} />
             )}
-            {album.allowDownload && (
+            {canPick && album.allowDownload && (
               <button
                 type="button"
                 onClick={() => downloadPhoto(lbPhoto.drive_file_id, lbPhoto.name, wm, img.download?.(lbPhoto.drive_file_id))}
@@ -913,7 +925,7 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
                   Chỉ hiện trên máy cảm ứng (hover:none) và khi album KHÔNG bật
                   watermark: watermark là lớp phủ, nhấn giữ sẽ lấy được ảnh sạch
                   nên thao tác đó đang bị chặn có chủ đích. */}
-              {album.allowDownload && !wm && (
+              {canPick && album.allowDownload && !wm && (
                 <p
                   className="pointer-events-none absolute inset-x-0 bottom-1 hidden px-4 text-center text-[11.5px] [@media(hover:none)]:block"
                   style={{ color: "rgba(255,255,255,.55)" }}
@@ -985,6 +997,8 @@ export default function CustomerAlbum(props: CustomerAlbumProps) {
           </div>
         </div>
       )}
+
+      <PickPasswordDialog a={a} />
 
       {/* Toast */}
       {toast && (
