@@ -122,7 +122,7 @@ export default function BudgetTabV2({ ctx }: { ctx: Ctx }) {
       {/* ── Các khoản chi ───────────────────────────────────────────────── */}
       <Section title="Các khoản chi" desc={`${plan.budget.length + (data.studio_line ? 1 : 0)} khoản`} icon={Receipt} flush>
         {/* Máy tính: bảng */}
-        <div className="v2-table-wrap hidden md:block">
+        <div className="v2-table-wrap hidden lg:block">
           <table className="v2-table">
             <thead>
               <tr>
@@ -153,7 +153,7 @@ export default function BudgetTabV2({ ctx }: { ctx: Ctx }) {
           </table>
         </div>
         {/* Điện thoại: danh sách */}
-        <div className="md:hidden">
+        <div className="lg:hidden">
           {data.studio_line && (
             <LineRow
               cat="photo" name={data.studio_line.name} estimate={data.studio_line.estimate} actual={data.studio_line.estimate}

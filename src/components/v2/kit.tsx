@@ -341,7 +341,7 @@ export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   return (
     <span
       className="inline-flex flex-none items-center justify-center rounded-full font-semibold"
-      style={{ width: size, height: size, fontSize: size * 0.36, color: c, background: `color-mix(in srgb, ${c} 13%, var(--sf))` }}
+      style={{ width: size, height: size, fontSize: size * 0.36, color: `color-mix(in srgb, ${c} 48%, var(--tx))`, background: `color-mix(in srgb, ${c} 16%, var(--sf))` }}
       aria-hidden
     >
       {ini}

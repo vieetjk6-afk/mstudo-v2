@@ -4,6 +4,7 @@ import { Empty, InfoList, Section, Stack, btn, iconBtn } from "@/components/v2/k
 import type { PosterContact, PosterList, PosterTheme } from "@/components/PricelistPoster";
 import { CustomerRootAuto, StickyActionBar } from "@/app/c/[token]/DocPartsV2";
 import { vnd, type PricelistItem } from "@/lib/types";
+import { contrast, parseHex } from "@/lib/wedding-palette";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    BẢNG GIÁ CÔNG KHAI (/banggia, /gia/<token>) — giao diện mới. Cùng dữ liệu,
@@ -63,7 +64,9 @@ export default function PricelistV2({
   };
 
   // Màu studio: accent → --ac-base (khung V2 tự trộn ra các sắc nhạt/đậm).
-  const rootStyle = theme?.accent ? ({ ["--ac-base" as string]: theme.accent } as React.CSSProperties) : undefined;
+  // Màu nhạt (vàng kem, hồng phấn…) thì chữ trên nút chuyển sang đậm cho đọc được.
+  const ink = parseHex(theme?.accent) && contrast(theme!.accent!, "#ffffff") < 3.5 ? "#1c1917" : "#ffffff";
+  const rootStyle = theme?.accent ? ({ ["--ac-base" as string]: theme.accent, ["--ac-ink" as string]: ink } as React.CSSProperties) : undefined;
   const bandBg = theme?.bg || "var(--acS)";
   const bandInk = theme?.text || "var(--tx)";
   const bandMuted = theme?.text ? `color-mix(in srgb, ${theme.text} 70%, transparent)` : "var(--tx2)";
@@ -114,7 +117,7 @@ export default function PricelistV2({
                       href={`${tabBase}?list=${l.key}`}
                       aria-current={on ? "page" : undefined}
                       className="inline-flex h-9 flex-none items-center rounded-full px-4 text-[13.5px] font-semibold"
-                      style={on ? { background: "var(--ac)", color: "#fff" } : { background: "transparent", color: bandInk, border: `1px solid ${bandLine}` }}
+                      style={on ? { background: "var(--ac-base, #0b5cc4)", color: "var(--ac-ink, #fff)" } : { background: "transparent", color: bandInk, border: `1px solid ${bandLine}` }}
                     >
                       {l.label}
                     </a>
@@ -154,7 +157,7 @@ export default function PricelistV2({
                             {featured && (
                               <span
                                 className="absolute -top-3 left-5 inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-semibold"
-                                style={{ background: "var(--ac)", color: "#fff" }}
+                                style={{ background: "var(--ac-base, #0b5cc4)", color: "var(--ac-ink, #fff)" }}
                               >
                                 <Star size={11} fill="currentColor" /> Đầy đủ nhất
                               </span>

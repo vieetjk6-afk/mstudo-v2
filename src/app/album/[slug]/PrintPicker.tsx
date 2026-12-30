@@ -303,15 +303,15 @@ export function PrintFab({ pp, cardRef }: { pp: PrintPicks; cardRef: RefObject<H
 }
 
 /** Thẻ ảnh in đang nằm trong màn hình? (để nút nổi khỏi trùng việc với thẻ). */
-export function useCardInView(cardRef: RefObject<HTMLDivElement | null>, enabled: boolean) {
+export function useCardInView(cardRef: RefObject<HTMLDivElement | null>, enabled: boolean, threshold = 0.4) {
   const [cardInView, setCardInView] = useState(false);
   useEffect(() => {
     const el = cardRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([e]) => setCardInView(e.isIntersecting), { threshold: 0.4 });
+    const io = new IntersectionObserver(([e]) => setCardInView(e.isIntersecting), { threshold });
     io.observe(el);
     return () => io.disconnect();
-  }, [cardRef, enabled]);
+  }, [cardRef, enabled, threshold]);
   return cardInView;
 }
 
