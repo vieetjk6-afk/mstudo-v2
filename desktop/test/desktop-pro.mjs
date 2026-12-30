@@ -306,6 +306,26 @@ check("ảnh thu nhỏ: ghi lại sau mỗi đợt (mất điện không làm l�
   check("ảnh vừa chép xong / sai giờ vẫn lên, đang chép thì chờ", got, ["cu.JPG", "saigio.JPG", "xong.JPG"]);
   check("đếm ảnh không lên theo lý do", sk, { fresh: 1, type: 1, raw: 1 });
   check("câu báo ảnh không lên", [P.skipNote({}), /1 ảnh đang chép dở.*2 ảnh chỉ có file RAW/.test(P.skipNote({ fresh: 1, raw: 2 }))], ["", true]);
+  // Đổi tên / đổi ổ: vẫn là ảnh cũ (giữ id ảnh nhỏ = giữ lượt chọn của khách).
+  const sc = [{ dir: "_anh", role: "selection", abs: "D:/A" }];
+  const F = (id, size, mtime, section = null, role = "selection") => ({ local_id: "_anh/" + id, role, size, mtime, section });
+  const kn = { "_anh/a/1.JPG": { id: "T1", size: 10, mtime: 1e6, section: "a" }, "_anh/a/2.JPG": { id: "T2", size: 20, mtime: 2e6, section: "a" } };
+  const idsOf = (r) => Object.fromEntries(Object.entries(r.known).map(([k, v]) => [k, v.id]));
+  const ren = P.matchKnown(kn, [F("b/1.JPG", 10, 1e6, "b"), F("b/2.JPG", 20, 2e6, "b")], sc, false);
+  check("đổi tên thư mục con → giữ ảnh cũ, sang mục mới", [idsOf(ren), ren.known["_anh/b/1.JPG"].section, ren.lost], [{ "_anh/b/1.JPG": "T1", "_anh/b/2.JPG": "T2" }, "b", {}]);
+  check("đổi tên file → giữ ảnh cũ", idsOf(P.matchKnown(kn, [F("a/x.JPG", 10, 1e6, "a"), F("a/2.JPG", 20, 2e6, "a")], sc, false)), { "_anh/a/2.JPG": "T2", "_anh/a/x.JPG": "T1" });
+  const usb = [F("a/1.JPG", 10, 1e6 + 1500, "a"), F("a/2.JPG", 20, 2e6 + 7 * 3600e3, "a")];
+  check("đổi ổ (giờ lệch 2 giây / tròn giờ) → không tải lại", P.thumbsNeeded(usb, P.matchKnown(kn, usb, sc, false).known).length, 0);
+  const cp = [F("a/1.JPG", 10, 9e9, "a"), F("a/2.JPG", 21, 9e9, "a")];
+  check("vừa đổi thư mục, giờ sửa mất → theo tên + cỡ; khác cỡ thì tải lại", P.thumbsNeeded(cp, P.matchKnown(kn, cp, sc, true).known).map((f) => f.local_id), ["_anh/a/2.JPG"]);
+  check("sửa ảnh tại chỗ → vẫn tải lại", P.thumbsNeeded([F("a/1.JPG", 10, 5e6, "a")], P.matchKnown(kn, [F("a/1.JPG", 10, 5e6, "a")], sc, false).known).length, 1);
+  const wr = P.matchKnown(kn, [F("z/9.JPG", 99, 9e9)], sc, true);
+  check("chọn nhầm thư mục / thư mục trống → báo mất ảnh cũ", [wr.lost, P.matchKnown(kn, [], sc, false).lost, P.matchKnown({}, [F("z/9.JPG", 99, 9e9)], sc, true).lost], [{ selection: 2 }, { selection: 2 }, {}]);
+  const two = [F("p/1.JPG", 10, 1e6), F("q/1.JPG", 10, 1e6)];
+  check("hai file trùng hệt → không đoán", idsOf(P.matchKnown({ "_anh/a/1.JPG": kn["_anh/a/1.JPG"] }, two, sc, false)), {});
+  check("ảnh chọn không lấn sang ảnh giao", idsOf(P.matchKnown({ "_chon/1.JPG": { id: "T1", size: 10, mtime: 1e6 } }, [{ local_id: "_giao/1.JPG", role: "delivery", size: 10, mtime: 1e6 }], [{ dir: "_chon", role: "selection" }, { dir: "_giao", role: "delivery" }], false)), {});
+  const la = rd("../../src/lib/local-album.ts");
+  check("máy chủ: đổi mục thì chuyển file Drive, web không đồng bộ đè album máy", /after\(\(\) => moveThumbs/.test(la) && /isLocalPhotoAlbum/.test(rd("../../src/app/api/albums/[id]/sync/route.ts")) && /fallback === "thumb"/.test(rd("../../src/lib/album-sync.ts")), true);
   check("album đăng dở: mở lại app làm tiếp như bấm tay", /publishContract\(c, !!cfg\.local\.unfinished\["c:" \+ c\.id\]\)/.test(pro), true);
   check("còn ảnh chưa tải được → chưa chốt chữ ký", /sig: again\.again \? "" : sig/.test(pro) && /sig: retry \|\| again\.again \? "" : sig/.test(pro), true);
 }

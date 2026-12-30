@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { createHmac, randomBytes } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contractBaseName } from "@/lib/desktop/contract-doc";
@@ -527,10 +528,10 @@ async function syncThumbAlbum(
   albumId: string,
   files: PublishFile[],
   sources?: Map<string, string>
-): Promise<{ rows: { album_id: string; drive_file_id: string; local_id: string }[]; stale: string[] }> {
+): Promise<{ rows: { album_id: string; drive_file_id: string; local_id: string }[]; stale: string[]; moves: ThumbMove[] }> {
   const withThumb = files.filter((f) => f.thumb_id);
   const keep = new Set(withThumb.map((f) => f.thumb_id as string));
-  const existing = await fetchAllPhotos(db, albumId, "id, drive_file_id");
+  const existing = await fetchAllPhotos(db, albumId, "id, drive_file_id, source_id");
   const stale = (existing as any[]).filter((p) => !keep.has(p.drive_file_id));
   for (const ids of chunk(stale.map((p) => p.id as string), 200)) await db.from("photos").delete().in("id", ids);
   // Có mục: thứ tự theo mục (giống album Drive: vị trí nguồn × 100000 + thứ tự).
@@ -546,6 +547,9 @@ async function syncThumbAlbum(
       source_id: sid,
     };
   });
+  // Ảnh đã có mà đổi mục (thêm / đổi tên thư mục con trên máy) → chuyển file trên Drive theo sau.
+  const was = new Map((existing as any[]).map((p) => [p.drive_file_id as string, (p.source_id as string | null) ?? null]));
+  const moves = rows.filter((r) => was.has(r.drive_file_id) && was.get(r.drive_file_id) !== r.source_id).map((r) => ({ fileId: r.drive_file_id, sourceId: r.source_id }));
   for (const part of chunk(rows, 500)) {
     const { error } = await db.from("photos").upsert(part, { onConflict: "album_id,drive_file_id" });
     if (error) throw new Error(error.message);
@@ -558,7 +562,45 @@ async function syncThumbAlbum(
   return {
     rows: withThumb.map((f) => ({ album_id: albumId, drive_file_id: f.thumb_id as string, local_id: f.local_id })),
     stale: stale.map((p) => p.drive_file_id as string),
+    moves,
   };
+}
+
+type ThumbMove = { fileId: string; sourceId: string | null };
+
+/**
+ * Chuyển ảnh thu nhỏ trên Drive mstudo sang thư mục của mục mới. App không tải lại
+ * ảnh khi đổi mục (tải lại = ảnh mới, mất lượt chọn của khách). Chạy sau khi đã trả
+ * lời app; hỏng / hết giờ thì album vẫn đúng, chỉ là file nằm ở thư mục mục cũ.
+ */
+async function moveThumbs(ownerId: string, target: ThumbTarget, moves: ThumbMove[], budgetMs = 45_000): Promise<void> {
+  if (!moves.length) return;
+  const t0 = Date.now();
+  const ctx = await adminDriveUploadCtx();
+  if (!ctx) return;
+  const db = createAdminClient();
+  const ids = [...new Set(moves.map((m) => m.sourceId).filter((x): x is string => !!x))];
+  const folder = new Map<string | null, string>();
+  if (ids.length) {
+    const { data } = await db.from("album_sources").select("id, drive_url").in("id", ids);
+    for (const s of (data ?? []) as { id: string; drive_url: string | null }[]) {
+      const f = s.drive_url?.match(/folders\/([a-zA-Z0-9_-]+)/)?.[1];
+      if (f) folder.set(s.id, f);
+    }
+  }
+  if (moves.some((m) => !m.sourceId)) folder.set(null, await thumbFolder(db, ownerId, target, ctx));
+  for (const part of chunk(moves, 20)) {
+    if (Date.now() - t0 > budgetMs) return;
+    await Promise.all(
+      part.map(async (m) => {
+        const to = folder.get(m.sourceId);
+        if (!to) return;
+        const parents = ((await ctx.drive.files.get({ fileId: m.fileId, fields: "parents" })).data.parents ?? []) as string[];
+        if (parents.includes(to)) return;
+        await ctx.drive.files.update({ fileId: m.fileId, addParents: to, removeParents: parents.join(","), fields: "id" });
+      }).map((p) => p.catch(() => undefined))
+    );
+  }
 }
 
 async function replaceLocalMap(db: any, albumId: string, rows: { album_id: string; drive_file_id: string; local_id: string }[]): Promise<void> {
@@ -691,7 +733,8 @@ export async function publishLocal(
       if (!slot) await db.from("studio_contracts").update(role === "selection" ? { selection_album_id: albumId } : { gallery_album_id: albumId }).eq("id", contract.id);
     }
     const sources = await syncLocalSources(db, ownerId, albumId, role, { contractId: contract.id }, sectionsOf(mine));
-    const { rows, stale } = await syncThumbAlbum(db, albumId, mine, sources);
+    const { rows, stale, moves } = await syncThumbAlbum(db, albumId, mine, sources);
+    if (moves.length) after(() => moveThumbs(ownerId, { contractId: contract.id }, moves).catch(() => undefined));
     staleThumbs.push(...stale);
     if (rows.length) await noteThumbAlbum(db, contract.id, albumId);
     await replaceLocalMap(db, albumId, rows);
@@ -762,7 +805,8 @@ export async function publishFolderAlbum(ownerId: string, albumId: string, files
   const { data: al } = await db.from("albums").select("slug, is_gallery").eq("id", albumId).maybeSingle();
   if (!al) return { error: "album_gone" };
   const sources = await syncLocalSources(db, ownerId, albumId, al.is_gallery ? "delivery" : "selection", { albumId }, sectionsOf(files));
-  const { rows, stale } = await syncThumbAlbum(db, albumId, files, sources);
+  const { rows, stale, moves } = await syncThumbAlbum(db, albumId, files, sources);
+  if (moves.length) after(() => moveThumbs(ownerId, { albumId }, moves).catch(() => undefined));
   await replaceLocalMap(db, albumId, rows);
   await db.from("album_local").update({ published_at: new Date().toISOString() }).eq("album_id", albumId);
   await notePending(db, albumId, pendingOf(pending, al.is_gallery ? "delivery" : "selection"));

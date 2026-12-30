@@ -24,6 +24,13 @@ export async function syncAlbumPhotos(
     return { total: 0, added: 0, errors: ["GOOGLE_API_KEY missing"] };
   }
 
+  // Album lấy ảnh từ máy studio: app quản, không đọc lại từ thư mục ảnh thu nhỏ.
+  const { data: loc } = await client.from("album_local").select("fallback").eq("album_id", albumId).maybeSingle();
+  if (loc?.fallback === "thumb") {
+    const { count } = await client.from("photos").select("id", { count: "exact", head: true }).eq("album_id", albumId);
+    return { total: count ?? 0, added: 0, errors: [] };
+  }
+
   const { data: album } = await client.from("albums").select("cover_url").eq("id", albumId).maybeSingle();
 
   // Tách THƯ MỤC CON thành nguồn riêng — cùng luật với route đồng bộ của web

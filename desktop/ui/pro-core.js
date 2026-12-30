@@ -310,6 +310,58 @@
     return out;
   }
 
+  /**
+   * Khớp sổ ảnh nhỏ (`known`: local_id → { id, size, mtime }) với file vừa quét, để
+   * đổi tên thư mục con / tên file / đổi ổ đĩa KHÔNG bị coi là ảnh mới (tải lại =
+   * ảnh cũ bị xoá khỏi album kèm lượt chọn của khách).
+   *  - cùng đường dẫn, cùng cỡ, giờ lệch do định dạng ổ (≤ 2 giây, hoặc tròn giờ),
+   *    hoặc studio vừa đổi thư mục (`moved`) → vẫn là ảnh cũ;
+   *  - đường dẫn mới: tìm ảnh cũ vừa mất cùng tên + cỡ, rồi cùng cỡ + giờ sửa
+   *    (đổi tên file). Chỉ nhận khi khớp DUY NHẤT và cùng vai (chọn / giao).
+   * Trả { known, lost: { vai: số ảnh cũ } } — vai có ảnh cũ mà không khớp ảnh nào.
+   */
+  function matchKnown(known, files, scans, moved) {
+    const out = {};
+    const roles = [...new Set((scans || []).map((s) => s.role))];
+    const roleOf = (id) => ((scans || []).find((s) => id.startsWith(s.dir + "/")) || {}).role || (roles.length === 1 ? roles[0] : null);
+    const near = (a, b) => { const d = Math.abs(a - b); const h = d % 3600e3; return d <= 2000 || (d <= 14 * 3600e3 + 2000 && (h <= 2000 || h >= 3600e3 - 2000)); };
+    const take = (f, v) => { const { section: _old, ...rest } = v; out[f.local_id] = { ...rest, size: f.size, mtime: f.mtime, ...(f.section ? { section: f.section } : {}) }; };
+    const on = new Set(files.map((f) => f.local_id));
+    let fresh = [];
+    for (const f of files) {
+      const v = known[f.local_id];
+      if (v && v.size === f.size && (moved || near(v.mtime, f.mtime))) take(f, v);
+      else if (v) out[f.local_id] = v; // file đã sửa → tải lại như thường
+      else fresh.push(f);
+    }
+    let gone = Object.entries(known).filter(([id, v]) => !on.has(id) && v && v.id && v.id !== "cache").map(([id, v]) => ({ id, v, role: roleOf(id) }));
+    const base = (p) => p.split("/").pop().toLowerCase();
+    const pass = (keyOf, same) => {
+      const group = (list, get) => { const m = new Map(); for (const x of list) { const k = get(x); m.set(k, [...(m.get(k) || []), x]); } return m; };
+      const g = group(gone, (x) => keyOf(x.role, x.id, x.v.size));
+      const used = new Set();
+      for (const [k, fs] of group(fresh, (f) => keyOf(f.role, f.local_id, f.size))) {
+        for (const f of fs) {
+          const hit = (g.get(k) || []).filter((x) => !used.has(x) && same(x.v, f));
+          if (hit.length !== 1 || fs.filter((y) => same(hit[0].v, y)).length !== 1) continue;
+          used.add(hit[0]);
+          take(f, hit[0].v);
+        }
+      }
+      gone = gone.filter((x) => !used.has(x));
+      fresh = fresh.filter((f) => !out[f.local_id]);
+    };
+    pass((r, id, size) => `${r}|${base(id)}|${size}`, (v, f) => near(v.mtime, f.mtime));
+    if (moved) pass((r, id, size) => `${r}|${base(id)}|${size}`, () => true);
+    pass((r, _id, size) => `${r}|${size}`, (v, f) => Math.abs(v.mtime - f.mtime) <= 2000);
+    const lost = {};
+    for (const r of roles) {
+      const old = Object.entries(known).filter(([id, v]) => v && v.id && v.id !== "cache" && roleOf(id) === r).length;
+      if (old && !files.some((f) => f.role === r && out[f.local_id])) lost[r] = old;
+    }
+    return { known: out, lost };
+  }
+
   /** Câu báo ảnh trong thư mục mà KHÔNG lên album, kèm lý do. */
   function skipNote(k = {}) {
     const t = [
@@ -477,5 +529,5 @@
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, skipNote, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, matchKnown, skipNote, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);
