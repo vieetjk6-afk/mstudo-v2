@@ -304,10 +304,15 @@ export function PrintFab({ pp, cardRef }: { pp: PrintPicks; cardRef: RefObject<H
 
 /** Thẻ ảnh in đang nằm trong màn hình? (để nút nổi khỏi trùng việc với thẻ). */
 export function useCardInView(cardRef: RefObject<HTMLDivElement | null>, enabled: boolean, threshold = 0.4) {
-  const [cardInView, setCardInView] = useState(false);
+  // Chưa đo thì coi như ĐANG thấy: để false thì nút nổi nháy lên đè thẻ lúc trang vừa mở.
+  const [cardInView, setCardInView] = useState(true);
   useEffect(() => {
     const el = cardRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      // Không đo được thì cứ hiện nút, khỏi mất lối vào.
+      const id = requestAnimationFrame(() => setCardInView(false));
+      return () => cancelAnimationFrame(id);
+    }
     const io = new IntersectionObserver(([e]) => setCardInView(e.isIntersecting), { threshold });
     io.observe(el);
     return () => io.disconnect();
