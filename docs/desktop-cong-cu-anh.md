@@ -109,7 +109,7 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - Thư mục tự chọn (“Thư mục…” của hợp đồng) và “Album từ thư mục” quét **cả thư mục con**: mỗi thư mục con cấp 1 (gồm mọi cấp dưới nó) là **một mục** trong album — giống thư mục con của album Drive. Ảnh nằm ngay thư mục gốc vào mục mang tên thư mục gốc. Không có thư mục con nào → album một mục như cũ. Bỏ thư mục/file ẩn (“.”, “~”).
 - Link ảnh: `<mount>/<đường dẫn con>` (vd `_anh/1/IMG.jpg`); máy chủ ảnh nhận đường dẫn nhiều cấp dưới mount, vẫn chặn `..` và thư mục ẩn, vẫn so đường dẫn thật với gốc.
 - Mục = `album_sources` (name = tên thư mục con, kind folder, stage = vai) trỏ tới **thư mục con trên Drive mstudo** chứa ảnh thu nhỏ của mục đó (`chon · <mục>` / `giao · <mục>` trong thư mục ảnh thu nhỏ; công khai “ai có link”). Nhờ vậy mọi chỗ đọc nguồn (đồng bộ lại, tải thư mục, in…) vẫn đúng. `photos.source_id` gán theo mục; vị trí = thứ tự mục × 100000 + thứ tự ảnh.
-- Bỏ một mục: gán `photos.source_id = null` TRƯỚC rồi mới xoá nguồn (xoá nguồn dây chuyền xoá ảnh + lượt chọn của khách). Ảnh đổi mục (vừa thêm thư mục con) → tải lại ảnh thu nhỏ vào thư mục mục mới, ảnh cũ dọn khi đăng.
+- Bỏ một mục: gán `photos.source_id = null` TRƯỚC rồi mới xoá nguồn (xoá nguồn dây chuyền xoá ảnh + lượt chọn của khách). Ảnh đổi mục (thêm / đổi tên thư mục con) → giữ nguyên ảnh, máy chủ chuyển mục (1.7.3).
 - Cron dọn ảnh thu nhỏ đi vào thư mục con của mục (1 cấp), không bao giờ xoá chính thư mục mục.
 
 **Bổ sung 1.4.5 — tiến trình cả album + dọn bộ nhớ đệm**
@@ -175,6 +175,11 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 - Sổ ảnh nhỏ chuyển từ localStorage sang IndexedDB `mstudo-thumbs` (mỗi album một dòng); ảnh không còn trong album thì bỏ khỏi sổ.
 - Ảnh hỏng / đợt lỗi không chặn các đợt sau; ảnh chưa tải được thì tự thử lại, tối đa 5 lượt với cùng bộ ảnh.
 - Không mở được thư mục (ổ rời chưa cắm…) → báo lỗi, KHÔNG đăng danh sách rỗng (xoá ảnh trong album).
+
+**Bổ sung 1.7.3** — bấm “Đăng ảnh” lấy luôn ảnh vừa chép / vừa xuất (quét lại sau 3 giây, file không đổi là lấy; tự đăng định kỳ vẫn chờ file yên 1 phút); ảnh có ngày sửa ở tương lai không còn bị bỏ. Thẻ kết quả nói rõ ảnh nào không lên và lý do (`ProCore.skipNote`), hoặc “Không thấy ảnh mới trong <thư mục>”.
+- Đổi tên thư mục / chuyển ổ đĩa: “Đổi thư mục…” (album từ thư mục) hoặc “Thư mục…” (hợp đồng) rồi chọn lại — cùng album, cùng link. `ProCore.matchKnown` nhận ra ảnh cũ theo đường dẫn, tên + cỡ, cỡ + giờ sửa nên không tải lại và giữ lượt chọn; đổi tên thư mục con / tên file cũng vậy (app tự nhận).
+- Ảnh đổi mục: app không tải lại, máy chủ chuyển mục và chuyển file trên Drive mstudo (`moveThumbs`).
+- Không còn ảnh cũ nào trong thư mục → hỏi trước khi thay (tự đăng thì dừng). Nút đồng bộ trên web bỏ qua album lấy ảnh từ máy.
 
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
 - **Album có mật khẩu**: trang không gửi link ảnh (có khoá ký); `/api/a/<slug>/access` và `/api/album/<slug>/access` gửi `local` **sau khi** mật khẩu đúng, trang chuyển sang ảnh máy studio mà không dựng lại album.

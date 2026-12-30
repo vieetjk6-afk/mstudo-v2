@@ -271,8 +271,10 @@
    * một MỤC của album (như thư mục con trên Drive); ảnh nằm ngay thư mục gốc vào
    * mục mang tên thư mục gốc. Không có thư mục con nào → album một mục (section null).
    */
-  function publishFiles(scans, { thumbMode = false, kinds = "jpg", now = Date.now(), settleMs = 60_000 } = {}) {
+  function publishFiles(scans, { thumbMode = false, kinds = "jpg", now = Date.now(), settleMs = 60_000, skips = {} } = {}) {
     const out = [];
+    const skip = (why) => { skips[why] = (skips[why] || 0) + 1; };
+    const stem = (r) => r.replace(/\.[^./]+$/, "").toLowerCase();
     const seen = new Set();
     const natural = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
     for (const s of scans || []) {
@@ -282,13 +284,22 @@
         const da = ra.includes("/") ? 1 : 0, db = rb.includes("/") ? 1 : 0;
         return da - db || natural(ra, rb); // ảnh ở gốc trước, rồi từng thư mục con theo tên
       });
+      const viewable = new Set(files.filter((f) => viewKindOk(f, "jpg")).map((f) => stem(relOf(f))));
       const grouped = s.rootName != null && files.some((f) => relOf(f).includes("/"));
       for (const f of files) {
         const rel = relOf(f);
         if (!f.name || rel.split("/").some((p) => !p || p.startsWith(".") || p.startsWith("~"))) continue;
-        if (now - (+f.mtime_ms || 0) < settleMs) continue;
+        // Ngày sửa ở tương lai (máy ảnh / máy khác sai giờ) không phải là đang chép.
+        const age = now - (+f.mtime_ms || 0);
+        const fresh = !f.settled && age < settleMs && age > -settleMs;
         const okKind = thumbMode ? viewKindOk(f, kinds) : f.kind === "photo" || f.kind === "video";
-        if (!okKind) continue;
+        if (!okKind) {
+          // Chỉ đếm ảnh studio có thể tưởng là đã lên (RAW có JPG cùng tên thì không tính).
+          if (thumbMode && f.kind === "raw" && !viewable.has(stem(rel))) skip("raw");
+          else if (thumbMode && f.kind === "photo" && cleanKinds(kinds) !== "raw") skip("type");
+          continue;
+        }
+        if (fresh) { skip("fresh"); continue; }
         const local_id = `${s.dir}/${rel}`;
         if (seen.has(local_id.toLowerCase())) continue;
         seen.add(local_id.toLowerCase());
@@ -297,6 +308,69 @@
       }
     }
     return out;
+  }
+
+  /**
+   * Khớp sổ ảnh nhỏ (`known`: local_id → { id, size, mtime }) với file vừa quét, để
+   * đổi tên thư mục con / tên file / đổi ổ đĩa KHÔNG bị coi là ảnh mới (tải lại =
+   * ảnh cũ bị xoá khỏi album kèm lượt chọn của khách).
+   *  - cùng đường dẫn, cùng cỡ, giờ lệch do định dạng ổ (≤ 2 giây, hoặc tròn giờ),
+   *    hoặc studio vừa đổi thư mục (`moved`) → vẫn là ảnh cũ;
+   *  - đường dẫn mới: tìm ảnh cũ vừa mất cùng tên + cỡ, rồi cùng cỡ + giờ sửa
+   *    (đổi tên file). Chỉ nhận khi khớp DUY NHẤT và cùng vai (chọn / giao).
+   * Trả { known, lost: { vai: số ảnh cũ } } — vai có ảnh cũ mà không khớp ảnh nào.
+   */
+  function matchKnown(known, files, scans, moved) {
+    const out = {};
+    const roles = [...new Set((scans || []).map((s) => s.role))];
+    const roleOf = (id) => ((scans || []).find((s) => id.startsWith(s.dir + "/")) || {}).role || (roles.length === 1 ? roles[0] : null);
+    const near = (a, b) => { const d = Math.abs(a - b); const h = d % 3600e3; return d <= 2000 || (d <= 14 * 3600e3 + 2000 && (h <= 2000 || h >= 3600e3 - 2000)); };
+    const take = (f, v) => { const { section: _old, ...rest } = v; out[f.local_id] = { ...rest, size: f.size, mtime: f.mtime, ...(f.section ? { section: f.section } : {}) }; };
+    const on = new Set(files.map((f) => f.local_id));
+    let fresh = [];
+    for (const f of files) {
+      const v = known[f.local_id];
+      if (v && v.size === f.size && (moved || near(v.mtime, f.mtime))) take(f, v);
+      else if (v) out[f.local_id] = v; // file đã sửa → tải lại như thường
+      else fresh.push(f);
+    }
+    let gone = Object.entries(known).filter(([id, v]) => !on.has(id) && v && v.id && v.id !== "cache").map(([id, v]) => ({ id, v, role: roleOf(id) }));
+    const base = (p) => p.split("/").pop().toLowerCase();
+    const pass = (keyOf, same) => {
+      const group = (list, get) => { const m = new Map(); for (const x of list) { const k = get(x); m.set(k, [...(m.get(k) || []), x]); } return m; };
+      const g = group(gone, (x) => keyOf(x.role, x.id, x.v.size));
+      const used = new Set();
+      for (const [k, fs] of group(fresh, (f) => keyOf(f.role, f.local_id, f.size))) {
+        for (const f of fs) {
+          const hit = (g.get(k) || []).filter((x) => !used.has(x) && same(x.v, f));
+          if (hit.length !== 1 || fs.filter((y) => same(hit[0].v, y)).length !== 1) continue;
+          used.add(hit[0]);
+          take(f, hit[0].v);
+        }
+      }
+      gone = gone.filter((x) => !used.has(x));
+      fresh = fresh.filter((f) => !out[f.local_id]);
+    };
+    pass((r, id, size) => `${r}|${base(id)}|${size}`, (v, f) => near(v.mtime, f.mtime));
+    if (moved) pass((r, id, size) => `${r}|${base(id)}|${size}`, () => true);
+    pass((r, _id, size) => `${r}|${size}`, (v, f) => Math.abs(v.mtime - f.mtime) <= 2000);
+    const lost = {};
+    for (const r of roles) {
+      const old = Object.entries(known).filter(([id, v]) => v && v.id && v.id !== "cache" && roleOf(id) === r).length;
+      if (old && !files.some((f) => f.role === r && out[f.local_id])) lost[r] = old;
+    }
+    return { known: out, lost };
+  }
+
+  /** Câu báo ảnh trong thư mục mà KHÔNG lên album, kèm lý do. */
+  function skipNote(k = {}) {
+    const t = [
+      k.fresh && `${k.fresh} ảnh đang chép dở (app tự thêm sau ít phút)`,
+      k.raw && `${k.raw} ảnh chỉ có file RAW (muốn lên thì chọn thêm RAW ở “Loại file…” hoặc “Thư mục…”)`,
+      k.type && `${k.type} ảnh loại chưa hỗ trợ (HEIC, TIF…) — xuất ra JPG`,
+      k.copy && `${k.copy} file trong thư mục chép ảnh khách chọn`,
+    ].filter(Boolean);
+    return t.length ? `Chưa lên album: ${t.join("; ")}.` : "";
   }
 
   /** Chữ ký danh sách ảnh — đổi là phải đăng lại. */
@@ -455,5 +529,5 @@
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, matchKnown, skipNote, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

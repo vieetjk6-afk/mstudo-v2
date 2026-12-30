@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isLocalPhotoAlbum } from "@/lib/studio-drive";
 import { requireUser } from "@/lib/auth-guards";
 import { resolveSource, listSubFolders } from "@/lib/drive-server";
 import { coverImageUrl } from "@/lib/drive";
@@ -28,6 +30,14 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
       { error: "GOOGLE_API_KEY chưa được cấu hình trên server (Vercel).", total: 0, added: 0, errors: ["GOOGLE_API_KEY missing"] },
       { status: 200 }
     );
+  }
+
+  // Album lấy ảnh từ máy studio: app MStudo Desktop quản ảnh + mục. Đọc lại từ thư mục
+  // ảnh thu nhỏ có thể xoá nhầm ảnh (kèm lượt chọn của khách) đang chuyển mục.
+  const { data: own } = await supabase.from("albums").select("id").eq("id", albumId).maybeSingle();
+  if (own && (await isLocalPhotoAlbum(createAdminClient(), albumId))) {
+    const { count } = await supabase.from("photos").select("id", { count: "exact", head: true }).eq("album_id", albumId);
+    return NextResponse.json({ total: count ?? 0, added: 0, errors: [] });
   }
 
   const errors: string[] = [];
