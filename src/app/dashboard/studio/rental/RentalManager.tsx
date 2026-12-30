@@ -31,6 +31,7 @@ import { useUiV2 } from "@/components/v2/UiV2Context";
 import {
   ITEM_STATUSES,
   ORDER_STATUSES,
+  bookedDates,
   emptyItemForm,
   emptyOrderForm,
   filterItems,
@@ -115,7 +116,7 @@ function RentalManagerV1(props: RentalManagerProps) {
       </div>
 
       {tab === "inventory" ? (
-        <Inventory items={items} unitsOut={outToday} addItem={r.addItem} removeItem={r.removeItem} setItemStatus={r.setItemStatus} />
+        <Inventory items={items} orders={orders} unitsOut={outToday} addItem={r.addItem} removeItem={r.removeItem} setItemStatus={r.setItemStatus} />
       ) : (
         <Orders
           items={items}
@@ -154,12 +155,14 @@ function StatCard({
 
 function Inventory({
   items,
+  orders,
   unitsOut,
   addItem,
   removeItem,
   setItemStatus,
 }: {
   items: RentalItem[];
+  orders: RentalOrderWithItems[];
   unitsOut: Map<string, number>;
   addItem: (f: ItemForm) => Promise<boolean>;
   removeItem: (id: string) => Promise<boolean>;
@@ -289,6 +292,7 @@ function Inventory({
                               Còn {avail}/{e.quantity}
                             </span>
                             {out > 0 ? <span className="ml-2" style={{ color: "var(--text3)" }}>Đang thuê {out}</span> : null}
+                            {bookedDates(orders, e.id) ? <span className="ml-2" style={{ color: "var(--am)" }}>Đã đặt {bookedDates(orders, e.id)}</span> : null}
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
@@ -365,18 +369,13 @@ function Orders({
         <div className="space-y-3">
           <div className="field"><label className="label">Tên khách</label><input className="input" value={f.client_name} onChange={(e) => setF((p) => ({ ...p, client_name: e.target.value }))} /></div>
           <div className="field"><label className="label">SĐT</label><input className="input" value={f.client_phone} onChange={(e) => setF((p) => ({ ...p, client_phone: e.target.value }))} /></div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="field"><label className="label">Ngày nhận</label><input className="input" type="date" value={f.pickup_date} onChange={(e) => setF((p) => ({ ...p, pickup_date: e.target.value }))} /></div>
-            <div className="field"><label className="label">Ngày trả</label><input className="input" type="date" value={f.return_date} onChange={(e) => setF((p) => ({ ...p, return_date: e.target.value }))} /></div>
-          </div>
-
           <div className="field">
             <label className="label">Chọn trang phục</label>
             <select className="input" value="" onChange={(e) => { if (e.target.value) addLine(e.target.value); }}>
               <option value="">+ Thêm món…</option>
               {selectableItems.map((i) => (
                 <option key={i.id} value={i.id}>
-                  {RENTAL_CATEGORY_LABEL[i.category]} · {i.name} ({vnd(i.rental_price)}) · còn {availById.get(i.id)}
+                  {RENTAL_CATEGORY_LABEL[i.category]} · {i.name} ({vnd(i.rental_price)}) · {(availById.get(i.id) ?? 0) > 0 ? `còn ${availById.get(i.id)}` : "trùng ngày"}
                 </option>
               ))}
             </select>
@@ -391,7 +390,7 @@ function Orders({
                 <div key={l.item_id} className="flex items-center justify-between gap-2 text-sm">
                   <span className="min-w-0 flex-1 truncate">{l.name}</span>
                   <div className="flex shrink-0 items-center gap-2">
-                    {(l.max > 1 || l.qty > 1) && (
+                    {l.max > 1 && (
                       <input
                         type="number"
                         min={1}
@@ -413,7 +412,11 @@ function Orders({
             </div>
           )}
 
-          {problem && <p className="text-xs" style={{ color: "var(--rd)" }}>{problem}</p>}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="field"><label className="label">Ngày nhận</label><input className="input" type="date" value={f.pickup_date} onChange={(e) => setF((p) => ({ ...p, pickup_date: e.target.value }))} /></div>
+            <div className="field"><label className="label">Ngày trả</label><input className="input" type="date" value={f.return_date} onChange={(e) => setF((p) => ({ ...p, return_date: e.target.value }))} /></div>
+          </div>
+          {problem && <p className="text-xs" style={{ color: problem.tone === "red" ? "var(--rd)" : "var(--am)" }}>{problem.text}</p>}
           {warning && <p className="text-xs" style={{ color: "var(--am)" }}>{warning}</p>}
 
           <div className="field"><label className="label">Cọc đã thu</label><input className="input" type="number" min={0} placeholder="0" value={f.deposit_paid} onChange={(e) => setF((p) => ({ ...p, deposit_paid: e.target.value }))} /></div>

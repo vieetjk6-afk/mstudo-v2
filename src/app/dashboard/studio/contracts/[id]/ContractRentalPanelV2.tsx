@@ -10,6 +10,7 @@ import { Drawer, Menu, Modal } from "@/components/v2/kit-client";
 import { fmtDate } from "@/lib/date";
 import { RENTAL_CATEGORY_LABEL, RENTAL_ORDER_STATUS_LABEL, vnd, type RentalOrderStatus } from "@/lib/types";
 import { useContractRental, type ContractRentalProps, type DonThue } from "./ContractRentalPanel";
+import { bookedDates } from "../../rental/useRental";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    THUÊ ĐỒ trong hợp đồng — giao diện mới (tab Thuê đồ). Cùng logic với bản cũ
@@ -29,7 +30,7 @@ const STATUS_TONE: Record<RentalOrderStatus, Tone> = {
 export default function ContractRentalPanelV2(props: ContractRentalProps) {
   const { eventDate } = props;
   const r = useContractRental(props);
-  const { dons, kho, dangNap, moForm, setMoForm, busy, loi, setLoi, chon, setChon, daChon, tongThue, cocGoiY, con, vuong, nhac } = r;
+  const { dons, kho, dangNap, moForm, setMoForm, busy, loi, setLoi, chon, setChon, daChon, tongThue, cocGoiY, lich, con, vuong, nhac } = r;
   const [del, setDel] = useState<DonThue | null>(null);
   const total = dons.filter((d) => d.status !== "canceled").reduce((s, d) => s + (d.total_price || 0), 0);
 
@@ -137,22 +138,6 @@ export default function ContractRentalPanelV2(props: ContractRentalProps) {
             />
           ) : (
             <div className="flex flex-col gap-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Ngày nhận đồ" htmlFor="rt-nhan" hint={eventDate ? "Bỏ trống = theo ngày chụp" : undefined}>
-                  <DateInput
-                    id="rt-nhan"
-                    className={inputCls}
-                    value={r.nhan}
-                    onChange={r.setNhan}
-                    allowPast
-                    lunar={false}
-                    placeholder={eventDate ? "theo ngày chụp" : "dd/mm/yyyy"}
-                  />
-                </Field>
-                <Field label="Hẹn trả" htmlFor="rt-tra" hint={r.tra ? undefined : "Chọn để biết đúng món nào trống lịch"}>
-                  <DateInput id="rt-tra" className={inputCls} value={r.tra} onChange={r.setTra} allowPast lunar={false} />
-                </Field>
-              </div>
               <div>
                 <GroupLabel count={daChon.length ? `${daChon.length} đã chọn` : undefined}>Chọn món trong kho</GroupLabel>
                 <ul className="mt-2 flex flex-col overflow-hidden rounded-[12px]" style={{ border: "1px solid var(--bd)" }}>
@@ -164,9 +149,8 @@ export default function ContractRentalPanelV2(props: ContractRentalProps) {
                         <button
                           type="button"
                           aria-pressed={on}
-                          disabled={kin && !on}
                           onClick={() => setChon((p) => ({ ...p, [m.id]: !p[m.id] }))}
-                          className="flex w-full items-center gap-3 px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60"
+                          className="flex w-full items-center gap-3 px-3 py-2.5 text-left"
                           style={{ background: on ? "var(--acS)" : undefined }}
                         >
                           <span
@@ -184,8 +168,13 @@ export default function ContractRentalPanelV2(props: ContractRentalProps) {
                               {m.size ? ` · size ${m.size}` : ""}
                               {m.deposit > 0 ? ` · cọc ${vnd(m.deposit)}` : ""}
                             </span>
+                            {bookedDates(lich, m.id) && (
+                              <span className="block text-[12px]" style={{ color: "var(--am)" }}>
+                                Đã đặt {bookedDates(lich, m.id)}
+                              </span>
+                            )}
                           </span>
-                          {kin && <Badge tone="red">Kín lịch</Badge>}
+                          {kin && <Badge tone="red">Trùng ngày</Badge>}
                           <span className="v2-num flex-none text-[13.5px] font-semibold">{m.rental_price > 0 ? vnd(m.rental_price) : "—"}</span>
                         </button>
                       </li>
@@ -194,11 +183,27 @@ export default function ContractRentalPanelV2(props: ContractRentalProps) {
                 </ul>
               </div>
 
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Ngày nhận đồ" htmlFor="rt-nhan" hint={eventDate ? "Bỏ trống = theo ngày chụp" : undefined}>
+                  <DateInput
+                    id="rt-nhan"
+                    className={inputCls}
+                    value={r.nhan}
+                    onChange={r.setNhan}
+                    allowPast
+                    lunar={false}
+                    placeholder={eventDate ? "theo ngày chụp" : "dd/mm/yyyy"}
+                  />
+                </Field>
+                <Field label="Hẹn trả" htmlFor="rt-tra">
+                  <DateInput id="rt-tra" className={inputCls} value={r.tra} onChange={r.setTra} allowPast lunar={false} />
+                </Field>
+              </div>
+              {vuong && <Callout tone={vuong.tone}>{vuong.text}</Callout>}
+              {nhac && <Callout tone="amber">{nhac}</Callout>}
               <Field label="Cọc đồ" hint={cocGoiY > 0 ? `Gợi ý theo kho: ${vnd(cocGoiY)}` : undefined}>
                 <MoneyInput className={inputCls} value={r.coc} onChange={r.setCoc} placeholder="0" ariaLabel="Cọc đồ" />
               </Field>
-              {vuong && <Callout tone="red">{vuong}</Callout>}
-              {nhac && <Callout tone="amber">{nhac}</Callout>}
               {loi && <Callout tone="red">{loi}</Callout>}
             </div>
           )}

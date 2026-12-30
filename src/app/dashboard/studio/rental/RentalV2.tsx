@@ -17,7 +17,7 @@ import {
 import { daysFromToday, fmtDate, fmtDayMonth, fmtDow } from "@/lib/date";
 import type { RentalManagerProps } from "./RentalManager";
 import {
-  ACTIVE_ORDER_STATUSES, ITEM_STATUSES, ORDER_STATUSES, emptyItemForm, emptyOrderForm, filterItems, filterOrders, isOverdue,
+  ACTIVE_ORDER_STATUSES, ITEM_STATUSES, ORDER_STATUSES, bookedDates, emptyItemForm, emptyOrderForm, filterItems, filterOrders, isOverdue,
   useOrderLines, useRental, type ItemForm, type OrderForm,
 } from "./useRental";
 
@@ -206,7 +206,7 @@ export default function RentalV2(props: RentalManagerProps) {
           ]}
         />
         {tab === "inventory" ? (
-          <InventoryV2 items={items} unitsOut={outToday} onOpen={setItemId} onAdd={() => setNewItem(true)} />
+          <InventoryV2 items={items} orders={orders} unitsOut={outToday} onOpen={setItemId} onAdd={() => setNewItem(true)} />
         ) : (
           <OrdersV2
             orders={orders}
@@ -315,11 +315,13 @@ function CatTile({ cat, size = 42 }: { cat: RentalCategory; size?: number }) {
 
 function InventoryV2({
   items,
+  orders,
   unitsOut,
   onOpen,
   onAdd,
 }: {
   items: RentalItem[];
+  orders: RentalOrderWithItems[];
   unitsOut: Map<string, number>;
   onOpen: (id: string) => void;
   onAdd: () => void;
@@ -418,6 +420,7 @@ function InventoryV2({
                 {list.map((it) => {
                   const out = unitsOut.get(it.id) ?? 0;
                   const a = availOf(it, out);
+                  const booked = bookedDates(orders, it.id);
                   const meta = [it.code && `#${it.code}`, it.size && `Size ${it.size}`, it.color].filter(Boolean).join(" · ");
                   return (
                     <button
@@ -436,6 +439,12 @@ function InventoryV2({
                           </p>
                         </div>
                       </div>
+                      {booked ? (
+                        <p className="flex w-full items-start gap-1.5 text-[12.5px]" style={{ color: "var(--am)" }}>
+                          <CalendarDays size={14} className="mt-[2px] flex-none" />
+                          <span className="v2-num min-w-0">Đã đặt {booked}</span>
+                        </p>
+                      ) : null}
                       <div className="mt-auto flex w-full items-center gap-2 pt-2.5" style={{ borderTop: "1px solid var(--bd2)" }}>
                         <span className="v2-num min-w-0 flex-1 truncate text-[13px]" style={{ color: "var(--tx2)" }}>
                           <b className="font-semibold" style={{ color: "var(--tx)" }}>
@@ -1063,7 +1072,7 @@ function NewOrderDrawer({
       open
       onClose={onClose}
       title="Tạo đơn thuê"
-      desc="Chọn ngày trước — chỉ hiện món trống lịch trong những ngày đó."
+      desc="Chọn món, rồi chọn ngày — trùng ngày với đơn khác sẽ báo ngay."
       width={500}
       footer={
         <div className="flex w-full items-center gap-3">
@@ -1088,15 +1097,6 @@ function NewOrderDrawer({
             <input id="ro-phone" className={inputCls} inputMode="tel" value={f.client_phone} onChange={set("client_phone")} />
           </Field>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Ngày nhận đồ" htmlFor="ro-pick">
-            <input id="ro-pick" className={inputCls} type="date" value={f.pickup_date} onChange={set("pickup_date")} />
-          </Field>
-          <Field label="Ngày trả đồ" htmlFor="ro-ret">
-            <input id="ro-ret" className={inputCls} type="date" value={f.return_date} onChange={set("return_date")} />
-          </Field>
-        </div>
-
         <Field
           label="Trang phục"
           htmlFor="ro-add"
@@ -1106,7 +1106,7 @@ function NewOrderDrawer({
             <option value="">+ Thêm món…</option>
             {L.selectableItems.map((i) => (
               <option key={i.id} value={i.id}>
-                {RENTAL_CATEGORY_LABEL[i.category]} · {i.name} ({vnd(i.rental_price)}) · còn {L.availById.get(i.id)}
+                {RENTAL_CATEGORY_LABEL[i.category]} · {i.name} ({vnd(i.rental_price)}) · {(L.availById.get(i.id) ?? 0) > 0 ? `còn ${L.availById.get(i.id)}` : "trùng ngày"}
               </option>
             ))}
           </select>
@@ -1116,8 +1116,15 @@ function NewOrderDrawer({
           <ul className="v2-card flex flex-col overflow-hidden" style={{ boxShadow: "none" }}>
             {L.lines.map((l) => (
               <li key={l.item_id} className="flex items-center gap-2 px-3 py-2" style={{ borderBottom: "1px solid var(--bd2)" }}>
-                <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{l.name}</span>
-                {l.max > 1 || l.qty > 1 ? (
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-medium">{l.name}</span>
+                  {bookedDates(orders, l.item_id) ? (
+                    <span className="block text-[12px]" style={{ color: "var(--tx3)" }}>
+                      Đã đặt {bookedDates(orders, l.item_id)}
+                    </span>
+                  ) : null}
+                </span>
+                {l.max > 1 ? (
                   <input
                     type="number"
                     min={1}
@@ -1139,7 +1146,16 @@ function NewOrderDrawer({
             ))}
           </ul>
         ) : null}
-        {L.problem ? <Callout tone="red">{L.problem}</Callout> : null}
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Ngày nhận đồ" htmlFor="ro-pick">
+            <input id="ro-pick" className={inputCls} type="date" value={f.pickup_date} onChange={set("pickup_date")} />
+          </Field>
+          <Field label="Ngày trả đồ" htmlFor="ro-ret">
+            <input id="ro-ret" className={inputCls} type="date" value={f.return_date} onChange={set("return_date")} />
+          </Field>
+        </div>
+        {L.problem ? <Callout tone={L.problem.tone}>{L.problem.text}</Callout> : null}
         {L.warning ? <Callout tone="amber">{L.warning}</Callout> : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
