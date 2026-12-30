@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { fmtDate, todayVN } from "@/lib/date";
-import { requestSpan, uncertainHold, unitsBusy } from "@/lib/rental-availability";
+import { fmtDate, fmtDayMonth, todayVN } from "@/lib/date";
+import { holdSpan, requestSpan, uncertainHold, unitsBusy } from "@/lib/rental-availability";
 import type {
   RentalCategory, RentalItem, RentalItemStatus, RentalOrderStatus, RentalOrderWithItems,
 } from "@/lib/types";
@@ -54,14 +54,70 @@ export function freeUnits(items: RentalItem[], busy: Map<string, number>): Map<s
   return m;
 }
 
-/** Lý do một đơn mới chưa tạo được với ngày đang chọn (null = ổn). */
-export function rentalProblem(lines: { name: string; qty: number; max: number }[], pickup: string, ret: string): string | null {
-  if (pickup && ret && ret < pickup) return "Ngày trả đang trước ngày nhận.";
-  const short = lines.filter((l) => l.qty > l.max);
-  if (short.length === 0) return null;
-  return !pickup || !ret
-    ? `${short.map((l) => l.name).join(", ")} đang có đơn khác — chọn đủ ngày nhận và ngày trả để kiểm tra lịch.`
-    : `Không đủ món trong những ngày này: ${short.map((l) => `${l.name} (còn ${l.max})`).join(", ")}. Đổi ngày hoặc bỏ món.`;
+/** Ngày của một đơn CHƯA TRẢ: "10/01 → 12/01", kèm "quá hẹn" nếu đã qua ngày trả. */
+export function orderDates(o: Pick<RentalHold, "pickup_date" | "return_date">): string {
+  if (!o.pickup_date && !o.return_date) return "chưa hẹn ngày";
+  const late = o.return_date && o.return_date < todayISO() ? " · quá hẹn" : "";
+  if (o.pickup_date === o.return_date) return fmtDayMonth(o.pickup_date) + late;
+  return `${o.pickup_date ? fmtDayMonth(o.pickup_date) : "?"} → ${o.return_date ? fmtDayMonth(o.return_date) : "chưa hẹn trả"}${late}`;
+}
+
+/** Các ngày một món đã có khách đặt (đơn chưa trả), gần nhất trước; "" = chưa ai đặt. */
+export function bookedDates(orders: RentalHold[], itemId: string, limit = 3): string {
+  const list = orders
+    .filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status) && o.items.some((l) => l.item_id === itemId))
+    .sort((x, y) => (x.pickup_date ?? x.return_date ?? "").localeCompare(y.pickup_date ?? y.return_date ?? ""));
+  const more = list.length - limit;
+  return list.slice(0, limit).map(orderDates).join(", ") + (more > 0 ? ` và ${more} đơn nữa` : "");
+}
+
+/**
+ * Số món CHẮC CHẮN còn với những gì đã chọn: chưa chọn ngày nào thì chưa có gì
+ * để trùng; mới chọn ngày nhận thì xét riêng ngày đó.
+ */
+export function freeOnDates(items: RentalItem[], orders: RentalHold[], pickup: string, ret: string): Map<string, number> {
+  if (!pickup && !ret) return freeUnits(items, new Map());
+  return freeUnits(items, unitsBusy(orders, { from: pickup || ret, to: ret || pickup }, todayISO()));
+}
+
+export type RentalProblem = { text: string; tone: "red" | "amber" };
+
+/** Lý do một đơn mới chưa tạo được (null = ổn). Đỏ = trùng ngày; vàng = cần chọn đủ ngày. */
+export function rentalProblem(
+  items: RentalItem[],
+  orders: RentalHold[],
+  lines: { item_id: string; name: string; qty: number }[],
+  pickup: string,
+  ret: string
+): RentalProblem | null {
+  if (pickup && ret && ret < pickup) return { text: "Ngày trả đang trước ngày nhận.", tone: "red" };
+  const today = todayISO();
+
+  const free = freeOnDates(items, orders, pickup, ret);
+  const clash = lines.filter((l) => l.qty > (free.get(l.item_id) ?? 0));
+  if (clash.length > 0) {
+    const span = { from: pickup || ret, to: ret || pickup };
+    const text = clash.map((l) => {
+      const who = orders
+        .filter((o) => {
+          const h = holdSpan(o, today);
+          return !!h && h.from <= span.to && h.to >= span.from && o.items.some((x) => x.item_id === l.item_id);
+        })
+        .map((o) => `${o.client_name || "khách khác"} (${orderDates(o)})`);
+      const left = free.get(l.item_id) ?? 0;
+      return `“${l.name}” đã trùng ngày với đơn của ${who.join(", ")}${left > 0 ? ` — chỉ còn ${left}` : ""}.`;
+    });
+    return { text: `${text.join(" ")} Đổi ngày hoặc bỏ món.`, tone: "red" };
+  }
+
+  if (pickup && ret) return null;
+  const open = freeUnits(items, unitsBusy(orders, requestSpan(pickup, ret), today));
+  const unsure = lines.filter((l) => l.qty > (open.get(l.item_id) ?? 0));
+  if (unsure.length === 0) return null;
+  return {
+    text: `${unsure.map((l) => `“${l.name}” đã có khách đặt ${bookedDates(orders, l.item_id)}`).join("; ")}. Chọn đủ ngày nhận và ngày trả để kiểm tra trùng.`,
+    tone: "amber",
+  };
 }
 
 /** Không chặn, nhưng studio cần tự kiểm tra: đơn trước có thể chưa trả kịp. */
@@ -296,7 +352,7 @@ export function useRental({
 
 /**
  * Các món đang chọn cho một đơn mới — thêm, đổi số lượng, bỏ, tổng tiền.
- * Còn/hết tính theo ngày nhận – trả đang chọn, nên đổi ngày là tính lại hết.
+ * Món nào cũng chọn được trước; chọn ngày xong mới xét trùng (`problem`).
  * `presetItemId`: mở biểu mẫu với sẵn một món (nút "Cho thuê món này" ở bản mới).
  */
 export function useOrderLines(
@@ -310,36 +366,27 @@ export function useOrderLines(
     presetItemId ? [{ item_id: presetItemId, qty: 1 }] : []
   );
   const availById = useMemo(
-    () => freeUnits(items, unitsBusy(orders, requestSpan(pickup, ret), todayISO())),
+    () => freeOnDates(items, orders, pickup, ret),
     [items, orders, pickup, ret]
   );
 
   const lines: Line[] = picked.flatMap((p) => {
     const it = items.find((i) => i.id === p.item_id);
-    return it ? [{ ...p, name: it.name, price: it.rental_price, max: availById.get(it.id) ?? 0 }] : [];
+    return it ? [{ ...p, name: it.name, price: it.rental_price, max: it.quantity || 0 }] : [];
   });
-  const selectableItems = items.filter((i) => (availById.get(i.id) ?? 0) > 0);
+  const selectableItems = items.filter((i) => i.status === "available" && i.quantity > 0);
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
 
-  const datesMissing = !pickup || !ret;
-  const problem = rentalProblem(lines, pickup, ret);
+  const problem = rentalProblem(items, orders, lines, pickup, ret);
   const warning = rentalWarning(orders, lines, pickup, ret);
-  const emptyHint =
-    selectableItems.length > 0
-      ? datesMissing
-        ? "Chọn ngày nhận và ngày trả để thấy cả món đã có đơn vào ngày khác."
-        : null
-      : datesMissing
-        ? "Chọn ngày nhận và ngày trả để xem món trống lịch."
-        : "Không còn món nào trống lịch trong những ngày này.";
+  const emptyHint = selectableItems.length === 0 ? "Kho chưa có món nào sẵn sàng để thuê." : null;
 
   function addLine(itemId: string) {
-    if ((availById.get(itemId) ?? 0) <= 0) return;
     setPicked((p) => (p.some((x) => x.item_id === itemId) ? p : [...p, { item_id: itemId, qty: 1 }]));
   }
 
   function setLineQty(itemId: string, qty: number) {
-    const max = availById.get(itemId) ?? 0;
+    const max = items.find((i) => i.id === itemId)?.quantity || 1;
     setPicked((p) => p.map((l) => (l.item_id === itemId ? { ...l, qty: Math.max(1, Math.min(max, qty)) } : l)));
   }
 

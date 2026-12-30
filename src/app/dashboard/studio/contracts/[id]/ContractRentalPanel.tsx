@@ -10,8 +10,7 @@ import {
   RENTAL_CATEGORY_LABEL, RENTAL_ORDER_STATUS_LABEL, vnd,
   type RentalItem, type RentalOrder, type RentalOrderStatus,
 } from "@/lib/types";
-import { requestSpan, unitsBusy } from "@/lib/rental-availability";
-import { ACTIVE_ORDER_STATUSES, freeUnits, rentalProblem, rentalWarning, type RentalHold } from "../../rental/useRental";
+import { ACTIVE_ORDER_STATUSES, bookedDates, freeOnDates, rentalProblem, rentalWarning, type RentalHold } from "../../rental/useRental";
 
 /**
  * THUÊ ĐỒ trong hợp đồng — chỉ hiện với hợp đồng nhóm "Makeup & thuê đồ" và
@@ -125,9 +124,12 @@ export function useContractRental({
   // luôn được nhận đúng hôm đó.
   const ngayNhan = nhan || eventDate || "";
   const xetLich = (ds: RentalHold[]) => {
-    const con = freeUnits(kho, unitsBusy(ds, requestSpan(ngayNhan, tra), todayVN()));
-    const dong = daChon.map((m) => ({ item_id: m.id, name: m.name, qty: 1, max: con.get(m.id) ?? 0 }));
-    return { con, vuong: rentalProblem(dong, ngayNhan, tra), nhac: rentalWarning(ds, dong, ngayNhan, tra) };
+    const dong = daChon.map((m) => ({ item_id: m.id, name: m.name, qty: 1 }));
+    return {
+      con: freeOnDates(kho, ds, ngayNhan, tra),
+      vuong: rentalProblem(kho, ds, dong, ngayNhan, tra),
+      nhac: rentalWarning(ds, dong, ngayNhan, tra),
+    };
   };
   /** con: số món còn theo ngày · vuong: lý do chưa tạo được · nhac: chỉ cảnh báo. */
   const { con, vuong, nhac } = xetLich(lich);
@@ -201,7 +203,7 @@ export function useContractRental({
   return {
     dons, kho, dangNap, moForm, setMoForm, busy, loi, setLoi,
     chon, setChon, nhan, setNhan, tra, setTra, coc, setCoc,
-    daChon, tongThue, cocGoiY, con, vuong, nhac, taoDon, doiTrangThai, xoaDon,
+    daChon, tongThue, cocGoiY, lich, con, vuong, nhac, taoDon, doiTrangThai, xoaDon,
   };
 }
 
@@ -210,7 +212,7 @@ export default function ContractRentalPanel(props: ContractRentalProps) {
   const {
     dons, kho, dangNap, moForm, setMoForm, busy, loi, setLoi,
     chon, setChon, nhan, setNhan, tra, setTra, coc, setCoc,
-    daChon, tongThue, cocGoiY, con, vuong, nhac, taoDon, doiTrangThai, xoaDon,
+    daChon, tongThue, cocGoiY, lich, con, vuong, nhac, taoDon, doiTrangThai, xoaDon,
   } = useContractRental(props);
 
   if (dangNap) {
@@ -258,9 +260,8 @@ export default function ContractRentalPanel(props: ContractRentalProps) {
                     <button
                       key={m.id}
                       type="button"
-                      disabled={kin && !on}
                       onClick={() => setChon((p) => ({ ...p, [m.id]: !p[m.id] }))}
-                      className="max-w-full truncate rounded-full px-2.5 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                      className="max-w-full truncate rounded-full px-2.5 py-1 text-xs"
                       style={{
                         border: `1px solid ${on ? "var(--accent)" : "var(--border2)"}`,
                         background: on ? "var(--acS, var(--surface))" : "transparent",
@@ -269,7 +270,7 @@ export default function ContractRentalPanel(props: ContractRentalProps) {
                     >
                       {RENTAL_CATEGORY_LABEL[m.category]} · {m.name}
                       {m.rental_price > 0 ? ` · ${vnd(m.rental_price)}` : ""}
-                      {kin ? " · kín lịch" : ""}
+                      {kin ? " · trùng ngày" : bookedDates(lich, m.id) ? ` · đã đặt ${bookedDates(lich, m.id)}` : ""}
                     </button>
                   );
                 })}
@@ -292,8 +293,7 @@ export default function ContractRentalPanel(props: ContractRentalProps) {
                 </div>
               </div>
 
-              {!tra && <p className="mt-2 text-[11px]" style={{ color: "var(--text3)" }}>Món “kín lịch” có thể vẫn trống: chọn ngày hẹn trả để kiểm tra đúng những ngày cần thuê.</p>}
-              {vuong && <p className="mt-2 text-xs" style={{ color: "var(--s-red)" }}>{vuong}</p>}
+              {vuong && <p className="mt-2 text-xs" style={{ color: vuong.tone === "red" ? "var(--s-red)" : "var(--am)" }}>{vuong.text}</p>}
               {nhac && <p className="mt-2 text-xs" style={{ color: "var(--am)" }}>{nhac}</p>}
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
