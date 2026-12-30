@@ -100,7 +100,7 @@ const range = (o: RentalOrderWithItems) =>
 
 export default function RentalV2(props: RentalManagerProps) {
   const r = useRental(props);
-  const { items, orders, unitsOut, stats, availById } = r;
+  const { items, orders, outToday, stats, availById } = r;
   const [tab, setTab] = useState<Tab>("inventory");
   const [orderFilter, setOrderFilter] = useState<RentalOrderStatus | "all">("all");
   const [itemId, setItemId] = useState<string | null>(null);
@@ -206,7 +206,7 @@ export default function RentalV2(props: RentalManagerProps) {
           ]}
         />
         {tab === "inventory" ? (
-          <InventoryV2 items={items} unitsOut={unitsOut} onOpen={setItemId} onAdd={() => setNewItem(true)} />
+          <InventoryV2 items={items} unitsOut={outToday} onOpen={setItemId} onAdd={() => setNewItem(true)} />
         ) : (
           <OrdersV2
             orders={orders}
@@ -223,9 +223,9 @@ export default function RentalV2(props: RentalManagerProps) {
       {/* ── Ngăn: chi tiết một món ── */}
       <ItemPeek
         it={peekItem}
-        out={peekItem ? (unitsOut.get(peekItem.id) ?? 0) : 0}
+        out={peekItem ? (outToday.get(peekItem.id) ?? 0) : 0}
         holding={peekItem ? orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status) && o.items.some((l) => l.item_id === peekItem.id)) : []}
-        canRent={peekItem ? (availById.get(peekItem.id) ?? 0) > 0 : false}
+        canRent={peekItem?.status === "available" && peekItem.quantity > 0}
         onClose={() => setItemId(null)}
         onStatus={r.setItemStatus}
         onRent={(id) => {
@@ -255,7 +255,7 @@ export default function RentalV2(props: RentalManagerProps) {
       {newOrder ? (
         <NewOrderDrawer
           items={items}
-          availById={availById}
+          orders={orders}
           preset={newOrder.preset}
           createOrder={r.createOrder}
           onClose={() => setNewOrder(null)}
@@ -297,7 +297,7 @@ export default function RentalV2(props: RentalManagerProps) {
 function availOf(it: RentalItem, out: number): { text: string; tone: Tone; free: number } {
   const free = Math.max(0, (it.quantity || 0) - out);
   if (it.status !== "available") return { text: RENTAL_ITEM_STATUS_LABEL[it.status], tone: ITEM_TONE[it.status], free };
-  if (free <= 0) return { text: "Đã cho thuê hết", tone: "red", free };
+  if (free <= 0) return { text: "Hôm nay đã hết", tone: "red", free };
   return { text: `Còn ${free}/${it.quantity}`, tone: "green", free };
 }
 
@@ -367,7 +367,7 @@ function InventoryV2({
           <select aria-label="Tình trạng" className={inputCls} value={avail} onChange={(e) => setAvail(e.target.value as Avail)}>
             <option value="all">Mọi tình trạng</option>
             <option value="free">Còn sẵn để thuê</option>
-            <option value="out">Đã cho thuê hết</option>
+            <option value="out">Hôm nay đã hết</option>
             <option value="maintenance">{RENTAL_ITEM_STATUS_LABEL.maintenance}</option>
             <option value="retired">{RENTAL_ITEM_STATUS_LABEL.retired}</option>
           </select>
@@ -1030,14 +1030,14 @@ function OrderPeek({
 
 function NewOrderDrawer({
   items,
-  availById,
+  orders,
   preset,
   createOrder,
   onClose,
   onCreated,
 }: {
   items: RentalItem[];
-  availById: Map<string, number>;
+  orders: RentalOrderWithItems[];
   preset: string | null;
   createOrder: (f: OrderForm, lines: ReturnType<typeof useOrderLines>["lines"]) => Promise<boolean>;
   onClose: () => void;
@@ -1045,10 +1045,10 @@ function NewOrderDrawer({
 }) {
   const [f, setF] = useState<OrderForm>(emptyOrderForm);
   // Mở từ "Cho thuê món này" → món đó có sẵn trong đơn.
-  const L = useOrderLines(items, availById, preset);
+  const L = useOrderLines(items, orders, f.pickup_date, f.return_date, preset);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof OrderForm) => (e: React.ChangeEvent<HTMLInputElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
-  const ready = !!f.client_name.trim() && L.lines.length > 0;
+  const ready = !!f.client_name.trim() && L.lines.length > 0 && !L.problem;
 
   async function create() {
     if (!ready) return;
@@ -1063,7 +1063,7 @@ function NewOrderDrawer({
       open
       onClose={onClose}
       title="Tạo đơn thuê"
-      desc="Chọn món từ kho — chỉ hiện món còn sẵn."
+      desc="Chọn ngày trước — chỉ hiện món trống lịch trong những ngày đó."
       width={500}
       footer={
         <div className="flex w-full items-center gap-3">
@@ -1100,13 +1100,13 @@ function NewOrderDrawer({
         <Field
           label="Trang phục"
           htmlFor="ro-add"
-          hint={L.selectableItems.length === 0 ? "Không còn món nào sẵn sàng để thuê." : undefined}
+          hint={L.emptyHint ?? undefined}
         >
           <select id="ro-add" className={inputCls} value="" onChange={(e) => e.target.value && L.addLine(e.target.value)}>
             <option value="">+ Thêm món…</option>
             {L.selectableItems.map((i) => (
               <option key={i.id} value={i.id}>
-                {RENTAL_CATEGORY_LABEL[i.category]} · {i.name} ({vnd(i.rental_price)}) · còn {availById.get(i.id)}
+                {RENTAL_CATEGORY_LABEL[i.category]} · {i.name} ({vnd(i.rental_price)}) · còn {L.availById.get(i.id)}
               </option>
             ))}
           </select>
@@ -1117,7 +1117,7 @@ function NewOrderDrawer({
             {L.lines.map((l) => (
               <li key={l.item_id} className="flex items-center gap-2 px-3 py-2" style={{ borderBottom: "1px solid var(--bd2)" }}>
                 <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{l.name}</span>
-                {l.max > 1 ? (
+                {l.max > 1 || l.qty > 1 ? (
                   <input
                     type="number"
                     min={1}
@@ -1139,6 +1139,8 @@ function NewOrderDrawer({
             ))}
           </ul>
         ) : null}
+        {L.problem ? <Callout tone="red">{L.problem}</Callout> : null}
+        {L.warning ? <Callout tone="amber">{L.warning}</Callout> : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Cọc đã thu (đ)" htmlFor="ro-dep">

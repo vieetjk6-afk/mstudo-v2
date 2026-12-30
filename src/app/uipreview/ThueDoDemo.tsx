@@ -22,6 +22,10 @@ export default function ThueDoDemo() {
       onThemHangMuc={async () => {}}
       donsBanDau={[...f.rentalDons] as never}
       khoBanDau={[...f.rentalKho] as never}
+      lichBanDau={[
+        // Khách đang giữ váy r1, chưa hẹn trả → r1 kín lịch.
+        { status: "picked_up", pickup_date: "2026-09-10", return_date: null, client_name: "Trần Thu", items: [{ item_id: "r1", qty: 1 }] },
+      ]}
     />
   );
 }

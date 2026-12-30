@@ -156,7 +156,15 @@ function rest(table: string, method: string, accept: string | null, body: unknow
     case "studio_vouchers":
       return method === "GET" ? json([]) : null;
     case "rental_orders":
-      return method === "GET" ? json([...f.rentalDons] as unknown[]) : null;
+      return method === "GET"
+        ? json(
+            // `items` là dạng màn Thuê đồ đọc để xét trùng lịch (kèm item_id).
+            f.rentalDons.map((d) => ({
+              ...d,
+              items: d.rental_order_items.map((l) => ({ item_id: f.rentalKho.find((k) => k.name === l.name)?.id ?? null, qty: l.qty })),
+            }))
+          )
+        : null;
     case "rental_items":
       return method === "GET" ? json([...f.rentalKho] as unknown[]) : null;
     case "studio_appointments":
