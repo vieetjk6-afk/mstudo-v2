@@ -507,6 +507,7 @@
     if (!pub) return { pill: `<span class="pill">Chưa đăng</span>`, text: "Bấm “Đăng ảnh” hoặc chờ app tự đăng" };
     if (!pub.albums?.length) return { pill: `<span class="pill">Chưa có ảnh</span>`, text: `kiểm tra ${fmtAt(pub.at)}` };
     const parts = pub.albums.map((a) => `${a.role === "delivery" ? "Giao khách" : "Chọn ảnh"} ${a.matched ?? a.count}${a.local != null && a.local !== a.matched ? `/${a.local}` : ""} ảnh`);
+    if (pub.found != null) parts.push(`thư mục có ${pub.found} ảnh`);
     return { pill: `<span class="pill ok">Đã có album</span>`, text: `${parts.join(" · ")} · đăng ${fmtAt(pub.at)}` };
   };
   const plain = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
@@ -566,7 +567,7 @@
       const folders = [cu.selection && `chọn ảnh: ${shortPath(cu.selection)}`, cu.delivery && `giao khách: ${shortPath(cu.delivery)}`].filter(Boolean).join(" · ");
       const hasAlbum = (pub?.albums || []).length > 0;
       const info = pubInfo(pub, mode);
-      return `<div class="item${!hasAlbum && mode === "local" ? " dim" : ""}"><div><div class="item-title">${esc(S.contractLabel(c))}</div><div class="muted">${info.pill}${esc(info.text + leftNote("c:" + c.id))}</div>${folders && mode === "local" ? `<div class="hint">📁 Thư mục riêng — ${esc(folders)}</div>` : ""}</div>
+      return `<div class="item${!hasAlbum && mode === "local" ? " dim" : ""}"><div><div class="item-title">${esc(S.contractLabel(c))}</div><div class="muted">${info.pill}${esc(info.text + leftNote("c:" + c.id))}</div>${folders && mode === "local" ? `<div class="hint">📁 Thư mục riêng — ${esc(folders)}</div>` : ""}${mode === "local" ? warnLine(pub?.warn) : ""}</div>
         <div class="row-gap"><select class="select" data-mode="${esc(c.id)}">
           <option value="" ${!own ? "selected" : ""}>Mặc định (${localState?.settings?.linkMode === "local" ? "máy studio" : "Drive"})</option>
           <option value="drive" ${own?.link_mode === "drive" ? "selected" : ""}>Link Drive</option>
@@ -802,9 +803,12 @@
         await new Promise((ok) => setTimeout(ok, 2000 * (n + 1)));
       }
       if (r.status >= 400) throw new Error(r.j?.error === "mstudo_drive_not_connected" ? "Drive của mstudo chưa kết nối — báo quản trị mstudo." : "Không tạo được phiên tải ảnh thu nhỏ: " + (r.j?.error || r.status));
+      sessionWhy = r.j.reason || sessionWhy;
       return r.j.sessions || [];
     };
+    let sessionWhy = "";
     const quiet = (p) => { p.catch(() => {}); return p; }; // lỗi đọc ở lượt await, không báo "unhandled"
+    fails[key] = {}; // local_id → lý do chưa tải được
     let nextSessions = quiet(askSessions(need.slice(0, BATCH)));
     let publishing = null; // lượt đăng dần đang chạy (không chặn đợt kế tiếp)
     try {
@@ -818,7 +822,9 @@
         // Một đợt hỏng (ảnh lỗi làm lệnh gãy) không được chặn các đợt sau.
         let res = [];
         try { res = await S.runTask("local-" + key, ui, title, "local_prepare", { jobs: thumbMode ? jobs.filter((x) => x.dst_dir) : jobs }); }
-        catch (e) { console.warn("chuẩn bị ảnh nhỏ", e); }
+        catch (e) { console.warn("chuẩn bị ảnh nhỏ", e); part.forEach((f) => { fails[key][f.local_id] = String(e?.message || e); }); }
+        if (thumbMode) part.forEach((f, n) => { if (!sessions[n]) fails[key][f.local_id] = sessionWhy || "network"; });
+        for (const r of res) if (r.status === "error" && r.error !== "cancelled") { const f = part.find((x) => x.path === r.src); if (f) fails[key][f.local_id] = r.error; }
         prog.next(part.length, part.reduce((a, f) => a + (Number(f.size) || 0), 0));
         for (const r of res) {
           const f = part.find((x) => x.path === r.src);
@@ -851,6 +857,15 @@
   }
 
   /** strict: album đã có ảnh → thư mục nào không mở được cũng báo lỗi (cây hợp đồng mới thì có thể chưa tạo). */
+  const fails = {}; // khoá sổ ảnh nhỏ → { local_id: lỗi } của lượt chạy gần nhất
+  /** Phần "N ảnh chưa lên: lý do (vd DSC1.JPG)" — gom theo lý do. */
+  function failNote(key, list) {
+    if (!list.length) return "";
+    const by = new Map();
+    for (const f of list) { const w = P.uploadWhy(fails[key]?.[f.local_id]); by.set(w, [...(by.get(w) || []), f.name]); }
+    return [...by].map(([w, n]) => `${n.length} ảnh chưa tải lên được: ${w} (vd ${n[0]})`).join("; ") + ". App sẽ thử lại.";
+  }
+  const warnLine = (t) => (t ? `<div class="hint err">⚠ ${esc(t)}</div>` : "");
   async function scanAll(scans, strict, { manual, skips = {} } = {}) {
     const out = [];
     const read = (sc) => invoke("media_scan", { path: sc.abs, recursive: !!sc.sub, withMeta: false });
@@ -1046,10 +1061,13 @@
     if (!files.length) parts.push(emptyMsg(scans, thumbMode, custom?.kinds));
     else if (albums.length) {
       const secsOf = (role) => [...new Set(list.filter((x) => x.role === role && x.section).map((x) => x.section))];
-      parts.push(`Đã đăng — ${albums.map((a) => { const sc = secsOf(a.role); return `album ${ROLE_VI[a.role]}: ${a.matched}/${a.local ?? a.count} ảnh${sc.length ? ` (${sc.length} mục: ${sc.join(", ")})` : ""}`; }).join(", ")}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.`);
+      parts.push(`Đã đăng — ${albums.map((a) => { const sc = secsOf(a.role); return `album ${ROLE_VI[a.role]}: ${a.matched}/${a.local ?? a.count} ảnh${sc.length ? ` (${sc.length} mục: ${sc.join(", ")})` : ""}`; }).join(", ")}.`);
       if (pendingDrive) parts.push("Ảnh chưa lên Google Drive hết — app tự ghép thêm sau khi đồng bộ Drive xong.");
     }
-    if (files.length) parts.push(sameNote(!!prev?.sig && prev.sig === sig, scans), P.skipNote(skips));
+    const warn = [failNote(c.id, tFiles.filter((f) => !hasThumb(f))), P.skipNote(skips)].filter(Boolean).join(" ");
+    Object.assign(cfg.local.published[c.id], { found: files.length, warn });
+    saveCfg();
+    if (files.length) parts.push(sameNote(!!prev?.sig && prev.sig === sig, scans), warn);
     if (waiting.length) {
       const n = files.filter((f) => waiting.includes(f.role)).length;
       parts.push(manual
@@ -1124,8 +1142,11 @@
     setUnfinished("f:" + key, null);
     await restartServer();
     const secs = [...new Set(list.map((x) => x.section).filter(Boolean))];
-    const more = [sameNote(same, [{ abs: f.path }]), P.skipNote(skips)].filter(Boolean).map((x) => " " + x).join("");
-    return list.length ? `Đã đăng ${list.length} ảnh${secs.length ? ` · ${secs.length} mục: ${secs.join(", ")}` : ""}${skipped ? ` (${skipped} ảnh chưa tải được ảnh thu nhỏ, sẽ thử lại)` : ""}.${more}` : files.length ? "Chưa tải được ảnh thu nhỏ nào lên Drive mstudo — thử “Đăng lại” sau." : emptyMsg([{ abs: f.path }], true, f.kinds);
+    const warn = [failNote("f:" + key, files.filter((x) => !known[x.local_id]?.id)), P.skipNote(skips)].filter(Boolean).join(" ");
+    Object.assign(f, { found: files.length, warn });
+    saveCfg();
+    const more = [sameNote(same, [{ abs: f.path }]), warn].filter(Boolean).map((x) => " " + x).join("");
+    return list.length ? `Đã đăng ${list.length} ảnh${secs.length ? ` · ${secs.length} mục: ${secs.join(", ")}` : ""}.${more}` : files.length ? `Chưa lên được ảnh nào.${more}` : emptyMsg([{ abs: f.path }], true, f.kinds);
   }
 
   /** Album từ thư mục: trỏ sang thư mục đã đổi tên / chuyển ổ đĩa rồi đăng lại (cùng album, cùng link). */
@@ -1150,7 +1171,7 @@
     const list = Object.entries(cfg.local.folders || {});
     if (!list.length) { box.innerHTML = `<p class="muted">${isMain ? "Chưa có album nào." : "Đặt máy này làm máy chính trước."}</p>`; return; }
     box.innerHTML = list.map(([k, f]) => `<div class="item"><div><div class="item-title">${esc(f.title)} <span class="hint">· ${f.role === "delivery" ? "giao khách" : "chọn ảnh"}${f.contract ? ` · hợp đồng ${esc(f.contract)}` : ""}</span></div>
-      <div class="muted">${esc(shortPath(f.path))} · ${KIND_VI[P.cleanKinds(f.kinds)]} · ${f.at ? `${f.count || 0} ảnh · đăng lúc ${new Date(f.at).toLocaleString("vi-VN")}` : "chưa đăng"}${leftNote("f:" + k)}</div></div>
+      <div class="muted">${esc(shortPath(f.path))} · ${KIND_VI[P.cleanKinds(f.kinds)]} · ${f.at ? `${f.count || 0} ảnh · đăng lúc ${new Date(f.at).toLocaleString("vi-VN")}` : "chưa đăng"}${f.found != null && f.found !== f.count ? ` · thư mục có ${f.found} ảnh` : ""}${leftNote("f:" + k)}</div>${warnLine(f.warn)}</div>
       <div class="row-gap">${isMain ? `<button class="btn small primary" data-fpub="${esc(k)}" ${queue.state("f:" + k) === "run" ? "disabled" : ""}>${pubLabel("f:" + k, f.at ? "Đăng lại" : "Đăng ảnh")}</button><button class="btn small" data-fdir="${esc(k)}" ${queue.state("f:" + k) === "run" ? "disabled" : ""} title="Thư mục đã đổi tên / chuyển ổ đĩa: chọn lại, giữ nguyên link và lượt chọn">Đổi thư mục…</button><button class="btn small" data-fkind="${esc(k)}">Loại file…</button>` : ""}${f.role !== "delivery" ? `<button class="btn small" data-fgather="${esc(k)}" title="Chép ảnh khách đã chọn sang thư mục khác">Chép ảnh khách chọn…</button>` : ""}<button class="btn small" data-fset="${esc(k)}" title="Số ảnh được chọn, tải ảnh, watermark, mật khẩu…">Cài đặt album…</button><button class="btn small" data-fcopy="${esc(k)}">Sao chép link</button><button class="btn small" data-fopen="${esc(k)}">Mở album</button><button class="btn small danger" data-fdel="${esc(k)}">Bỏ</button></div></div>`).join("");
     box.querySelectorAll("[data-fpub]").forEach((b) => { b.onclick = () => togglePublish("f:" + b.dataset.fpub); });
     box.querySelectorAll("[data-fdir]").forEach((b) => { b.onclick = () => relinkFolder(b.dataset.fdir); });

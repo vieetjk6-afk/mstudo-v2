@@ -314,7 +314,9 @@ export async function thumbUploadSessions(
   names: string[],
   /** Mục (thư mục con) của từng ảnh — ảnh thu nhỏ vào thư mục con tương ứng trên Drive mstudo. */
   places?: ({ role: "selection" | "delivery"; section: string } | null)[]
-): Promise<{ sessions: (string | null)[] } | { error: string }> {
+): Promise<{ sessions: (string | null)[]; reason?: string } | { error: string }> {
+  // Lý do Drive từ chối (vd storageQuotaExceeded) — app hiện cho studio thay vì im lặng.
+  let reason: string | undefined;
   const ctx = await adminDriveUploadCtx();
   if (!ctx) return { error: "mstudo_drive_not_connected" };
   const db = createAdminClient();
@@ -328,7 +330,7 @@ export async function thumbUploadSessions(
   const one = async (name: string, i: number): Promise<string | null> => {
     const pl = places?.[i];
     const folder = pl ? folders.get(sectionFolderName(pl.role, pl.section)) ?? root : root;
-    const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
+    const open = () => fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${ctx.accessToken}`,
@@ -338,6 +340,15 @@ export async function thumbUploadSessions(
       body: JSON.stringify({ name: name.slice(0, 200), parents: [folder] }),
       cache: "no-store",
     });
+    let res = await open();
+    for (let n = 1; !res.ok && n <= 2; n++) {
+      const why = (await res.json().catch(() => null))?.error?.errors?.[0]?.reason as string | undefined;
+      reason = why || `http_${res.status}`;
+      // Gọi quá nhanh / Google bận → thử lại; đầy dung lượng, thiếu quyền… thì thôi.
+      if (!(res.status === 429 || res.status >= 500 || /ratelimit/i.test(why ?? ""))) return null;
+      await new Promise((ok) => setTimeout(ok, 700 * n));
+      res = await open();
+    }
     return res.ok ? res.headers.get("location") : null;
   };
   const sessions: (string | null)[] = [];
@@ -347,7 +358,7 @@ export async function thumbUploadSessions(
   for (let i = 0; i < list.length; i += 25) {
     sessions.push(...(await Promise.all(list.slice(i, i + 25).map((n, k) => one(n, i + k).catch(() => null)))));
   }
-  return { sessions };
+  return sessions.some((s) => !s) ? { sessions, reason: reason ?? "network" } : { sessions };
 }
 
 // ─── Mục album = thư mục con trên máy ─────────────────────────────────────────

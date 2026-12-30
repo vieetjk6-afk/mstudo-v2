@@ -362,6 +362,17 @@
     return { known: out, lost };
   }
 
+  /** Vì sao ảnh nhỏ chưa tải lên được (lỗi Drive / lỗi đọc ảnh) → tiếng Việt. */
+  function uploadWhy(e) {
+    const s = String(e || "");
+    if (/quota.*exceeded|storageQuota/i.test(s) && !/rate/i.test(s)) return "Google Drive của mstudo đã đầy — báo quản trị mstudo";
+    if (/rate|HTTP 429/i.test(s)) return "Google đang giới hạn tốc độ, thử lại sau ít phút";
+    if (/HTTP 40[13]|http_40[13]|permission|auth/i.test(s)) return "Drive của mstudo từ chối — báo quản trị mstudo";
+    if (/network|sending request|timed? ?out|dns|connect|http_5|HTTP 5/i.test(s)) return "lỗi mạng khi tải ảnh nhỏ";
+    if (/decod|format|unsupported|Invalid|bad_file|corrupt|no_preview|EOF|marker|color/i.test(s)) return "file ảnh hỏng hoặc kiểu JPG lạ, xuất lại ảnh";
+    return s || "không rõ lý do";
+  }
+
   /** Câu báo ảnh trong thư mục mà KHÔNG lên album, kèm lý do. */
   function skipNote(k = {}) {
     const t = [
@@ -529,5 +540,5 @@
     return (o && o.link_mode) || def || "drive";
   }
 
-  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, matchKnown, skipNote, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
+  root.ProCore = { diskOf, isSsd, previewSize, acrCacheGb, recommend, albumDirs, cleanKinds, settingsDiff, publishFiles, matchKnown, uploadWhy, skipNote, signature, thumbsNeeded, albumRoots, effectiveMode, contractSources, overallProgress, livePublisher, publishQueue, MOUNT };
 })(typeof globalThis !== "undefined" ? globalThis : window);

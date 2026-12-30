@@ -296,7 +296,7 @@ check("ảnh thu nhỏ: ghi lại sau mỗi đợt (mất điện không làm l�
   const pro = rd("../ui/pro.js"), rs = rd("../src-tauri/src/main.rs");
   check("sổ ảnh nhỏ nằm ở IndexedDB, không bị đầy như localStorage", /indexedDB\.open\("mstudo-thumbs"/.test(pro) && !/saveThumbs|loadThumbs/.test(pro), true);
   check("không mở được thư mục → báo lỗi, không đăng danh sách rỗng", /if \(sc\.sub \|\| strict\) throw new Error/.test(pro), true);
-  check("đợt hỏng không chặn đợt sau", /catch \(e\) \{ console\.warn\("chuẩn bị ảnh nhỏ", e\); \}/.test(pro) && /catch_unwind\(std::panic::AssertUnwindSafe\(\|\| work\(j/.test(rs), true);
+  check("đợt hỏng không chặn đợt sau", /catch \(e\) \{ console\.warn\("chuẩn bị ảnh nhỏ", e\); part\.forEach/.test(pro) && /catch_unwind\(std::panic::AssertUnwindSafe\(\|\| work\(j/.test(rs), true);
   const T0 = 1e12, fx = (name, kind, extra) => ({ name, rel: name, path: "D:/" + name, kind, size: 1, mtime_ms: 1, ...extra });
   const sk = {};
   const got = P.publishFiles([{ dir: "d", role: "selection", files: [
@@ -326,6 +326,7 @@ check("ảnh thu nhỏ: ghi lại sau mỗi đợt (mất điện không làm l�
   check("ảnh chọn không lấn sang ảnh giao", idsOf(P.matchKnown({ "_chon/1.JPG": { id: "T1", size: 10, mtime: 1e6 } }, [{ local_id: "_giao/1.JPG", role: "delivery", size: 10, mtime: 1e6 }], [{ dir: "_chon", role: "selection" }, { dir: "_giao", role: "delivery" }], false)), {});
   const la = rd("../../src/lib/local-album.ts");
   check("máy chủ: đổi mục thì chuyển file Drive, web không đồng bộ đè album máy", /after\(\(\) => moveThumbs/.test(la) && /isLocalPhotoAlbum/.test(rd("../../src/app/api/albums/[id]/sync/route.ts")) && /fallback === "thumb"/.test(rd("../../src/lib/album-sync.ts")), true);
+  check("lý do ảnh chưa tải lên được", ["storageQuotaExceeded", "userRateLimitExceeded", "drive HTTP 403", "error sending request", "Format error decoding Jpeg"].map((e) => P.uploadWhy(e).slice(0, 12)), ["Google Drive", "Google đang ", "Drive của ms", "lỗi mạng khi", "file ảnh hỏn"]);
   check("album đăng dở: mở lại app làm tiếp như bấm tay", /publishContract\(c, !!cfg\.local\.unfinished\["c:" \+ c\.id\]\)/.test(pro), true);
   check("còn ảnh chưa tải được → chưa chốt chữ ký", /sig: again\.again \? "" : sig/.test(pro) && /sig: retry \|\| again\.again \? "" : sig/.test(pro), true);
 }

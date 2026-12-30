@@ -179,6 +179,7 @@ Thứ tốn tài nguyên ở giai đoạn 3 là **máy studio và mạng upload 
 **Bổ sung 1.7.3** — bấm “Đăng ảnh” lấy luôn ảnh vừa chép / vừa xuất (quét lại sau 3 giây, file không đổi là lấy; tự đăng định kỳ vẫn chờ file yên 1 phút); ảnh có ngày sửa ở tương lai không còn bị bỏ. Thẻ kết quả nói rõ ảnh nào không lên và lý do (`ProCore.skipNote`), hoặc “Không thấy ảnh mới trong <thư mục>”.
 - Đổi tên thư mục / chuyển ổ đĩa: “Đổi thư mục…” (album từ thư mục) hoặc “Thư mục…” (hợp đồng) rồi chọn lại — cùng album, cùng link. `ProCore.matchKnown` nhận ra ảnh cũ theo đường dẫn, tên + cỡ, cỡ + giờ sửa nên không tải lại và giữ lượt chọn; đổi tên thư mục con / tên file cũng vậy (app tự nhận).
 - Ảnh đổi mục: app không tải lại, máy chủ chuyển mục và chuyển file trên Drive mstudo (`moveThumbs`).
+- 1.7.4: dòng album ghi luôn “thư mục có N ảnh” và cảnh báo ảnh chưa lên kèm lý do (`uploadWhy`; máy chủ trả `reason` khi Drive từ chối mở phiên tải, vd `storageQuotaExceeded`).
 - Không còn ảnh cũ nào trong thư mục → hỏi trước khi thay (tự đăng thì dừng). Nút đồng bộ trên web bỏ qua album lấy ảnh từ máy.
 
 **Trang khách** (`src/app/a/[slug]/LocalAlbumImg.tsx`, địa chỉ ảnh chung ở `album-img.tsx`): album có ảnh trên máy → dùng link máy studio, **cả giao diện V1 lẫn V2**; ping không được hoặc ảnh lỗi → chuyển sang ảnh Drive ngay; dự phòng kiểu ảnh thu nhỏ thì hiện dải báo "máy studio đang tắt". Tải ảnh: link `d` của máy studio.
