@@ -177,7 +177,7 @@ function AuditRowV2({ r, onOpen }: { r: AuditRow; onOpen: () => void }) {
           <span>{who}</span>
           {r.contract_id ? (
             <>
-              <span>·</span>
+              <span className="max-sm:hidden">·</span>
               <span className="truncate" style={{ color: "var(--ac)" }}>{r.contract_label ?? "Hợp đồng đã xoá"}</span>
             </>
           ) : null}

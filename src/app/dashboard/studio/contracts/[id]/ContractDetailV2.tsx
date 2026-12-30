@@ -294,7 +294,7 @@ export default function ContractDetailV2(props: ContractEditorProps) {
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
               <ContactChip href={digits ? `tel:${digits}` : undefined} icon={Phone} label={f.client_phone || "Chưa có SĐT"} />
               <ContactChip href={digits ? `https://zalo.me/${digits}` : undefined} external icon={MessageCircle} label="Zalo" />
-              <ContactChip href={digits ? `/dashboard/studio/clients/${digits}` : undefined} internal icon={UserRound} label="Hồ sơ khách" />
+              <ContactChip href={digits ? `/dashboard/studio/clients/${digits}` : undefined} internal icon={UserRound} label={<><span className="sm:hidden">Hồ sơ</span><span className="hidden sm:inline">Hồ sơ khách</span></>} />
             </div>
           </div>
           <div className="hidden flex-none items-center gap-2 sm:flex">
@@ -512,11 +512,11 @@ function ContactChip({
 }: {
   href?: string;
   icon: LucideIcon;
-  label: string;
+  label: React.ReactNode;
   external?: boolean;
   internal?: boolean;
 }) {
-  const cls = "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium";
+  const cls = "inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-[12.5px] font-medium sm:px-3";
   const style = { background: "var(--sf2)", color: "var(--tx2)" };
   const body = (
     <>

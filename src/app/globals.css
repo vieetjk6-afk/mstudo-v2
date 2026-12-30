@@ -1468,6 +1468,8 @@ body {
   color: var(--tx2);
   white-space: nowrap;
 }
+/* Điện thoại: bỏ biểu tượng để thấy được nhiều tab hơn mà không phải vuốt. */
+@media (max-width: 640px) { .ui-v2 .v2-tabs > .v2-tab > svg { display: none; } }
 .ui-v2 .v2-tab:hover:not(.is-on) { color: var(--tx); }
 .ui-v2 .v2-tab.is-on { color: var(--ac); border-bottom-color: var(--ac); font-weight: 650; }
 .ui-v2 .v2-tab-count {

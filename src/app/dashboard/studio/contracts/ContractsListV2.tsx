@@ -59,7 +59,8 @@ import { NGHE, SORT_OPTIONS, contractExportMeta, contractExportRows, contractMon
        duyệt (bấm vào là lọc ngay).
      • Một thanh lọc: tìm · nhóm trạng thái · nghề · sắp xếp. Lọc hiếm dùng (mã,
        trạng thái chi tiết, người làm, khoảng ngày) nằm trong ngăn kéo "Bộ lọc".
-     • Danh sách nhóm theo LỊCH CHỤP: 7 ngày tới → đang hậu kỳ → sắp tới →
+     • Mặc định hợp đồng MỚI TẠO lên trước. Chọn "Theo lịch chụp" thì nhóm theo
+       lịch: 7 ngày tới → đang hậu kỳ → sắp tới →
        chưa có ngày → đã chụp → đã huỷ. Ở nhóm "Sắp chụp" thì nhóm theo từng ngày.
      • Bấm một dòng mở ngăn xem nhanh (khách, lịch, tiền, nhân sự, hạng mục)
        kèm nút "Mở hợp đồng"; menu ⋯ đi thẳng tới tab Thanh toán / Nhân sự / Ký.
@@ -72,7 +73,7 @@ type Props = {
 };
 
 type View = "all" | "upcoming" | "sent" | "active" | "post" | "completed";
-/** "schedule" = nhóm theo lịch chụp (mặc định của giao diện mới). */
+/** "default" = hợp đồng mới tạo lên trước (mặc định); "schedule" = nhóm theo lịch chụp. */
 type Sort = "schedule" | ContractSort;
 
 const ACTIVE = new Set<ContractStatus>(["approved", "in_progress", "post_production"]);
@@ -91,7 +92,9 @@ const SORT_SHORT: Partial<Record<ContractSort, string>> = {
   event_asc: "Ngày chụp: cũ → mới",
   event_desc: "Ngày chụp: mới → cũ",
 };
-const SORTS: [Sort, string][] = [["schedule", "Theo lịch chụp"], ...SORT_OPTIONS.map(([k, l]): [Sort, string] => [k, SORT_SHORT[k] ?? l])];
+const SORTS: [Sort, string][] = SORT_OPTIONS.flatMap(([k, l]): [Sort, string][] =>
+  k === "default" ? [[k, l], ["schedule", "Theo lịch chụp"]] : [[k, SORT_SHORT[k] ?? l]],
+);
 
 const STATUS_TONE: Record<ContractStatus, Tone> = {
   draft: "gray",
@@ -190,7 +193,7 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
   const [q, setQ] = useState("");
   const [view, setView] = useState<View>("all");
   const [nghe, setNghe] = useState<string>("all");
-  const [sort, setSort] = useState<Sort>("schedule");
+  const [sort, setSort] = useState<Sort>("default");
   // Lọc hiếm dùng — trong ngăn kéo "Bộ lọc".
   const [code, setCode] = useState("");
   const [from, setFrom] = useState("");
@@ -255,7 +258,9 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
 
   const groups: Group[] = useMemo(() => {
     const list = view === "upcoming" ? upcoming : matched.filter((c) => inView(c, view));
-    if (sort !== "schedule") {
+    // Nhóm "Sắp chụp" luôn xếp theo ngày gần nhất, trừ khi người dùng tự đổi kiểu
+    // sắp xếp — xếp theo ngày tạo ở đây thì buổi mai chụp nằm lẫn xuống dưới.
+    if (sort !== "schedule" && !(sort === "default" && view === "upcoming")) {
       const label = SORT_OPTIONS.find(([k]) => k === sort)?.[1] ?? "";
       return list.length ? [{ key: "sorted", label, dot: "var(--ac)", rows: sortContracts(list, sort) }] : [];
     }
@@ -363,7 +368,7 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
   return (
     <Stack>
       <PageHead
-        desc="Lịch chụp, nhân sự và tiền thu của từng hợp đồng, xếp theo ngày chụp."
+        desc="Lịch chụp, nhân sự và tiền thu của từng hợp đồng."
         actions={
           <>
             <Menu
