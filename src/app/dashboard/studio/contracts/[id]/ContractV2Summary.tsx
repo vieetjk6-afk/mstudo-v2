@@ -1,27 +1,16 @@
 "use client";
 
-import { CalendarDays, ChevronDown, MapPin, QrCode, UserPlus, Users, Wallet } from "lucide-react";
-import { Badge, Progress, btn, type Tone } from "@/components/v2/kit";
+import { CalendarDays, ChevronDown, MapPin, UserPlus, Users, Wallet } from "lucide-react";
+import { Badge, type Tone } from "@/components/v2/kit";
 import { CREW_STATUS_LABEL, vnd, type CrewStatus } from "@/lib/types";
-import { fmtDate, todayVN } from "@/lib/date";
+import { todayVN } from "@/lib/date";
 import { crewRoleLabel } from "@/lib/crew-roles";
 import { CREW_TONE, CrewFaces, DateTile, initialsOf, nextSession, relDay, sessionWhen, sessionsOf, toneText, type V2Ctx } from "./ContractV2Shared";
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Cột phải của màn chi tiết hợp đồng (giao diện mới): ba thẻ tóm tắt — tiền,
-   buổi sắp tới, ê-kíp. Máy tính rộng: dính theo cuộn ở mọi tab. Hẹp hơn: vẽ
-   trong tab Tổng quan (xem ContractV2Overview).
+   Hai thẻ tóm tắt của tab Tổng quan — buổi sắp tới, ê-kíp — và khối lợi nhuận
+   dự kiến của tab Thanh toán. Tiền đã thu / còn lại nằm ở thẻ đầu trang.
    ═══════════════════════════════════════════════════════════════════════════ */
-
-export function ContractV2Rail({ ctx }: { ctx: V2Ctx }) {
-  return (
-    <>
-      <RailMoney ctx={ctx} />
-      <RailShoot ctx={ctx} />
-      <RailCrew ctx={ctx} />
-    </>
-  );
-}
 
 function RailHead({ icon: Icon, title, action }: { icon: typeof Wallet; title: string; action?: React.ReactNode }) {
   return (
@@ -35,94 +24,30 @@ function RailHead({ icon: Icon, title, action }: { icon: typeof Wallet; title: s
 
 const linkBtn = "text-[12.5px] font-semibold";
 
-/* ── Tiền ── */
-export function RailMoney({ ctx }: { ctx: V2Ctx }) {
+/* ── Lợi nhuận dự kiến (chân khối Chi phí ở tab Thanh toán) ── */
+export function ProfitLine({ ctx }: { ctx: V2Ctx }) {
   const { ed } = ctx;
-  const next = ed.plan.find((p) => !p.paid) ?? null;
-  const nextOverdue = ed.f.status !== "cancelled" && !!next?.due_date && next.due_date < ed.todayStr;
-  const marginTone: Tone = ed.total <= 0 ? "gray" : ed.marginPct < 45 ? "red" : ed.marginPct < 60 ? "amber" : "green";
-  const done = ed.total > 0 && ed.balance <= 0;
+  const tone: Tone = ed.total <= 0 ? "gray" : ed.marginPct < 45 ? "red" : ed.marginPct < 60 ? "amber" : "green";
   return (
-    <section className="v2-card v2-card-pad">
-      <RailHead
-        icon={Wallet}
-        title="Thanh toán"
-        action={
-          <button type="button" className={linkBtn} style={{ color: "var(--ac)" }} onClick={() => ctx.go("pay")}>
-            Chi tiết
-          </button>
-        }
-      />
-      <p className="text-[12.5px]" style={{ color: "var(--tx3)" }}>
-        {done ? "Đã thu đủ" : "Còn phải thu"}
-      </p>
-      <p className="v2-num mt-0.5 text-[24px] font-bold tracking-[-0.6px]" style={{ color: done ? "var(--gn)" : ed.balance > 0 ? "var(--am)" : "var(--tx)" }}>
-        {vnd(done ? ed.collected : Math.max(0, ed.balance))}
-      </p>
-      <div className="mt-2.5">
-        <Progress value={ed.pct} tone={done ? "green" : "brand"} />
-      </div>
-      <p className="mt-2 flex justify-between gap-2 text-[12.5px]" style={{ color: "var(--tx2)" }}>
-        <span>
-          Đã thu <b className="v2-num" style={{ color: "var(--gn)" }}>{vnd(ed.collected)}</b>
+    <details className="group px-4 py-3.5 sm:px-5" style={{ borderTop: "1px solid var(--bd2)", background: "var(--sf2)" }}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-[13.5px]">
+        <span className="font-semibold">Lợi nhuận dự kiến</span>
+        <span className="ml-auto flex items-center gap-2">
+          <Badge tone={tone}>{ed.marginPct}%</Badge>
+          <b className="v2-num text-[16px]" style={{ color: toneText(tone) }}>
+            {vnd(ed.profit)}
+          </b>
         </span>
-        <span className="v2-num">/ {vnd(ed.total)}</span>
-      </p>
-
-      {next && (
-        <div className="mt-3 rounded-[12px] px-3 py-2.5" style={{ background: nextOverdue ? "var(--rdS)" : "var(--sf2)" }}>
-          <p className="text-[12px] font-medium" style={{ color: nextOverdue ? "var(--rd)" : "var(--tx3)" }}>
-            {nextOverdue ? "Đợt quá hạn" : "Đợt tiếp theo"}
-            {next.due_date ? ` · hạn ${fmtDate(next.due_date)}` : ""}
-          </p>
-          <p className="mt-0.5 flex items-baseline justify-between gap-2 text-[13.5px]">
-            <span className="min-w-0 truncate font-medium">{next.label}</span>
-            <b className="v2-num flex-none">{vnd(next.amount)}</b>
-          </p>
-        </div>
-      )}
-
-      {ed.balance > 0 && ed.props.contract.status !== "cancelled" && (
-        <div className="mt-3 flex gap-2">
-          <button type="button" className={btn("secondary", "sm", "!flex-1")} onClick={() => ctx.openCollect(next?.id)}>
-            <Wallet size={15} /> Ghi nhận
-          </button>
-          <button
-            type="button"
-            className={btn("secondary", "sm")}
-            onClick={() => ctx.openQr({ amount: ed.balance, addInfo: ed.qrInfo, title: `QR thu ${vnd(ed.balance)}` })}
-            aria-label="Mã QR thu phần còn lại"
-            title="Mã QR thu phần còn lại"
-          >
-            <QrCode size={15} /> QR
-          </button>
-        </div>
-      )}
-
-      {/* Lãi dự kiến — cùng công thức bản cũ, thu gọn vì ít khi cần nhìn. */}
-      <details className="group mt-3 border-t pt-2.5" style={{ borderColor: "var(--bd2)" }}>
-        <summary className="flex cursor-pointer list-none items-center gap-2 text-[12.5px]">
-          <span style={{ color: "var(--tx2)" }}>Lợi nhuận dự kiến</span>
-          <span className="ml-auto flex items-center gap-1.5">
-            <Badge tone={marginTone}>{ed.marginPct}%</Badge>
-            <b className="v2-num" style={{ color: toneText(marginTone === "gray" ? "gray" : marginTone) }}>
-              {vnd(ed.profit)}
-            </b>
-          </span>
-          <ChevronDown size={14} className="flex-none transition-transform group-open:rotate-180" style={{ color: "var(--tx3)" }} />
-        </summary>
-        <dl className="mt-2 flex flex-col gap-1 text-[12.5px]">
-          <MoneyLine label="Giá trị hợp đồng" value={vnd(ed.total)} />
-          <MoneyLine label="Tiền công nhân sự" value={`− ${vnd(ed.payroll)}`} />
-          <MoneyLine label="· đã trả" value={vnd(ed.paidPayroll)} muted />
-          <MoneyLine label="Chi phí sản phẩm" value={`− ${vnd(ed.productCost)}`} />
-          <MoneyLine label="Chi phí khác" value={`− ${vnd(ed.expenseTotal)}`} />
-        </dl>
-        <p className="mt-2 text-[11.5px]" style={{ color: "var(--tx3)" }}>
-          Lợi nhuận = giá trị HĐ − tiền công − chi phí sản phẩm − chi phí khác.
-        </p>
-      </details>
-    </section>
+        <ChevronDown size={15} className="flex-none transition-transform group-open:rotate-180" style={{ color: "var(--tx3)" }} />
+      </summary>
+      <dl className="mt-2 flex flex-col gap-1 text-[12.5px]">
+        <MoneyLine label="Giá trị hợp đồng" value={vnd(ed.total)} />
+        <MoneyLine label="Tiền công nhân sự" value={`− ${vnd(ed.payroll)}`} />
+        <MoneyLine label="· đã trả" value={vnd(ed.paidPayroll)} muted />
+        <MoneyLine label="Chi phí sản phẩm" value={`− ${vnd(ed.productCost)}`} />
+        <MoneyLine label="Chi phí khác" value={`− ${vnd(ed.expenseTotal)}`} />
+      </dl>
+    </details>
   );
 }
 

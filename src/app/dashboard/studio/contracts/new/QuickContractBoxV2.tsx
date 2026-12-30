@@ -20,7 +20,7 @@ export default function QuickContractBoxV2({
   onApply,
   initialText = "",
   title = "Tạo nhanh bằng AI",
-  subtitle = "Dán tin nhắn chốt với khách — hệ thống tự điền cả 6 bước, bạn chỉ soát lại.",
+  subtitle = "Dán tin nhắn chốt với khách — hệ thống tự điền cả hợp đồng, bạn chỉ soát lại.",
   actionLabel = "Phân tích & điền hợp đồng",
   sourceNote,
   hideHints = [],

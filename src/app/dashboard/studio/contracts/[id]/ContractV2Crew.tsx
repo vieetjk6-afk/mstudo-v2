@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import DateInput from "@/components/DateInput";
 import { Avatar, Badge, Callout, Empty, Field, Progress, Section, btn, iconBtn, inputCls } from "@/components/v2/kit";
-import { Menu, Modal, type MenuItem } from "@/components/v2/kit-client";
+import { Fold, Menu, Modal, type MenuItem } from "@/components/v2/kit-client";
 import { CREW_STATUS_LABEL, vnd, type CrewStatus } from "@/lib/types";
 import { mainUrl } from "@/lib/hosts";
 import { googleCalendarUrl, downloadIcs, type CalEvent } from "@/lib/calendar";
@@ -54,7 +54,7 @@ export default function ContractV2Crew({ ctx }: { ctx: V2Ctx }) {
       <Section
         title="Lịch chụp"
         icon={CalendarDays}
-        desc="Buổi chính và các mốc (thử đồ, đãi tiệc, trao ảnh…) — hiện trên Lịch, lịch thợ và cổng khách."
+        desc="Buổi chính và các mốc, hiện trên lịch thợ và cổng khách."
         actions={
           <button type="button" className={btn("secondary", "sm")} onClick={() => setMsEdit({ id: null })} aria-label="Thêm buổi hoặc mốc lịch">
             <Plus size={15} /> <span className="hidden sm:inline">Thêm buổi</span>
@@ -517,7 +517,8 @@ function Checklist({ ctx }: { ctx: V2Ctx }) {
         </button>
       </div>
       {presets.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
+        <Fold className="mt-3" title="Gợi ý việc hay dùng" note={`${presets.length} việc`} force={tasks.length === 0}>
+        <div className="flex flex-wrap gap-1.5">
           {presets.map((label) => (
             <button
               key={label}
@@ -530,6 +531,7 @@ function Checklist({ ctx }: { ctx: V2Ctx }) {
             </button>
           ))}
         </div>
+        </Fold>
       )}
     </Section>
   );

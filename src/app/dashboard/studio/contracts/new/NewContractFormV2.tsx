@@ -1,11 +1,14 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarDays,
   CalendarX2,
   Check,
+  ClipboardCheck,
   CircleAlert,
   Info,
   Landmark,
@@ -16,7 +19,9 @@ import {
   Send,
   Sparkles,
   Trash2,
+  User,
   Users,
+  Wallet,
   X,
   AlertTriangle,
   History,
@@ -31,7 +36,7 @@ import { SHOOT_TYPE_LABEL, vnd, vndShort, type ShootType } from "@/lib/types";
 import { contractKind, kindHasPhotoWork, CONTRACT_KIND_LABEL, type ContractKind } from "@/lib/contract-kind";
 import { fmtDate, fmtDow } from "@/lib/date";
 import { Avatar, Badge, Callout, Empty, Field, Section, Stack, btn, iconBtn, inputCls, type Tone } from "@/components/v2/kit";
-import { Menu, SearchInput, Switch } from "@/components/v2/kit-client";
+import { Fold, Menu, SearchInput, Switch } from "@/components/v2/kit-client";
 import QuickContractBoxV2 from "./QuickContractBoxV2";
 import {
   AddRowButton,
@@ -45,21 +50,27 @@ import {
   SubHead,
   SumRow,
 } from "./form-v2-parts";
-import { STEPS, useNewContractForm, type NewContractFormProps } from "./useNewContractForm";
+import { useNewContractForm, type NewContractFormProps } from "./useNewContractForm";
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   TẠO HỢP ĐỒNG — giao diện mới. Cùng 6 bước, cùng dữ liệu, cùng luật với bản
-   cũ (logic chung ở ./useNewContractForm); khác ở cách sắp xếp:
-     • Trái (màn rộng): thanh bước DỌC — mỗi bước kèm một dòng tóm tắt điều đã
-       nhập, bấm để quay lại. Màn hẹp hơn: một dải tiến độ gọn ở đầu.
-     • Giữa: MỘT khối cho bước đang làm, ô nhập hai cột, báo lỗi ngay dưới ô.
-     • Phải (máy tính): thẻ tóm tắt ghim — khách, ngày, hạng mục, tổng, cọc —
-       và nút chính duy nhất ("Tiếp: …" / "Tạo & gửi khách ký").
-     • Điện thoại: thanh ghim đáy gồm lùi lại · tổng · nút chính.
-     • Tạo nhanh bằng AI: một dải mỏng ở bước đầu, bấm mới mở hộp thoại.
+   TẠO HỢP ĐỒNG — giao diện mới. Cùng dữ liệu, cùng luật với bản cũ (logic chung
+   ở ./useNewContractForm), nhưng gộp 6 bước của logic thành 4 MÀN:
+     1 Khách hàng · 2 Gói & giá · 3 Lịch & nhân sự · 4 Hoàn tất (đợt thu + soát lại).
+     • Một thanh bước ngang; một khối nhập; bên phải (máy tính) là thẻ tóm tắt
+       với nút chính duy nhất. Điện thoại: nút chính ở thanh ghim đáy.
+     • Chỉ ô hay dùng nằm sẵn; phần ít dùng (email, cô dâu chú rể, mã số, tuỳ
+       chọn khi tạo) nằm trong khối thu gọn <Fold>.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const LAST = STEPS.length - 1;
+/** Bốn màn; `at` = bước tương ứng của logic (useNewContractForm). */
+const VIEWS = [
+  { at: 0, label: "Khách hàng", title: "Khách & dịch vụ", icon: User },
+  { at: 2, label: "Gói & giá", title: "Gói & giá", icon: Package },
+  { at: 3, label: "Lịch & nhân sự", title: "Lịch & nhân sự", icon: CalendarDays },
+  { at: 4, label: "Hoàn tất", title: "Các đợt thanh toán", icon: Wallet },
+] as const;
+const LAST = VIEWS.length - 1;
+const viewOf = (step: number) => (step <= 1 ? 0 : step === 2 ? 1 : step === 3 ? 2 : 3);
 
 /** Chữ giữ chỗ ở bảng soát lại (bước Kiểm tra) — hiện nhạt. */
 const EMPTY_REVIEW = new Set(["Chưa có tên", "Chưa chọn", "Không có", "Chưa chọn ngày", "Chưa đặt giờ", "Chưa có", "Chưa phân công", "Chưa chia đợt"]);
@@ -73,40 +84,56 @@ export default function NewContractFormV2(props: NewContractFormProps) {
   const f = useNewContractForm(props);
   const {
     templates, services, packages, roster, crewRoles, recentClients, bank,
-    step, setStep, canNext, phoneOk, clientOk, clientName, clientPhone, selectedService, shootType, lines, total,
+    step, setStep, phoneOk, clientOk, clientName, clientPhone, selectedService, shootType, lines, total,
     eventDate, startTime, endTime, location, picked, instalments, saving, err, create,
   } = f;
 
-  /* ── Tóm tắt từng bước (thanh bước + tóm tắt) ───────────────────────────── */
-  const stepNote = [
-    selectedService?.name || SHOOT_TYPE_LABEL[shootType],
-    clientName.trim() || (clientPhone ? fmtPhone(clientPhone) : ""),
-    lines.length ? `${lines.length} hạng mục · ${vndShort(total)}` : "",
-    eventDate ? [fmtDate(eventDate), picked.length ? `${picked.length} người` : null].filter(Boolean).join(" · ") : "",
-    instalments.length ? `${instalments.length} đợt · cọc ${vndShort(instalments[0]?.amount || 0)}` : "",
-    "Soát lại rồi tạo",
-  ];
+  const view = viewOf(step);
+  const canNext = view === 0 ? clientOk : view === 1 ? lines.length > 0 : true;
+  // Quay lại sửa một chỗ rồi thì nhảy thẳng về màn đã tới, khỏi bấm "Tiếp" từng màn.
+  const [reached, setReached] = useState(view);
+  if (view > reached) setReached(view);
+  const canOpen = (i: number) => i <= view || (i <= reached && clientOk && (i < 2 || lines.length > 0));
+  // Sang màn khác thì về đầu trang — nút "Tiếp" trên điện thoại nằm ở cuối màn.
+  const lastView = useRef(view);
+  useEffect(() => {
+    if (lastView.current === view) return;
+    lastView.current = view;
+    window.scrollTo({ top: 0 });
+  }, [view]);
+  const [pickOld, setPickOld] = useState(false);
 
-  /* Bước hiện tại chưa đủ để đi tiếp → nói rõ thiếu gì (nút chính đang mờ). */
+  /* Chưa đủ để đi tiếp → nói rõ thiếu gì (nút chính đang mờ). */
   const blockReason = canNext
     ? null
-    : step === 1
-      ? "Nhập số điện thoại đủ 10 số để đi tiếp."
-      : step === 2
-        ? "Chọn một gói (hoặc nhập gói riêng) để đi tiếp."
-        : null;
+    : view === 0
+      ? f.clientPasscode && !f.passcodeOk
+        ? "Mã số mở hợp đồng phải đủ 6–12 chữ số."
+        : "Nhập SĐT khách đủ 10 số. Khách không có SĐT thì đặt mã số ở “Thông tin thêm”."
+      : "Chọn một gói (hoặc nhập gói riêng) để đi tiếp.";
+
+  /* Dòng phụ của khối thu gọn: đã nhập gì thì nói, chưa thì gợi ý bên trong có gì. */
+  const extraNote =
+    [
+      f.clientEmail.trim(),
+      f.brideName.trim() && `Cô dâu ${f.brideName.trim()}`,
+      f.groomName.trim() && `Chú rể ${f.groomName.trim()}`,
+      f.clientPasscode && `Mã số ${f.clientPasscode}`,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "Email, cô dâu & chú rể, mã số cho khách không có SĐT";
 
   const marginKey: Tone = total <= 0 ? "gray" : f.marginPct < 45 ? "red" : f.marginPct < 60 ? "amber" : "green";
   const deposit = instalments[0]?.amount ?? 0;
 
-  const goNext = () => setStep((s) => s + 1);
-  const goBack = () => setStep((s) => s - 1);
+  const goNext = () => setStep(VIEWS[view + 1].at);
+  const goBack = () => setStep(VIEWS[view - 1].at);
 
   /* ── Nút chính: một chỗ, đặt ở thẻ tóm tắt (máy tính) và thanh đáy (điện thoại) ── */
   const primary = (compact: boolean) =>
-    step < LAST ? (
+    view < LAST ? (
       <button type="button" className={btn("primary", compact ? "md" : "lg", compact ? "" : "w-full")} onClick={goNext} disabled={!canNext}>
-        {compact ? "Tiếp tục" : `Tiếp: ${STEPS[step + 1].label}`} <ArrowRight size={17} />
+        {compact ? "Tiếp tục" : `Tiếp: ${VIEWS[view + 1].label}`} <ArrowRight size={17} />
       </button>
     ) : (
       <button type="button" className={btn("primary", compact ? "md" : "lg", compact ? "" : "w-full")} onClick={() => create("send")} disabled={!!saving}>
@@ -195,56 +222,32 @@ export default function NewContractFormV2(props: NewContractFormProps) {
       </Callout>
     ) : null;
 
+  const quickCallout = f.quick ? (
+              <Callout
+                tone={f.quick.missing.length ? "amber" : "green"}
+                icon={Sparkles}
+                title={`${f.quick.source === "ai" ? "AI đã điền sẵn hợp đồng" : "Đã điền sẵn hợp đồng"} — kiểm tra kỹ trước khi gửi khách.`}
+              >
+                {f.quick.missing.length > 0 ? (
+                  <p>Còn thiếu: <b style={{ color: "var(--tx)" }}>{f.quick.missing.join(", ")}</b>. Bấm vào dòng tương ứng bên dưới để bổ sung.</p>
+                ) : (
+                  <p>Đủ các thông tin chính. Bấm vào dòng bất kỳ để sửa.</p>
+                )}
+                {f.quick.source === "rules" && (
+                  <p className="mt-0.5 text-[12px]" style={{ color: "var(--tx3)" }}>
+                    Đang dùng bộ đọc cơ bản (chưa cấu hình AI hoặc AI không phản hồi) — câu chữ càng rõ nhãn “Tên: …, SĐT: …” càng chính xác.
+                  </p>
+                )}
+              </Callout>
+            ) : null;
+
   /* ═══ Nội dung từng bước ═══════════════════════════════════════════════════ */
   const stepBody = (() => {
-    switch (step) {
-      /* ── 1 · Loại dịch vụ ─────────────────────────────────────────────── */
+    switch (view) {
+      /* ── 1 · Khách & dịch vụ ──────────────────────────────────────────── */
       case 0:
         return (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field
-              label="Loại dịch vụ"
-              htmlFor="nc2-shoot"
-              hint={<>Nhóm <b>{CONTRACT_KIND_LABEL[contractKind(shootType)]}</b> — hạng mục gợi ý và việc cần làm đổi theo nhóm này.</>}
-            >
-              <select id="nc2-shoot" className={inputCls} value={shootType} onChange={(e) => f.setShootType(e.target.value as ShootType)}>
-                {(Object.keys(f.nhomDichVu) as ContractKind[]).map((k) => (
-                  <optgroup key={k} label={CONTRACT_KIND_LABEL[k]}>
-                    {f.nhomDichVu[k].map((t) => (
-                      <option key={t} value={t}>{SHOOT_TYPE_LABEL[t]}</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </Field>
-            {services.length > 0 && (
-              <Field label="Điều khoản áp dụng" htmlFor="nc2-svc" hint="Quyết định điều khoản in vào hợp đồng và bảng giá hiện ở bước Gói dịch vụ.">
-                <select id="nc2-svc" className={inputCls} value={f.serviceId} onChange={(e) => f.changeService(e.target.value)}>
-                  {services.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </Field>
-            )}
-            {templates.length > 0 && (
-              <Field label="Tạo từ mẫu hợp đồng" htmlFor="nc2-tpl" hint="Kéo sẵn hạng mục của mẫu vào hợp đồng." className="sm:col-span-2">
-                <select id="nc2-tpl" className={inputCls} value={f.templateId} onChange={(e) => f.pickTemplate(e.target.value)}>
-                  <option value="">— Không dùng mẫu —</option>
-                  {templates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.contract_template_items?.length || 0} hạng mục)
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-          </div>
-        );
-
-      /* ── 2 · Khách hàng ───────────────────────────────────────────────── */
-      case 1:
-        return (
-          <Stack gap={18}>
+          <Stack gap={20}>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Tên khách hàng" htmlFor="nc2-name">
                 <input id="nc2-name" className={inputCls} placeholder="Nguyễn Văn A" value={clientName} onChange={(e) => f.setClientName(e.target.value)} />
@@ -253,7 +256,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                 label="Số điện thoại"
                 htmlFor="nc2-phone"
                 error={clientPhone && !phoneOk ? "SĐT phải đủ 10 số — khách dùng chính số này làm mật khẩu mở cổng hợp đồng." : undefined}
-                hint="Khách dùng số này để mở cổng hợp đồng. Khách không dùng điện thoại thì để trống và đặt mã số bên dưới."
+                hint="Khách dùng số này để mở cổng hợp đồng."
               >
                 <input
                   id="nc2-phone"
@@ -267,60 +270,14 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                   onChange={(e) => f.setClientPhone(e.target.value)}
                 />
               </Field>
-              <Field label="Email" htmlFor="nc2-email" hint="Có email thì khách nhận thêm thông báo qua email (song song Zalo).">
-                <input id="nc2-email" className={inputCls} type="email" placeholder="Không bắt buộc" value={f.clientEmail} onChange={(e) => f.setClientEmail(e.target.value)} />
-              </Field>
-              <Field
-                label="Mã số mở hợp đồng"
-                htmlFor="nc2-pass"
-                error={f.clientPasscode && !f.passcodeOk ? "Mã số gồm 6–12 chữ số." : undefined}
-                hint="Cho khách không dùng điện thoại: khách nhập mã này thay SĐT."
-              >
-                <div className="flex gap-2">
-                  <input
-                    id="nc2-pass"
-                    className={`${inputCls} min-w-0 flex-1`}
-                    inputMode="numeric"
-                    maxLength={12}
-                    placeholder="Không bắt buộc"
-                    value={f.clientPasscode}
-                    onChange={(e) => f.setClientPasscode(e.target.value.replace(/\D/g, ""))}
-                  />
-                  <button type="button" className={btn("secondary")} onClick={f.genPasscode}>Tạo mã</button>
-                </div>
-              </Field>
-            </div>
-            {/* Đám cưới: một hợp đồng cho cả hai nhà — không bắt buộc. */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {([
-                ["Cô dâu", "nc2-bride", "Nguyễn Thu Lan", f.brideName, f.setBrideName, f.bridePhone, f.setBridePhone, f.brideAddress, f.setBrideAddress],
-                ["Chú rể", "nc2-groom", "Trần Minh Khang", f.groomName, f.setGroomName, f.groomPhone, f.setGroomPhone, f.groomAddress, f.setGroomAddress],
-              ] as const).map(([title, id, ph, name, setName, phone, setPhone, addr, setAddr]) => (
-                <fieldset key={id} className="grid gap-3 rounded-[12px] p-3.5" style={{ border: "1px solid var(--bd)" }}>
-                  <legend className="px-1 text-[13px] font-semibold">
-                    {title} <span className="font-normal" style={{ color: "var(--tx3)" }}>· không bắt buộc</span>
-                  </legend>
-                  <Field label="Họ tên" htmlFor={`${id}-name`}>
-                    <input id={`${id}-name`} className={inputCls} placeholder={ph} value={name} onChange={(e) => setName(e.target.value)} />
-                  </Field>
-                  <Field label="Số điện thoại" htmlFor={`${id}-phone`}>
-                    <input id={`${id}-phone`} className={inputCls} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-                  </Field>
-                  <Field label="Địa chỉ" htmlFor={`${id}-addr`}>
-                    <input id={`${id}-addr`} className={inputCls} value={addr} onChange={(e) => setAddr(e.target.value)} />
-                  </Field>
-                </fieldset>
-              ))}
             </div>
             {returningCallout}
-
-            {recentClients.length > 0 && (
+            {recentClients.length > 0 && pickOld && (
               <div>
-                <SubHead title="Hoặc chọn khách cũ" aside={`${recentClients.length} khách gần đây`} />
                 <SearchInput value={f.clientQuery} onChange={f.setClientQuery} placeholder="Tìm theo tên hoặc số điện thoại…" className="mb-2.5" />
                 {f.filteredClients.length === 0 ? (
                   <p className="rounded-[12px] px-3.5 py-3 text-[13px]" style={{ background: "var(--sf2)", color: "var(--tx3)" }}>
-                    Không có khách cũ nào khớp “{f.clientQuery}” — cứ gõ thẳng vào hai ô trên.
+                    Không có khách cũ nào khớp “{f.clientQuery}” — gõ thẳng vào hai ô trên.
                   </p>
                 ) : (
                   <RowList>
@@ -330,7 +287,10 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                         <button
                           key={`${c.phone}-${c.name}`}
                           type="button"
-                          onClick={() => f.pickClient(c)}
+                          onClick={() => {
+                            f.pickClient(c);
+                            setPickOld(false);
+                          }}
                           aria-pressed={on}
                           className="flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--sf2)]"
                           style={on ? { background: "color-mix(in srgb, var(--ac) 6%, var(--sf))" } : undefined}
@@ -352,11 +312,97 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                 )}
               </div>
             )}
+            <div className="grid gap-4 border-t pt-5 sm:grid-cols-2" style={{ borderColor: "var(--bd2)" }}>
+            <Field
+              label="Loại dịch vụ"
+              htmlFor="nc2-shoot"
+                          >
+              <select id="nc2-shoot" className={inputCls} value={shootType} onChange={(e) => f.setShootType(e.target.value as ShootType)}>
+                {(Object.keys(f.nhomDichVu) as ContractKind[]).map((k) => (
+                  <optgroup key={k} label={CONTRACT_KIND_LABEL[k]}>
+                    {f.nhomDichVu[k].map((t) => (
+                      <option key={t} value={t}>{SHOOT_TYPE_LABEL[t]}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            {services.length > 0 && (
+              <Field label="Điều khoản áp dụng" htmlFor="nc2-svc" hint="Quyết định điều khoản in trên hợp đồng và bảng giá ở màn sau.">
+                <select id="nc2-svc" className={inputCls} value={f.serviceId} onChange={(e) => f.changeService(e.target.value)}>
+                  {services.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {templates.length > 0 && (
+              <Field label="Tạo từ mẫu hợp đồng" htmlFor="nc2-tpl" hint="Kéo sẵn hạng mục của mẫu vào hợp đồng." className="sm:col-span-2">
+                <select id="nc2-tpl" className={inputCls} value={f.templateId} onChange={(e) => f.pickTemplate(e.target.value)}>
+                  <option value="">— Không dùng mẫu —</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.contract_template_items?.length || 0} hạng mục)
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            </div>
+            <Fold title="Thông tin thêm" note={extraNote} force={!!f.clientPasscode && !f.passcodeOk}>
+              <Stack gap={18}>
+                <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Email" htmlFor="nc2-email">
+                <input id="nc2-email" className={inputCls} type="email" placeholder="Không bắt buộc" value={f.clientEmail} onChange={(e) => f.setClientEmail(e.target.value)} />
+              </Field>
+              <Field
+                label="Mã số mở hợp đồng"
+                htmlFor="nc2-pass"
+                error={f.clientPasscode && !f.passcodeOk ? "Mã số gồm 6–12 chữ số." : undefined}
+                hint="Cho khách không dùng điện thoại: khách nhập mã này thay SĐT."
+              >
+                <div className="flex gap-2">
+                  <input
+                    id="nc2-pass"
+                    className={`${inputCls} min-w-0 flex-1`}
+                    inputMode="numeric"
+                    maxLength={12}
+                    placeholder="Không bắt buộc"
+                    value={f.clientPasscode}
+                    onChange={(e) => f.setClientPasscode(e.target.value.replace(/\D/g, ""))}
+                  />
+                  <button type="button" className={btn("secondary")} onClick={f.genPasscode}>Tạo mã</button>
+                </div>
+              </Field>
+                </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {([
+                ["Cô dâu", "nc2-bride", "Nguyễn Thu Lan", f.brideName, f.setBrideName, f.bridePhone, f.setBridePhone, f.brideAddress, f.setBrideAddress],
+                ["Chú rể", "nc2-groom", "Trần Minh Khang", f.groomName, f.setGroomName, f.groomPhone, f.setGroomPhone, f.groomAddress, f.setGroomAddress],
+              ] as const).map(([title, id, ph, name, setName, phone, setPhone, addr, setAddr]) => (
+                <fieldset key={id} className="grid gap-3 rounded-[12px] p-3.5" style={{ border: "1px solid var(--bd)" }}>
+                  <legend className="px-1 text-[13px] font-semibold">
+                    {title} <span className="font-normal" style={{ color: "var(--tx3)" }}>· không bắt buộc</span>
+                  </legend>
+                  <Field label="Họ tên" htmlFor={`${id}-name`}>
+                    <input id={`${id}-name`} className={inputCls} placeholder={ph} value={name} onChange={(e) => setName(e.target.value)} />
+                  </Field>
+                  <Field label="Số điện thoại" htmlFor={`${id}-phone`}>
+                    <input id={`${id}-phone`} className={inputCls} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                  </Field>
+                  <Field label="Địa chỉ" htmlFor={`${id}-addr`}>
+                    <input id={`${id}-addr`} className={inputCls} value={addr} onChange={(e) => setAddr(e.target.value)} />
+                  </Field>
+                </fieldset>
+              ))}
+            </div>
+              </Stack>
+            </Fold>
           </Stack>
         );
 
-      /* ── 3 · Gói dịch vụ ──────────────────────────────────────────────── */
-      case 2:
+      /* ── 2 · Gói dịch vụ ──────────────────────────────────────────────── */
+      case 1:
         return (
           <Stack gap={22}>
             {packages.length === 0 ? (
@@ -387,7 +433,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                       ) : f.pickedPkgIds.length ? (
                         `Đã chọn ${f.pickedPkgIds.length}`
                       ) : (
-                        "Tick bao nhiêu gói cũng được"
+                        "Chọn được nhiều gói, sửa được giá"
                       )
                     }
                   />
@@ -450,16 +496,13 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                       Còn {f.pickedPkgs.filter((p) => !f.visiblePackages.includes(p)).map((p) => p.name).join(", ")} đã chọn ở bảng giá khác — bấm “Xem tất cả” để thấy.
                     </p>
                   )}
-                  <p className="mt-2 text-[12.5px]" style={{ color: "var(--tx3)" }}>
-                    Khách lấy nhiều gói thì <b style={{ color: "var(--tx2)" }}>tick hết</b>. Đã thương lượng khác bảng giá? <b style={{ color: "var(--tx2)" }}>Sửa thẳng ô giá</b> — bảng giá gốc không đổi.
-                  </p>
                 </div>
               </>
             )}
 
             {/* Gói riêng — hạng mục gõ tay cho đúng hợp đồng này. */}
             <div>
-              <SubHead title="Gói riêng" aside="Không có trong bảng giá · chỉ dùng cho hợp đồng này" />
+              <SubHead title="Gói riêng" aside="Ngoài bảng giá, chỉ cho hợp đồng này" />
               <div className="grid gap-2">
                 {f.customLines.length > 0 && (
                   <RowList>
@@ -551,34 +594,20 @@ export default function NewContractFormV2(props: NewContractFormProps) {
               </div>
             )}
 
-            {lines.length > 0 && (
-              <div className="rounded-[12px] px-4 py-3" style={{ background: "var(--sf2)" }}>
-                {f.discount > 0 && (
-                  <div className="mb-1 flex items-baseline justify-between text-[13px]" style={{ color: "var(--tx2)" }}>
-                    <span>Tạm tính {vnd(f.subtotal)}</span>
-                    <span className="tnum" style={{ color: "var(--am)" }}>Giảm − {vnd(f.discount)}</span>
-                  </div>
-                )}
-                <div className="flex items-baseline justify-between">
-                  <span className="text-[13px] font-medium" style={{ color: "var(--tx2)" }}>{lines.length} hạng mục trong hợp đồng</span>
-                  <strong className="tnum text-[18px]" style={{ color: "var(--ac)", letterSpacing: "-.4px" }}>{vnd(total)}</strong>
-                </div>
-              </div>
-            )}
           </Stack>
         );
 
-      /* ── 4 · Lịch & nhân sự ───────────────────────────────────────────── */
-      case 3:
+      /* ── 3 · Lịch & nhân sự ───────────────────────────────────────────── */
+      case 2:
         return (
           <Stack gap={20}>
             <div>
-              <SubHead title="Ngày chính" aside="Tự đặt tên: Lễ nhà gái, Ngày cưới…" />
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                <Field label="Tên ngày" htmlFor="nc2-evlabel" className="col-span-2 sm:col-span-3">
-                  <input id="nc2-evlabel" className={inputCls} value={f.eventLabel} onChange={(e) => f.setEventLabel(e.target.value)} placeholder="Ngày chính" />
+              <SubHead title="Ngày chính" />
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-[minmax(0,1fr)_170px_110px_110px]">
+                <Field label="Tên ngày" htmlFor="nc2-evlabel" className="col-span-2 md:col-span-1">
+                  <input id="nc2-evlabel" className={inputCls} value={f.eventLabel} onChange={(e) => f.setEventLabel(e.target.value)} placeholder="VD: Lễ nhà gái" />
                 </Field>
-                <Field label="Ngày chụp" className="col-span-2 sm:col-span-1">
+                <Field label="Ngày chụp" className="col-span-2 md:col-span-1">
                   <DateInput value={eventDate} onChange={f.setEventDate} className={inputCls} />
                 </Field>
                 <Field label="Bắt đầu">
@@ -588,16 +617,15 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                   <TimeInput value={endTime} onChange={f.setEndTime} ariaLabel="Giờ kết thúc" placeholder="18:00" className={inputCls} />
                 </Field>
               </div>
-              <p className="mt-2 text-[12px]" style={{ color: "var(--tx3)" }}>
-                Giờ bắt đầu là giờ của hợp đồng; giờ kết thúc lưu thành ca của từng người được phân công bên dưới.
-              </p>
             </div>
+            <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Địa điểm" htmlFor="nc2-loc">
               <input id="nc2-loc" className={inputCls} value={location} onChange={(e) => f.setLocation(e.target.value)} placeholder="Nhà hàng, studio, ngoại cảnh…" />
             </Field>
             <Field label="Ghi chú cho ngày chính" htmlFor="nc2-evnote">
-              <textarea id="nc2-evnote" rows={2} className={inputCls} value={f.eventNote} onChange={(e) => f.setEventNote(e.target.value)} placeholder="VD: 6h makeup cô dâu, 9h rước dâu…" />
+              <textarea id="nc2-evnote" rows={1} className={inputCls} style={{ minHeight: 40 }} value={f.eventNote} onChange={(e) => f.setEventNote(e.target.value)} placeholder="VD: 6h makeup cô dâu, 9h rước dâu…" />
             </Field>
+            </div>
 
             {conflictCallout}
 
@@ -606,7 +634,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                 đồng: hiện trên Lịch, lịch thợ, Google Lịch, cổng khách — và
                 được dò trùng show như ngày chính. */}
             <div>
-              <SubHead title="Ngày phụ" aside={f.extraDays.length ? `${f.extraDays.length} ngày` : "Đám 2 ngày, thử đồ, đãi tiệc…"} />
+              <SubHead title="Ngày phụ" aside={f.extraDays.length ? `${f.extraDays.length} ngày` : "Đám hai ngày, thử đồ, đãi tiệc…"} />
               <div className="grid gap-2">
                 {f.extraDays.length > 0 && (
                   <RowList>
@@ -709,10 +737,10 @@ export default function NewContractFormV2(props: NewContractFormProps) {
           </Stack>
         );
 
-      /* ── 5 · Thanh toán ───────────────────────────────────────────────── */
-      case 4:
+      /* ── 4 · Thanh toán ───────────────────────────────────────────────── */
+      default:
         return (
-          <Stack gap={20}>
+          <Stack gap={16}>
             <div className="grid gap-2">
               {instalments.length > 0 && (
                 <RowList>
@@ -755,9 +783,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                 <Plus size={16} /> Thêm đợt thanh toán
               </AddRowButton>
               {instalments.length > 1 && total > 0 && (
-                <p className="text-[12px]" style={{ color: "var(--tx3)" }}>
-                  Sửa tiền cọc (hoặc đợt bất kỳ ở trên) thì <b style={{ color: "var(--tx2)" }}>đợt cuối tự đổi</b> cho khớp tổng {vnd(total)}. Đổi gói / giảm giá thì cọc <b style={{ color: "var(--tx2)" }}>tự tính lại</b>{f.depositPercent > 0 ? ` theo ${f.depositPercent}% tổng` : ""} và đợt cuối nhận phần còn lại.
-                </p>
+                <p className="text-[12px]" style={{ color: "var(--tx3)" }}>Sửa một đợt thì đợt cuối tự bù cho khớp tổng {vnd(total)}.</p>
               )}
             </div>
 
@@ -768,52 +794,23 @@ export default function NewContractFormV2(props: NewContractFormProps) {
               </Callout>
             )}
 
-            <div>
-              <SubHead title="Hình thức nhận tiền" />
-              <div className="flex items-start gap-3 rounded-[12px] px-4 py-3" style={{ background: "var(--sf2)" }}>
-                <Landmark size={18} style={{ flex: "none", color: "var(--ac)", marginTop: 1 }} />
-                <p className="text-[13px] leading-relaxed" style={{ color: "var(--tx2)" }}>
-                  {bank?.account ? (
-                    <>
-                      Khách quét mã VietQR hoặc chuyển vào <b style={{ color: "var(--tx)" }}>{[bank.name, bank.account, bank.holder].filter(Boolean).join(" · ")}</b>. Mã QR sinh sẵn theo từng đợt trong cổng khách.
-                    </>
-                  ) : (
-                    <>
-                      Chưa khai báo tài khoản nhận tiền — cổng khách sẽ không có mã QR. Khai báo trong{" "}
-                      <Link href="/dashboard/studio/pricing" className="font-semibold underline" style={{ color: "var(--ac)" }}>Gói &amp; bảng giá</Link>.
-                    </>
-                  )}
-                </p>
-              </div>
-            </div>
-          </Stack>
-        );
-
-      /* ── 6 · Kiểm tra ─────────────────────────────────────────────────── */
-      default:
-        return (
-          <Stack gap={20}>
-            {f.quick && (
-              <Callout
-                tone={f.quick.missing.length ? "amber" : "green"}
-                icon={Sparkles}
-                title={`${f.quick.source === "ai" ? "AI đã điền sẵn hợp đồng" : "Đã điền sẵn hợp đồng"} — kiểm tra kỹ trước khi gửi khách.`}
-              >
-                {f.quick.missing.length > 0 ? (
-                  <p>Còn thiếu: <b style={{ color: "var(--tx)" }}>{f.quick.missing.join(", ")}</b>. Bấm vào dòng tương ứng bên dưới để bổ sung.</p>
-                ) : (
-                  <p>Đủ các thông tin chính. Bấm vào dòng bất kỳ để sửa.</p>
-                )}
-                {f.quick.source === "rules" && (
-                  <p className="mt-0.5 text-[12px]" style={{ color: "var(--tx3)" }}>
-                    Đang dùng bộ đọc cơ bản (chưa cấu hình AI hoặc AI không phản hồi) — câu chữ càng rõ nhãn “Tên: …, SĐT: …” càng chính xác.
-                  </p>
-                )}
+            {bank?.account ? null : (
+              <Callout tone="amber" icon={Landmark}>
+                Chưa khai báo tài khoản nhận tiền nên khách sẽ không có mã QR. Khai báo trong{" "}
+                <Link href="/dashboard/studio/pricing" className="font-semibold underline" style={{ color: "var(--ac)" }}>Gói &amp; bảng giá</Link>.
               </Callout>
             )}
-            {conflictCallout}
-            {returningCallout}
+          </Stack>
+        );
+    }
+  })();
 
+  /* Màn cuối: soát lại + tuỳ chọn khi tạo (thu gọn). */
+  const reviewSection =
+    view === LAST ? (
+      <Section title="Kiểm tra lại" icon={ClipboardCheck} desc="Bấm vào dòng cần sửa.">
+        <Stack gap={16}>
+            {conflictCallout}
             <RowList>
               {([
                 [1, "Khách hàng", [clientName || "Chưa có tên", clientPhone].filter(Boolean).join(" · ")],
@@ -823,16 +820,14 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                 [0, "Dịch vụ", selectedService?.name || SHOOT_TYPE_LABEL[shootType]],
                 // Giá ở đây là giá ĐÃ SỬA (con số thật trong hợp đồng), không phải giá bảng giá.
                 [2, "Gói", f.pickedPkgs.length ? f.pickedPkgs.map((p) => `${p.name} · ${vnd(f.priceOf(p))}${f.priceEdited(p) ? " (đã sửa giá)" : ""}`).join(", ") : f.template ? `Mẫu: ${f.template.name}` : "Chưa chọn"],
-                [2, "Gói riêng", f.customPreview || "Không có"],
+                ...(f.customPreview ? [[2, "Gói riêng", f.customPreview] as [number, string, string]] : []),
                 ...(f.discount > 0 ? [[2, "Giảm giá", `− ${vnd(f.discount)}${f.discountMode === "pct" ? ` (${f.discountValue}%)` : ""}`] as [number, string, string]] : []),
-                [3, f.eventLabel.trim() || "Ngày chụp", eventDate ? `${fmtDow(eventDate)} · ${fmtDate(eventDate)}` : "Chưa chọn ngày"],
+                [3, f.eventLabel.trim() || "Ngày chụp", eventDate ? [fmtDow(eventDate), fmtDate(eventDate), [startTime, endTime].filter(Boolean).join(" – ")].filter(Boolean).join(" · ") : "Chưa chọn ngày"],
                 ...f.extraDays
                   .filter((d) => d.date)
                   .map((d) => [3, d.label.trim() || "Ngày phụ", `${fmtDow(d.date)} · ${fmtDate(d.date)}${d.time ? ` · ${d.time}` : ""}`] as [number, string, string]),
-                [3, "Khung giờ", startTime || endTime ? [startTime, endTime].filter(Boolean).join(" – ") : "Chưa đặt giờ"],
                 [3, "Địa điểm", location || "Chưa có"],
                 [3, "Nhân sự", picked.length ? picked.map((c) => c.name || c.phone).join(", ") : "Chưa phân công"],
-                [4, "Đợt thanh toán", instalments.length ? instalments.map((p) => `${p.label} ${vnd(p.amount)}`).join(" · ") : "Chưa chia đợt"],
               ] as [number, string, string][]).map(([goto, label, value], i) => {
                 // Chữ giữ chỗ (chưa nhập gì) thì nhạt đi — có dữ liệu thật thì đậm.
                 const empty = EMPTY_REVIEW.has(value);
@@ -854,15 +849,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
             </RowList>
 
             <div className="rounded-[12px] px-4 py-3.5" style={{ border: "1px solid var(--bd)" }}>
-              {lines.map((l, i) => (
-                <div key={i} className="flex justify-between gap-3 py-1 text-[13.5px]">
-                  <span className="min-w-0 truncate" style={{ color: "var(--tx2)" }}>{l.name}{l.qty > 1 ? ` ×${l.qty}` : ""}</span>
-                  <span className="tnum flex-none font-medium">{vnd(l.qty * l.unit_price)}</span>
-                </div>
-              ))}
-              <div className={lines.length ? "mt-2 border-t pt-2" : ""} style={{ borderColor: "var(--bd)" }}>
-                <SumRow label="Tổng hợp đồng" value={vnd(total)} strong />
-              </div>
+              <SumRow label="Tổng hợp đồng" value={vnd(total)} strong />
               <div className="mt-1.5 border-t border-dashed pt-1.5" style={{ borderColor: "var(--bd)" }}>
                 <SumRow label="Tiền công nhân sự" value={`− ${vnd(f.payroll)}`} />
                 <div className="flex items-center justify-between gap-3 py-1">
@@ -881,15 +868,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                 đây. Cân nhắc tăng giá hoặc bớt người trước khi gửi khách ký.
               </Callout>
             )}
-          </Stack>
-        );
-    }
-  })();
-
-  /* Khối "Tuỳ chọn khi tạo" — chỉ ở bước Kiểm tra, tách thành khối riêng cho gọn. */
-  const optionsSection =
-    step === LAST ? (
-      <Section title="Tuỳ chọn khi tạo" desc="Không bắt buộc — để trống thì dùng mặc định." icon={Pencil}>
+        <Fold title="Tuỳ chọn khi tạo" note="Tên hợp đồng, ghi chú, checklist, album. Để trống thì dùng mặc định.">
         <Stack gap={16}>
           <Field label="Tên hợp đồng" htmlFor="nc2-title" hint="Để trống thì tự đặt theo dịch vụ và ngày chụp.">
             <input id="nc2-title" className={inputCls} placeholder={f.autoTitle} value={f.title} onChange={(e) => f.setTitle(e.target.value)} />
@@ -945,101 +924,47 @@ export default function NewContractFormV2(props: NewContractFormProps) {
               />
             </Field>
           )}
-          <Callout tone="brand" icon={Send}>
-            Bấm “Tạo &amp; gửi khách ký” sẽ tạo hợp đồng rồi mở thẳng tab gửi khách: chép link cổng, gửi Zalo/Messenger/email. Khách mở link bằng số điện
-            thoại của mình, ký điện tử và thấy mã QR chuyển cọc.
-          </Callout>
+        </Stack>
+        </Fold>
         </Stack>
       </Section>
     ) : null;
 
-  /* ═══ Thanh bước dọc (màn rộng) ═══════════════════════════════════════════ */
-  const stepRail = (
-    <nav aria-label="Các bước tạo hợp đồng" className="v2-card p-2">
-      <ol>
-        {STEPS.map((s, i) => {
-          const done = i < step;
-          const current = i === step;
-          const reachable = i <= step;
+  /* ═══ Thanh bước ngang ════════════════════════════════════════════════════ */
+  const stepBar = (
+    <nav aria-label="Các bước tạo hợp đồng" className="v2-card flex items-center gap-2 px-3 py-2">
+      <ol className="flex min-w-0 flex-1 items-center gap-1">
+        {VIEWS.map((v, i) => {
+          const current = i === view;
+          const done = !current && i <= reached;
           return (
-            <li key={s.label} className="relative">
-              {i < LAST && (
-                <span
-                  aria-hidden
-                  className="absolute left-[25px] top-[42px] w-[2px] rounded-full"
-                  style={{ bottom: -6, background: i < step ? "var(--ac)" : "var(--bd2)" }}
-                />
-              )}
+            <li key={v.label} className={current ? "min-w-0 flex-1 md:flex-none" : "flex-none"}>
               <button
                 type="button"
-                onClick={() => reachable && setStep(i)}
-                disabled={!reachable}
+                onClick={() => canOpen(i) && setStep(v.at)}
+                disabled={!canOpen(i)}
+                aria-label={`Bước ${i + 1}: ${v.label}`}
                 aria-current={current ? "step" : undefined}
-                className="flex w-full items-start gap-3 rounded-[11px] px-2.5 py-2.5 text-left transition-colors enabled:hover:bg-[var(--sf2)] disabled:cursor-default"
-                style={current ? { background: "var(--acS)" } : undefined}
+                className="flex h-10 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[13.5px] transition-colors enabled:hover:bg-[var(--sf2)] disabled:cursor-default"
+                style={current ? { background: "var(--acS)", color: "var(--ac)", fontWeight: 650 } : { color: canOpen(i) ? "var(--tx)" : "var(--tx3)", fontWeight: 550 }}
               >
                 <span
-                  className="tnum relative z-[1] flex h-[28px] w-[28px] flex-none items-center justify-center rounded-full text-[12.5px] font-bold"
-                  style={
-                    done
-                      ? { background: "var(--ac)", color: "#fff" }
-                      : current
-                        ? { background: "var(--ac)", color: "#fff", boxShadow: "0 0 0 4px var(--acM)" }
-                        : { background: "var(--sf)", color: "var(--tx3)", border: "1.5px solid var(--bd)" }
-                  }
+                  className="tnum flex h-6 w-6 flex-none items-center justify-center rounded-full text-[12px] font-bold"
+                  style={current || done ? { background: "var(--ac)", color: "#fff" } : { border: "1.5px solid var(--bd)", color: "var(--tx3)" }}
                 >
-                  {done ? <Check size={15} strokeWidth={3} /> : i + 1}
+                  {done ? <Check size={13} strokeWidth={3} /> : i + 1}
                 </span>
-                <span className="min-w-0 flex-1 pt-[3px]">
-                  <span className="block text-[13.5px]" style={{ color: current ? "var(--ac)" : reachable ? "var(--tx)" : "var(--tx3)", fontWeight: current ? 650 : 550 }}>
-                    {s.label}
-                  </span>
-                  {reachable && stepNote[i] && i !== LAST ? (
-                    <span className="mt-0.5 block truncate text-[12px]" style={{ color: "var(--tx3)" }}>{stepNote[i]}</span>
-                  ) : null}
-                </span>
+                <span className={current ? "truncate" : "hidden whitespace-nowrap md:inline"}>{v.label}</span>
               </button>
             </li>
           );
         })}
       </ol>
-      <div className="mt-1.5 border-t px-1 pt-1.5" style={{ borderColor: "var(--bd2)" }}>
-        <Link href="/dashboard/studio/contracts" className={btn("ghost", "sm", "w-full justify-start")}>
-          <X size={15} /> Huỷ, về danh sách
-        </Link>
-      </div>
+      <Menu
+        label="Thao tác khác"
+        items={[saveDraftItem, "divider", { label: "Huỷ, về danh sách", icon: X, href: "/dashboard/studio/contracts" }]}
+      />
     </nav>
-  );
-
-  /* ═══ Dải tiến độ gọn (màn hẹp) ═══════════════════════════════════════════ */
-  const stepBar = (
-    <div className="v2-card px-4 pb-3 pt-3">
-      <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 truncate text-[14px] font-semibold">
-          <span className="tnum mr-1.5 font-medium" style={{ color: "var(--tx3)" }}>Bước {step + 1}/{STEPS.length}</span>
-          {STEPS[step].label}
-        </p>
-        <Menu
-          label="Thao tác khác"
-          items={[saveDraftItem, "divider", { label: "Huỷ, về danh sách", icon: X, href: "/dashboard/studio/contracts" }]}
-        />
-      </div>
-      <div className="mt-2 flex gap-1.5">
-        {STEPS.map((s, i) => (
-          <button
-            key={s.label}
-            type="button"
-            onClick={() => i <= step && setStep(i)}
-            disabled={i > step}
-            aria-label={`Bước ${i + 1}: ${s.label}`}
-            aria-current={i === step ? "step" : undefined}
-            className="flex h-4 flex-1 items-center disabled:cursor-default"
-          >
-            <span className="h-[5px] w-full rounded-full" style={{ background: i <= step ? "var(--ac)" : "var(--bd2)", opacity: i < step ? 0.55 : 1 }} />
-          </button>
-        ))}
-      </div>
-    </div>
   );
 
   /* ═══ Thẻ tóm tắt (máy tính) ══════════════════════════════════════════════ */
@@ -1048,7 +973,6 @@ export default function NewContractFormV2(props: NewContractFormProps) {
     <aside className="v2-card overflow-hidden" aria-label="Tóm tắt hợp đồng">
       <div className="flex items-center gap-2 px-5 pb-3 pt-4">
         <h3 className="flex-1 text-[15px] font-semibold">Tóm tắt</h3>
-        <Badge tone="gray">Nháp</Badge>
       </div>
 
       <div className="px-5 pb-3">
@@ -1074,10 +998,10 @@ export default function NewContractFormV2(props: NewContractFormProps) {
           ["Ngày chụp", eventDate ? `${fmtDow(eventDate)} · ${fmtDate(eventDate)}${startTime ? ` · ${startTime}` : ""}` : null],
           ["Địa điểm", location.trim() || null],
           ["Nhân sự", picked.length ? `${picked.length} người` : null],
-        ].map(([k, v]) => (
+        ].filter(([, v]) => v).map(([k, v]) => (
           <div key={k} className="flex gap-3">
             <dt className="w-[74px] flex-none" style={{ color: "var(--tx3)" }}>{k}</dt>
-            <dd className="min-w-0 flex-1 truncate text-right" style={{ color: v ? "var(--tx)" : "var(--tx3)", fontWeight: v ? 500 : 400 }}>{v || "—"}</dd>
+            <dd className="min-w-0 flex-1 truncate text-right" style={{ fontWeight: 500 }}>{v}</dd>
           </div>
         ))}
       </dl>
@@ -1118,7 +1042,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
           </p>
         ) : null}
         <div className="mt-2 grid grid-cols-2 gap-2">
-          <button type="button" className={btn("secondary", "md", "w-full")} onClick={goBack} disabled={step === 0}>
+          <button type="button" className={btn("secondary", "md", "w-full")} onClick={goBack} disabled={view === 0}>
             <ArrowLeft size={16} /> Quay lại
           </button>
           <button
@@ -1136,17 +1060,14 @@ export default function NewContractFormV2(props: NewContractFormProps) {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1240px]">
+    <div className="mx-auto w-full max-w-[1140px]">
       <HideCreateFab />
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px] min-[1360px]:grid-cols-[208px_minmax(0,1fr)_300px]">
-        {/* Trái — thanh bước dọc (chỉ màn rộng) */}
-        <div className="sticky top-[80px] hidden min-[1360px]:block">{stepRail}</div>
-
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
         {/* Giữa — nội dung bước */}
         <Stack gap={16} className="min-w-0">
-          <div className="min-[1360px]:hidden">{stepBar}</div>
+          {stepBar}
 
-          {step === 0 && (
+          {view === 0 && (
             <QuickContractBoxV2
               context={f.quickContext}
               onApply={f.applyQuick}
@@ -1161,7 +1082,19 @@ export default function NewContractFormV2(props: NewContractFormProps) {
             </Callout>
           )}
 
-          <Section title={STEPS[step].title} desc={STEPS[step].hint} icon={STEPS[step].icon}>
+          {view === LAST && f.quick ? quickCallout : null}
+
+          <Section
+            title={VIEWS[view].title}
+            icon={VIEWS[view].icon}
+            actions={
+              view === 0 && recentClients.length > 0 ? (
+                <button type="button" className={btn("secondary", "sm")} onClick={() => setPickOld((v) => !v)} aria-expanded={pickOld}>
+                  <History size={15} /> Chọn khách cũ
+                </button>
+              ) : null
+            }
+          >
             {stepBody}
             {blockReason ? (
               <p className="mt-4 flex items-start gap-1.5 text-[12.5px] xl:hidden" style={{ color: "var(--tx3)" }}>
@@ -1170,7 +1103,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
             ) : null}
           </Section>
 
-          {optionsSection}
+          {reviewSection}
         </Stack>
 
         {/* Phải — tóm tắt ghim (máy tính) */}
@@ -1179,7 +1112,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
 
       {/* Điện thoại — thanh ghim đáy */}
       <MobileActionBar>
-        {step > 0 ? (
+        {view > 0 ? (
           <button type="button" onClick={goBack} aria-label="Quay lại bước trước" className={iconBtn()} style={{ border: "1px solid var(--bd)" }}>
             <ArrowLeft size={18} />
           </button>
@@ -1189,7 +1122,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
             {total > 0 ? vnd(total) : "Chưa có giá"}
           </p>
           <p className="tnum truncate text-[11.5px]" style={{ color: "var(--tx3)" }}>
-            {deposit > 0 ? `Cọc ${vnd(deposit)}` : `Bước ${step + 1}/${STEPS.length} · ${STEPS[step].label}`}
+            {deposit > 0 ? `Cọc ${vnd(deposit)}` : `Bước ${view + 1}/${VIEWS.length}`}
           </p>
         </div>
         {primary(true)}

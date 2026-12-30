@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { MoreHorizontal, Search, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, MoreHorizontal, Search, X, type LucideIcon } from "lucide-react";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 
 /* Phần CÓ TƯƠNG TÁC của bộ khối giao diện mới — xem ./kit.tsx cho luật chung. */
@@ -489,5 +489,38 @@ export function Modal({
       </div>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * Khối thu gọn cho phần ÍT DÙNG của một màn: một dòng tên + gợi ý bên trong có gì,
+ * bấm mới mở. `force` = bắt buộc mở (vd ô bên trong đang báo lỗi).
+ */
+export function Fold({
+  title,
+  note,
+  children,
+  force = false,
+  className = "",
+}: {
+  title: React.ReactNode;
+  note?: React.ReactNode;
+  children: React.ReactNode;
+  force?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const show = open || force;
+  return (
+    <div className={`min-w-0 rounded-[12px] ${className}`} style={{ border: "1px solid var(--bd)", background: "var(--sf)" }}>
+      <button type="button" onClick={() => setOpen(!show)} aria-expanded={show} className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-semibold">{title}</span>
+          {note ? <span className="block text-[12.5px]" style={{ color: "var(--tx3)" }}>{note}</span> : null}
+        </span>
+        <ChevronDown size={16} className={`flex-none transition-transform ${show ? "rotate-180" : ""}`} style={{ color: "var(--tx3)" }} />
+      </button>
+      {show ? <div className="px-4 pb-4 pt-3" style={{ borderTop: "1px solid var(--bd2)" }}>{children}</div> : null}
+    </div>
   );
 }

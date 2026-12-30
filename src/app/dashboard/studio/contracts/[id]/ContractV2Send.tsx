@@ -28,7 +28,27 @@ export default function ContractV2Send({ ctx }: { ctx: V2Ctx }) {
 
   return (
     <>
-      <Section title="Gửi hợp đồng cho khách" icon={Send} desc="Khách xem hợp đồng, lịch, ảnh và thanh toán trên cổng riêng. Mật khẩu là số điện thoại của khách (hoặc mã số mở hợp đồng). Khách không dùng điện thoại thì gửi qua email.">
+      {ed.openRequests.length > 0 && (
+        <Section id="v2-requests" title={`Khách yêu cầu chỉnh sửa (${ed.openRequests.length})`} icon={MessageSquareWarning} desc="Sửa xong thì bấm “Đã xử lý”." flush>
+          <ul>
+            {ed.openRequests.map((r) => (
+              <li key={r.id} className="flex items-start gap-3 px-4 py-3.5 sm:px-5" style={{ borderBottom: "1px solid var(--bd2)" }}>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px]">{r.message}</p>
+                  <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--tx3)" }}>
+                    {fmtDateTime(r.created_at)}
+                  </p>
+                </div>
+                <button type="button" className={btn("secondary", "sm", "flex-none")} onClick={() => ed.resolveRequest(r.id)}>
+                  <Check size={15} /> Đã xử lý
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      <Section title="Gửi hợp đồng cho khách" icon={Send} desc="Khách mở link bằng số điện thoại của mình (hoặc mã số mở hợp đồng).">
         <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <SendOptions ed={ed} />
           <div className="flex flex-col gap-3 rounded-[14px] p-4" style={{ background: "var(--sf2)" }}>
@@ -53,26 +73,6 @@ export default function ContractV2Send({ ctx }: { ctx: V2Ctx }) {
       </Section>
 
       <Signatures ctx={ctx} />
-
-      {ed.openRequests.length > 0 && (
-        <Section id="v2-requests" title={`Khách yêu cầu chỉnh sửa (${ed.openRequests.length})`} icon={MessageSquareWarning} desc="Sửa xong thì bấm “Đã xử lý”." flush>
-          <ul>
-            {ed.openRequests.map((r) => (
-              <li key={r.id} className="flex items-start gap-3 px-4 py-3.5 sm:px-5" style={{ borderBottom: "1px solid var(--bd2)" }}>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[14px]">{r.message}</p>
-                  <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--tx3)" }}>
-                    {fmtDateTime(r.created_at)}
-                  </p>
-                </div>
-                <button type="button" className={btn("secondary", "sm", "flex-none")} onClick={() => ed.resolveRequest(r.id)}>
-                  <Check size={15} /> Đã xử lý
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
 
       <IntakeSection ctx={ctx} wedding={intakeIsWedding(contract.shoot_type, services.find((s) => s.id === f.service_id)?.name)} studioHost={studioHost} />
 
