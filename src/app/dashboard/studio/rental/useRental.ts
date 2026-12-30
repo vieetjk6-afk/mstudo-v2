@@ -21,6 +21,11 @@ export const ORDER_STATUSES: RentalOrderStatus[] = ["booked", "picked_up", "retu
 /** Orders in these statuses still hold physical stock (item is "out"). */
 export const ACTIVE_ORDER_STATUSES: RentalOrderStatus[] = ["booked", "picked_up", "overdue"];
 
+/** Phần của một đơn cần cho việc xét trùng lịch. */
+export type RentalHold = Pick<RentalOrderWithItems, "status" | "pickup_date" | "return_date" | "client_name"> & {
+  items: { item_id: string | null; qty: number }[];
+};
+
 const todayISO = () => todayVN();
 
 /**
@@ -40,13 +45,43 @@ export function computeUnitsOut(orders: RentalOrderWithItems[]): Map<string, num
 }
 
 /** Số món còn của từng mẫu đang cho thuê được = số lượng − số đang bận. */
-function freeUnits(items: RentalItem[], busy: Map<string, number>): Map<string, number> {
+export function freeUnits(items: RentalItem[], busy: Map<string, number>): Map<string, number> {
   const m = new Map<string, number>();
   for (const it of items) {
     if (it.status !== "available") continue;
     m.set(it.id, Math.max(0, (it.quantity || 0) - (busy.get(it.id) ?? 0)));
   }
   return m;
+}
+
+/** Lý do một đơn mới chưa tạo được với ngày đang chọn (null = ổn). */
+export function rentalProblem(lines: { name: string; qty: number; max: number }[], pickup: string, ret: string): string | null {
+  if (pickup && ret && ret < pickup) return "Ngày trả đang trước ngày nhận.";
+  const short = lines.filter((l) => l.qty > l.max);
+  if (short.length === 0) return null;
+  return !pickup || !ret
+    ? `${short.map((l) => l.name).join(", ")} đang có đơn khác — chọn đủ ngày nhận và ngày trả để kiểm tra lịch.`
+    : `Không đủ món trong những ngày này: ${short.map((l) => `${l.name} (còn ${l.max})`).join(", ")}. Đổi ngày hoặc bỏ món.`;
+}
+
+/** Không chặn, nhưng studio cần tự kiểm tra: đơn trước có thể chưa trả kịp. */
+export function rentalWarning(
+  orders: RentalHold[],
+  lines: { item_id: string; name: string }[],
+  pickup: string,
+  ret: string
+): string | null {
+  return (
+    lines
+      .flatMap((l) => {
+        const o = uncertainHold(orders, l.item_id, requestSpan(pickup, ret), todayISO());
+        if (!o) return [];
+        return o.return_date
+          ? [`${l.name}: ${o.client_name} hẹn trả ${fmtDate(o.return_date)} nhưng chưa trả.`]
+          : [`${l.name}: đơn của ${o.client_name} nhận ${fmtDate(o.pickup_date)}, chưa hẹn ngày trả.`];
+      })
+      .join(" ") || null
+  );
 }
 
 /** An order is effectively overdue when its return date has passed & it isn't back. */
@@ -287,27 +322,8 @@ export function useOrderLines(
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
 
   const datesMissing = !pickup || !ret;
-  const short = lines.filter((l) => l.qty > l.max);
-  /** Lý do chưa tạo đơn được (null = ổn). */
-  const problem =
-    pickup && ret && ret < pickup
-      ? "Ngày trả đang trước ngày nhận."
-      : short.length === 0
-        ? null
-        : datesMissing
-          ? `${short.map((l) => l.name).join(", ")} đang có đơn khác — chọn đủ ngày nhận và ngày trả để kiểm tra lịch.`
-          : `Không đủ món trong những ngày này: ${short.map((l) => `${l.name} (còn ${l.max})`).join(", ")}. Đổi ngày hoặc bỏ món.`;
-  /** Không chặn, nhưng studio cần tự kiểm tra. */
-  const warning =
-    lines
-      .flatMap((l) => {
-        const o = uncertainHold(orders, l.item_id, requestSpan(pickup, ret), todayISO());
-        if (!o) return [];
-        return o.return_date
-          ? [`${l.name}: ${o.client_name} hẹn trả ${fmtDate(o.return_date)} nhưng chưa trả.`]
-          : [`${l.name}: đơn của ${o.client_name} nhận ${fmtDate(o.pickup_date)}, chưa hẹn ngày trả.`];
-      })
-      .join(" ") || null;
+  const problem = rentalProblem(lines, pickup, ret);
+  const warning = rentalWarning(orders, lines, pickup, ret);
   const emptyHint =
     selectableItems.length > 0
       ? datesMissing

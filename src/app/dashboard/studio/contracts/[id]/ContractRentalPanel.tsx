@@ -10,6 +10,8 @@ import {
   RENTAL_CATEGORY_LABEL, RENTAL_ORDER_STATUS_LABEL, vnd,
   type RentalItem, type RentalOrder, type RentalOrderStatus,
 } from "@/lib/types";
+import { requestSpan, unitsBusy } from "@/lib/rental-availability";
+import { ACTIVE_ORDER_STATUSES, freeUnits, rentalProblem, rentalWarning, type RentalHold } from "../../rental/useRental";
 
 /**
  * THUÊ ĐỒ trong hợp đồng — chỉ hiện với hợp đồng nhóm "Makeup & thuê đồ" và
@@ -50,12 +52,13 @@ export type ContractRentalProps = {
      "Đang tải kho đồ…" — mà màn không soi được thì lỗi bố cục không ai thấy. */
   donsBanDau?: DonThue[];
   khoBanDau?: RentalItem[];
+  lichBanDau?: RentalHold[];
 };
 
 /** Logic thuê đồ của hợp đồng — dùng chung cho bản cũ và ContractRentalPanelV2. */
 export function useContractRental({
   contractId, ownerId, clientName, clientPhone, eventDate, onThemHangMuc,
-  donsBanDau, khoBanDau,
+  donsBanDau, khoBanDau, lichBanDau,
 }: ContractRentalProps) {
   /* useMemo chứ KHÔNG gọi thẳng: createClient() trả về đối tượng MỚI mỗi lần
      vẽ, mà `supabase` nằm trong dependency của nap() → nap đổi danh tính mỗi
@@ -66,6 +69,8 @@ export function useContractRental({
   const xemTruoc = !!donsBanDau || !!khoBanDau;
   const [dons, setDons] = useState<DonThue[]>(donsBanDau ?? []);
   const [kho, setKho] = useState<RentalItem[]>(khoBanDau ?? []);
+  /* Mọi đơn đang giữ đồ của studio, KHÔNG riêng hợp đồng này — để xét trùng ngày. */
+  const [lich, setLich] = useState<RentalHold[]>(lichBanDau ?? []);
   const [dangNap, setDangNap] = useState(!xemTruoc);
   const [moForm, setMoForm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -75,6 +80,18 @@ export function useContractRental({
   const [nhan, setNhan] = useState("");
   const [tra, setTra] = useState("");
   const [coc, setCoc] = useState(0);
+
+  /** Đọc lịch giữ đồ. null = không đọc được (đừng hiểu là "trống lịch"). */
+  const napLich = useCallback(async (): Promise<RentalHold[] | null> => {
+    const { data, error } = await supabase
+      .from("rental_orders")
+      .select("status, pickup_date, return_date, client_name, items:rental_order_items(item_id, qty)")
+      .eq("owner_id", ownerId)
+      .in("status", ACTIVE_ORDER_STATUSES);
+    if (error || !data) return null;
+    setLich(data as RentalHold[]);
+    return data as RentalHold[];
+  }, [supabase, ownerId]);
 
   const nap = useCallback(async () => {
     if (xemTruoc) return;
@@ -91,11 +108,12 @@ export function useContractRental({
         .eq("status", "available")
         .order("category")
         .order("name"),
+      napLich(),
     ]);
     setDons((d ?? []) as DonThue[]);
     setKho((k ?? []) as RentalItem[]);
     setDangNap(false);
-  }, [supabase, contractId, ownerId, xemTruoc]);
+  }, [supabase, contractId, ownerId, xemTruoc, napLich]);
 
   useEffect(() => { void nap(); }, [nap]);
 
@@ -103,11 +121,29 @@ export function useContractRental({
   const tongThue = daChon.reduce((s, m) => s + (m.rental_price || 0), 0);
   const cocGoiY = daChon.reduce((s, m) => s + (m.deposit || 0), 0);
 
+  // Chưa chọn ngày thì lấy ngày chụp của hợp đồng làm ngày nhận: đồ gần như
+  // luôn được nhận đúng hôm đó.
+  const ngayNhan = nhan || eventDate || "";
+  const xetLich = (ds: RentalHold[]) => {
+    const con = freeUnits(kho, unitsBusy(ds, requestSpan(ngayNhan, tra), todayVN()));
+    const dong = daChon.map((m) => ({ item_id: m.id, name: m.name, qty: 1, max: con.get(m.id) ?? 0 }));
+    return { con, vuong: rentalProblem(dong, ngayNhan, tra), nhac: rentalWarning(ds, dong, ngayNhan, tra) };
+  };
+  /** con: số món còn theo ngày · vuong: lý do chưa tạo được · nhac: chỉ cảnh báo. */
+  const { con, vuong, nhac } = xetLich(lich);
+
   async function taoDon() {
     if (daChon.length === 0) { setLoi("Chọn ít nhất một món trong kho đồ."); return; }
+    if (vuong) return;
     setBusy(true);
     setLoi(null);
     try {
+      // Đọc lại lịch ngay trước khi ghi: trang hợp đồng hay mở lâu, món có thể
+      // vừa được đặt ở nơi khác.
+      const moi = await napLich();
+      if (!moi) { setLoi("Không kiểm tra được lịch đồ. Thử lại nhé."); return; }
+      if (xetLich(moi).vuong) return; // lịch mới đã vào state → màn hình tự báo món vướng
+
       const { data: don, error } = await supabase
         .from("rental_orders")
         .insert({
@@ -115,9 +151,7 @@ export function useContractRental({
           contract_id: contractId,
           client_name: clientName || "—",
           client_phone: clientPhone || null,
-          // Chưa chọn ngày thì lấy ngày chụp của hợp đồng làm ngày nhận: đồ
-          // gần như luôn được nhận đúng hôm đó.
-          pickup_date: nhan || eventDate || null,
+          pickup_date: ngayNhan || null,
           return_date: tra || null,
           total_price: tongThue,
           deposit_paid: coc || 0,
@@ -153,6 +187,7 @@ export function useContractRental({
       .from("rental_orders")
       .update({ status: moi, returned_at: moi === "returned" ? todayVN() : null })
       .eq("id", don.id);
+    await napLich();
   }
 
   async function xoaDon(don: DonThue) {
@@ -160,12 +195,13 @@ export function useContractRental({
     // mục — tự động xoá thì có ngày xoá nhầm dòng studio đã sửa tay.
     setDons((p) => p.filter((x) => x.id !== don.id));
     await supabase.from("rental_orders").delete().eq("id", don.id);
+    await napLich();
   }
 
   return {
     dons, kho, dangNap, moForm, setMoForm, busy, loi, setLoi,
     chon, setChon, nhan, setNhan, tra, setTra, coc, setCoc,
-    daChon, tongThue, cocGoiY, taoDon, doiTrangThai, xoaDon,
+    daChon, tongThue, cocGoiY, con, vuong, nhac, taoDon, doiTrangThai, xoaDon,
   };
 }
 
@@ -174,7 +210,7 @@ export default function ContractRentalPanel(props: ContractRentalProps) {
   const {
     dons, kho, dangNap, moForm, setMoForm, busy, loi, setLoi,
     chon, setChon, nhan, setNhan, tra, setTra, coc, setCoc,
-    daChon, tongThue, cocGoiY, taoDon, doiTrangThai, xoaDon,
+    daChon, tongThue, cocGoiY, con, vuong, nhac, taoDon, doiTrangThai, xoaDon,
   } = useContractRental(props);
 
   if (dangNap) {
@@ -217,12 +253,14 @@ export default function ContractRentalPanel(props: ContractRentalProps) {
               <div className="mb-3 flex flex-wrap gap-1.5">
                 {kho.map((m) => {
                   const on = !!chon[m.id];
+                  const kin = (con.get(m.id) ?? 0) <= 0;
                   return (
                     <button
                       key={m.id}
                       type="button"
+                      disabled={kin && !on}
                       onClick={() => setChon((p) => ({ ...p, [m.id]: !p[m.id] }))}
-                      className="max-w-full truncate rounded-full px-2.5 py-1 text-xs"
+                      className="max-w-full truncate rounded-full px-2.5 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                       style={{
                         border: `1px solid ${on ? "var(--accent)" : "var(--border2)"}`,
                         background: on ? "var(--acS, var(--surface))" : "transparent",
@@ -231,6 +269,7 @@ export default function ContractRentalPanel(props: ContractRentalProps) {
                     >
                       {RENTAL_CATEGORY_LABEL[m.category]} · {m.name}
                       {m.rental_price > 0 ? ` · ${vnd(m.rental_price)}` : ""}
+                      {kin ? " · kín lịch" : ""}
                     </button>
                   );
                 })}
@@ -253,13 +292,17 @@ export default function ContractRentalPanel(props: ContractRentalProps) {
                 </div>
               </div>
 
+              {!tra && <p className="mt-2 text-[11px]" style={{ color: "var(--text3)" }}>Món “kín lịch” có thể vẫn trống: chọn ngày hẹn trả để kiểm tra đúng những ngày cần thuê.</p>}
+              {vuong && <p className="mt-2 text-xs" style={{ color: "var(--s-red)" }}>{vuong}</p>}
+              {nhac && <p className="mt-2 text-xs" style={{ color: "var(--am)" }}>{nhac}</p>}
+
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm">
                   {daChon.length} món · <b>{vnd(tongThue)}</b>
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <button onClick={() => { setMoForm(false); setLoi(null); }} className="btn-ghost px-2.5 py-1.5 text-xs">Huỷ</button>
-                  <button onClick={taoDon} disabled={busy || daChon.length === 0} className="btn-primary px-2.5 py-1.5 text-xs">
+                  <button onClick={taoDon} disabled={busy || daChon.length === 0 || !!vuong} className="btn-primary px-2.5 py-1.5 text-xs">
                     {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Tạo đơn thuê
                   </button>
                 </div>
