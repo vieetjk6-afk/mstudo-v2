@@ -66,11 +66,14 @@ export function PageHead({
   actions?: React.ReactNode;
   children?: React.ReactNode;
 }) {
+  // Màn gốc (không tiêu đề riêng) mà mô tả chỉ là câu giới thiệu: ẩn trên điện
+  // thoại để danh sách lên cao. Mô tả có số liệu / nhãn truyền dạng node → giữ.
+  const hint = !title && typeof desc === "string";
   return (
-    <div className="v2-pagehead">
-      <div className="min-w-0 flex-1">
+    <div className={cx("v2-pagehead", hint && !children && !actions && "v2-pagehead-hint")}>
+      <div className={cx("min-w-0 flex-1", hint && !children && "v2-pagehead-hint")}>
         {title ? <h2 className="v2-pagehead-title">{title}</h2> : null}
-        {desc ? <p className="v2-pagehead-desc">{desc}</p> : null}
+        {desc ? <p className={cx("v2-pagehead-desc", hint && "v2-pagehead-hint")}>{desc}</p> : null}
         {children}
       </div>
       {actions ? <div className="v2-pagehead-actions">{actions}</div> : null}

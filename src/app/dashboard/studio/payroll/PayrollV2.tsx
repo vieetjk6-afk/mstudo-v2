@@ -232,7 +232,7 @@ export default function PayrollV2(props: PayrollProps) {
                         </p>
                         {h ? (
                           <p className="mt-1 flex flex-wrap items-center gap-1.5">
-                            {h.t.hours > 0 ? <Badge tone="brand" icon={Clock}>Chấm công {humanHours(h.t.hours)} · {h.t.sessions} buổi</Badge> : null}
+                            {h.t.hours > 0 ? <Badge tone="brand" icon={Clock}><span className="max-sm:hidden">Chấm công </span>{humanHours(h.t.hours)} · {h.t.sessions} buổi</Badge> : null}
                             {h.sug !== null ? <span className="text-[12px]" style={{ color: "var(--tx3)" }}>≈ {vnd(h.sug)} theo giờ</span> : null}
                             {h.t.openCount + h.t.problemCount > 0 ? <Badge tone="amber">{h.t.openCount + h.t.problemCount} buổi chưa chốt giờ</Badge> : null}
                           </p>

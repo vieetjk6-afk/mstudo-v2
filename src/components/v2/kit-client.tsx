@@ -345,12 +345,15 @@ export function Switch({
   checked,
   onChange,
   label,
+  ariaLabel,
   desc,
   disabled,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label?: React.ReactNode;
+  /** Tên cho trình đọc màn hình khi không có `label` hiện ra. */
+  ariaLabel?: string;
   desc?: React.ReactNode;
   disabled?: boolean;
 }) {
@@ -368,6 +371,7 @@ export function Switch({
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={label ? undefined : ariaLabel}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx("v2-switch", checked && "is-on")}
@@ -501,23 +505,43 @@ export function Fold({
   note,
   children,
   force = false,
+  open: openProp,
+  onOpenChange,
+  icon: Icon,
+  badge,
   className = "",
 }: {
   title: React.ReactNode;
   note?: React.ReactNode;
   children: React.ReactNode;
   force?: boolean;
+  /** Truyền cả hai để màn bên ngoài điều khiển việc mở (vd nút "Cách nối" cuộn tới và mở luôn). */
+  open?: boolean;
+  onOpenChange?: (v: boolean) => void;
+  icon?: LucideIcon;
+  badge?: React.ReactNode;
   className?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const show = open || force;
+  const [own, setOwn] = useState(false);
+  const show = (openProp ?? own) || force;
+  const setOpen = (v: boolean) => {
+    setOwn(v);
+    onOpenChange?.(v);
+  };
   return (
     <div className={`min-w-0 rounded-[12px] ${className}`} style={{ border: "1px solid var(--bd)", background: "var(--sf)" }}>
       <button type="button" onClick={() => setOpen(!show)} aria-expanded={show} className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left">
+        {Icon ? (
+          <span className="v2-section-icon">
+            <Icon size={17} />
+          </span>
+        ) : null}
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-semibold">{title}</span>
           {note ? <span className="block text-[12.5px]" style={{ color: "var(--tx3)" }}>{note}</span> : null}
+          {badge ? <span className="mt-1 block sm:hidden">{badge}</span> : null}
         </span>
+        {badge ? <span className="hidden flex-none sm:block">{badge}</span> : null}
         <ChevronDown size={16} className={`flex-none transition-transform ${show ? "rotate-180" : ""}`} style={{ color: "var(--tx3)" }} />
       </button>
       {show ? <div className="px-4 pb-4 pt-3" style={{ borderTop: "1px solid var(--bd2)" }}>{children}</div> : null}

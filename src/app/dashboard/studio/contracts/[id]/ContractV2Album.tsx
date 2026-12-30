@@ -8,7 +8,7 @@ import MessengerButton from "@/components/MessengerButton";
 import ZaloSendButton from "@/components/ZaloSendButton";
 import EmailButton from "@/components/EmailButton";
 import { Badge, Callout, Field, Section, btn, inputCls, type Tone } from "@/components/v2/kit";
-import { Menu } from "@/components/v2/kit-client";
+import { Fold, Menu } from "@/components/v2/kit-client";
 import { PRODUCT_STATUS_LABEL, vnd, type ProductStatus } from "@/lib/types";
 import { albumOptionLabel } from "@/lib/contract-album";
 import { isWeddingReportage } from "@/lib/automations";
@@ -115,6 +115,11 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
             </Callout>
           )}
 
+          <Fold
+            title={shown ? "Đổi album gắn với hợp đồng" : "Gắn album có sẵn"}
+            note="Chọn album đã tạo trong thư viện, hoặc album giao riêng."
+          >
+            <div className="flex flex-col gap-4">
           <Field
             label="Album của hợp đồng"
             htmlFor="al-sel"
@@ -178,6 +183,8 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
               </select>
             </Field>
           )}
+            </div>
+          </Fold>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Hạn giao ảnh">

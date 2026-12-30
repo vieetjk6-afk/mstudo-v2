@@ -146,11 +146,11 @@ export default function BranchesV2({ ownerId, canEdit, initial, stats, staff, mo
             </div>
 
             <div className="v2-table-wrap hidden md:block">
-              <table className="v2-table">
+              <table className="v2-table" style={{ tableLayout: "fixed" }}>
                 <thead>
                   <tr>
                     <th>Chi nhánh</th>
-                    <th style={{ width: 230 }}>Đã thu tháng {monthLabel}</th>
+                    <th style={{ width: 190 }}>Đã thu tháng {monthLabel}</th>
                     <th className="num" style={{ width: 96 }}>Hợp đồng</th>
                     <th className="num" style={{ width: 96 }}>Lịch tuần</th>
                     <th className="num" style={{ width: 96 }}>Nhân viên</th>

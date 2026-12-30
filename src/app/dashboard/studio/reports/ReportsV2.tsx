@@ -338,7 +338,7 @@ export default function ReportsV2(props: ReportsProps) {
                 Biên {margin}%
               </span>
             ) : null}
-            <span style={{ opacity: 0.8 }}>{margin != null ? "thu trừ mọi khoản chi" : "Chưa có doanh thu"}</span>
+            <span className={margin != null ? "max-sm:hidden" : undefined} style={{ opacity: 0.8 }}>{margin != null ? "thu trừ mọi khoản chi" : "Chưa có doanh thu"}</span>
           </p>
         </div>
       </StatGrid>

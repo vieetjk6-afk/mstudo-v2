@@ -432,11 +432,11 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
 
       <div className="v2-card v2-card-pad flex flex-col gap-3">
         <Toolbar>
-          <div className="min-w-[240px] flex-[1_1_240px]">
+          <div className="min-w-[160px] flex-[1_1_160px] sm:min-w-[240px] sm:flex-[1_1_240px]">
             <SearchInput value={q} onChange={setQ} placeholder="Tìm tên, khách, mã, SĐT, ngày…" className="w-full" />
           </div>
           {ngheCoMat.size > 1 && (
-            <select aria-label="Nghề" className={inputCls} value={nghe} onChange={(e) => setNghe(e.target.value)}>
+            <select aria-label="Nghề" className={`${inputCls} max-sm:order-1`} value={nghe} onChange={(e) => setNghe(e.target.value)}>
               {NGHE.filter(([k]) => k === "all" || k === nghe || ngheCoMat.has(k as ContractKind)).map(([k, l]) => (
                 <option key={k} value={k}>
                   {l}
@@ -444,7 +444,7 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
               ))}
             </select>
           )}
-          <select aria-label="Sắp xếp" className={inputCls} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+          <select aria-label="Sắp xếp" className={`${inputCls} max-sm:order-1`} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             {SORTS.map(([k, l]) => (
               <option key={k} value={k}>
                 {l}
@@ -460,7 +460,7 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
             )}
           </button>
           {/* Nhóm trạng thái đứng riêng một hàng: là bộ lọc dùng nhiều nhất. */}
-          <div className="w-full min-w-0">
+          <div className="w-full min-w-0 max-sm:order-2">
             <Segmented
               label="Nhóm hợp đồng"
               value={view}
@@ -677,7 +677,7 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
           <tr>
             <th>Khách · hợp đồng</th>
             <th style={{ width: 142 }}>Lịch chụp</th>
-            <th className="hidden xl:table-cell" style={{ width: 150 }}>
+            <th className="hidden min-[1440px]:table-cell" style={{ width: 150 }}>
               Dịch vụ
             </th>
             <th className="hidden xl:table-cell" style={{ width: 136 }}>
@@ -691,9 +691,13 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
         {groups.map((g) => (
           <tbody key={g.key}>
             <tr className="v2-grouprow">
-              <td colSpan={7} style={{ background: "var(--sf2)", padding: "8px 16px" }}>
+              {/* Hai cột ẩn/hiện theo cỡ màn: ô ẩn đi kèm để tổng số cột luôn khớp
+                  (colSpan dư sẽ đẻ ra cột trống, ép tên hợp đồng cụt lại). */}
+              <td colSpan={5} style={{ background: "var(--sf2)", padding: "8px 16px" }}>
                 <GroupHead g={g} />
               </td>
+              <td className="hidden xl:table-cell" style={{ background: "var(--sf2)" }} />
+              <td className="hidden min-[1440px]:table-cell" style={{ background: "var(--sf2)" }} />
             </tr>
             {g.rows.map((c) => {
               const rel = relDay(c.event_date);
@@ -740,7 +744,7 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
                       </span>
                     )}
                   </td>
-                  <td className="hidden xl:table-cell">
+                  <td className="hidden min-[1440px]:table-cell">
                     <p className="truncate text-[13.5px]">{svc || SHOOT_TYPE_LABEL[c.shoot_type]}</p>
                     <p className="truncate text-[12px]" style={{ color: "var(--tx3)" }}>
                       {svc ? SHOOT_TYPE_LABEL[c.shoot_type] : "Chưa có hạng mục"}

@@ -259,14 +259,14 @@ function PriceSection({ s }: { s: SettingsState }) {
     <Section id="goi-gia" icon={BadgeDollarSign} title="Gói & giá (VND)" desc="Giá niêm yết và % giảm sẵn của từng gói, theo tháng và theo năm." flush>
       {/* Máy tính: một bảng 4 gói × 4 ô */}
       <div className="v2-table-wrap hidden md:block">
-        <table className="v2-table">
+        <table className="v2-table [&_td]:!px-2 [&_td:first-child]:!pl-5 [&_td:last-child]:!pr-5 [&_th]:!px-2 [&_th:first-child]:!pl-5 [&_th:last-child]:!pr-5">
           <thead>
             <tr>
               <th>Gói</th>
-              <th>Giá / tháng</th>
-              <th>Giá / năm</th>
-              <th style={{ width: 120 }}>Giảm tháng</th>
-              <th style={{ width: 120 }}>Giảm năm</th>
+              <th style={{ width: 128, minWidth: 128 }}>Giá / tháng</th>
+              <th style={{ width: 136, minWidth: 136 }}>Giá / năm</th>
+              <th style={{ width: 96 }}>Giảm tháng</th>
+              <th style={{ width: 96 }}>Giảm năm</th>
               <th className="num">Khách trả</th>
             </tr>
           </thead>

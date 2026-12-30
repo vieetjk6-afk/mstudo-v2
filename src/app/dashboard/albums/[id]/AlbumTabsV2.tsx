@@ -343,7 +343,7 @@ function PasswordCardV2({ e }: { e: AlbumEditorState }) {
     <Section
       icon={Lock}
       title="Mật khẩu album"
-      desc="Giai đoạn chọn ảnh: ai có link cũng xem được, nhập đúng mật khẩu mới chọn được ảnh. Giai đoạn giao khách: phải có mật khẩu mới xem được."
+      desc="Hỏi khi khách chọn ảnh. Sang giai đoạn giao khách thì hỏi ngay khi mở."
       actions={e.hasPassword ? <Badge tone="green" dot>Đang bật</Badge> : <Badge tone="gray" dot>Chưa đặt</Badge>}
     >
       <form

@@ -503,12 +503,12 @@ function OrdersPanel({
               <thead>
                 <tr>
                   <th>Đơn · hợp đồng</th>
-                  <th style={{ width: "19%" }}>Nhà cung cấp</th>
-                  <th style={{ width: 150 }}>Hẹn xong</th>
-                  <th className="num" style={{ width: 118 }}>
+                  <th style={{ width: "16%" }}>Nhà cung cấp</th>
+                  <th style={{ width: 142 }}>Hẹn xong</th>
+                  <th className="num" style={{ width: 112 }}>
                     Số tiền
                   </th>
-                  <th style={{ width: 150 }}>Trạng thái</th>
+                  <th style={{ width: 134 }}>Trạng thái</th>
                   <th style={{ width: readOnly ? 56 : 196 }} aria-label="Thao tác" />
                 </tr>
               </thead>

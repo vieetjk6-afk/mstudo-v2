@@ -271,8 +271,8 @@ function PlanCard({ plan, u, label }: { plan: PaidPlan; u: UpgradeState; label: 
           </div>
         ) : (
           <>
-            <button type="button" onClick={() => u.openRequest(plan)} className={btn(featured ? "primary" : "soft", "md", "w-full")}>
-              <Send size={15} /> {current ? `Gia hạn ${label}` : `Đăng ký ${label}`}
+            <button type="button" onClick={() => u.openRequest(plan)} aria-label={current ? `Gia hạn ${label}` : `Đăng ký ${label}`} className={btn(featured ? "primary" : "soft", "md", "w-full")}>
+              <Send size={15} /> {current ? "Gia hạn" : "Đăng ký"}
             </button>
             {!u.trialUsed && u.currentPlan === "free" ? (
               <button type="button" onClick={() => void u.startTrial(plan)} disabled={u.startingTrial !== null} className={btn("ghost", "sm", "w-full")}>

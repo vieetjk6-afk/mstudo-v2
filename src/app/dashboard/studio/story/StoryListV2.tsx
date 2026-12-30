@@ -169,7 +169,7 @@ export default function StoryListV2({ rows, ownerId, studioHost }: StoryListProp
                   <span className="h-2 w-2 rounded-full" style={{ background: g.dot }} />
                   <GroupLabel count={`${g.rows.length} trang`}>{g.label}</GroupLabel>
                 </div>
-                <div className="grid grid-cols-1 gap-4 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 min-[1280px]:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 min-[560px]:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                   {g.rows.map((r) => (
                     <StoryCardV2
                       key={r.id}
@@ -264,7 +264,7 @@ function StoryCardV2({
         </div>
       </div>
 
-      <div className="mt-auto flex items-center gap-2 px-4 pb-4 pt-3">
+      <div className="mt-auto flex items-center gap-1 px-4 pb-4 pt-3">
         <a href={editUrl} target="_blank" rel="noreferrer" className={btn("secondary", "sm", "flex-1")}>
           <Pencil size={15} /> Mở trình sửa
         </a>
