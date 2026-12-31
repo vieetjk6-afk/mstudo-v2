@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { heartDiff } from "@/lib/album-hearts";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { heartDiff, mergeHearts } from "@/lib/album-hearts";
 
 type Sync = { id: string; sent: string[] };
 
@@ -11,95 +11,129 @@ const newId = () =>
     : `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 /**
- * Gửi tim của máy này về studio. Nhớ trong trình duyệt "đã gửi những tấm nào"
- * nên chỉ gửi phần chênh; gửi hỏng thì lượt sau (hoặc lần mở sau) gửi bù — kể cả
- * tim khách đã thả từ trước khi có tính năng này.
+ * Tim của album giao khách là MỘT danh sách chung trên máy chủ. Mở trang (hoặc
+ * quay lại tab) thì đọc danh sách chung; bấm tim thì chỉ gửi phần vừa đổi. Trình
+ * duyệt nhớ "bản máy chủ gần nhất" (`sent`) để biết còn gì chưa gửi — kể cả tim
+ * khách đã thả từ trước khi có tính năng này. Mạng hỏng thì tim vẫn nằm trên máy.
  */
 export function useHeartSync({
-  slug, hearts, access, enabled,
-}: { slug: string; hearts: Set<string>; access?: string; enabled: boolean }) {
-  const mem = useRef<Sync | null>(null);
-  const busy = useRef(false);
-  const latest = useRef({ hearts, access });
+  slug, hearts, setHearts, access, enabled,
+}: {
+  slug: string;
+  hearts: Set<string>;
+  setHearts: Dispatch<SetStateAction<Set<string>>>;
+  access?: string;
+  enabled: boolean;
+}) {
+  const latest = useRef(hearts);
+  const kick = useRef<(() => void) | null>(null);
+
   useEffect(() => {
-    latest.current = { hearts, access };
-  }, [hearts, access]);
+    latest.current = hearts;
+    // Gom các lần bấm liền nhau thành một lượt gửi.
+    const timer = setTimeout(() => kick.current?.(), 700);
+    return () => clearTimeout(timer);
+  }, [hearts]);
 
   useEffect(() => {
     if (!enabled) return;
     const key = `mstudo-hearts-sync:${slug}`;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let gone = false;
-
-    const read = (): Sync => {
-      if (mem.current) return mem.current;
+    const url = `/api/album/${slug}/hearts`;
+    let sync: Sync = { id: newId(), sent: [] };
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (typeof v?.id === "string" && Array.isArray(v.sent)) sync = v as Sync;
+    } catch {
+      /* không đọc được → coi như chưa gửi gì */
+    }
+    const save = () => {
       try {
-        const v = JSON.parse(localStorage.getItem(key) ?? "null");
-        if (typeof v?.id === "string" && Array.isArray(v.sent)) return (mem.current = v as Sync);
-      } catch {
-        /* không đọc được → coi như chưa gửi gì */
-      }
-      return (mem.current = { id: newId(), sent: [] });
-    };
-
-    const save = (v: Sync) => {
-      try {
-        localStorage.setItem(key, JSON.stringify(v));
+        localStorage.setItem(key, JSON.stringify(sync));
       } catch {
         /* chặn lưu trữ → chỉ nhớ trong phiên này */
       }
     };
 
-    async function flush() {
-      if (busy.current) return;
-      const cur = read();
-      const { add, remove } = heartDiff(cur.sent, latest.current.hearts);
-      if (!add.length && !remove.length) return;
-      busy.current = true;
-      // Nhớ mã TRƯỚC khi gửi: máy chủ lưu xong mà phản hồi rớt giữa chừng thì lần
-      // sau vẫn đúng mã cũ, không để lại tim mồ côi không ai bỏ được.
-      save(cur);
-      let ok = false;
-      let again = false;
-      try {
-        const res = await fetch(`/api/album/${slug}/hearts`, {
+    let gone = false;
+    let busy = false;
+    let ready = false; // đã đọc được danh sách chung — trước đó không gửi gì
+    let wantPull = true;
+    let lastPull = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+
+    async function pull(): Promise<boolean> {
+      const res = await fetch(url, { cache: "no-store", headers: access ? { "x-album-access": access } : {} });
+      if (!res.ok) return false;
+      const server = (await res.json())?.hearts;
+      if (!Array.isArray(server) || gone) return false;
+      const before = sync.sent;
+      const first = !ready;
+      setHearts((mine) => {
+        const next = mergeHearts(server, before, mine, first);
+        return next.length === mine.size && next.every((id) => mine.has(id)) ? mine : new Set(next);
+      });
+      latest.current = new Set(mergeHearts(server, before, latest.current, first));
+      sync = { id: sync.id, sent: server };
+      save();
+      ready = true;
+      lastPull = Date.now();
+      return true;
+    }
+
+    /** true = đã gửi hết, hoặc không có gì để gửi. */
+    async function push(): Promise<boolean> {
+      for (;;) {
+        const { add, remove } = heartDiff(sync.sent, latest.current);
+        if (!add.length && !remove.length) return true;
+        const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ visitor: cur.id, add, remove, access: latest.current.access }),
+          body: JSON.stringify({ visitor: sync.id, add, remove, access }),
           // Khách thả tim rồi đóng trang ngay: vẫn gửi nốt.
           keepalive: true,
         });
-        ok = res.ok;
-        again = res.status === 429;
-      } catch {
-        again = true;
-      }
-      busy.current = false;
-      if (ok) {
-        const sent = new Set(cur.sent);
+        if (!res.ok) return false;
+        const sent = new Set(sync.sent);
         add.forEach((id) => sent.add(id));
         remove.forEach((id) => sent.delete(id));
-        mem.current = { id: cur.id, sent: [...sent] };
-        save(mem.current);
-        // Khách bấm thêm trong lúc đang gửi, hoặc còn hơn một lô.
-        void flush();
-      } else if (again && !gone) {
-        clearTimeout(retry);
-        retry = setTimeout(() => void flush(), 20_000);
+        sync = { id: sync.id, sent: [...sent] };
+        save();
       }
     }
 
-    // Gom các lần bấm liền nhau thành một lượt gửi.
-    const timer = setTimeout(() => void flush(), 700);
-    const onHide = () => {
-      if (document.visibilityState === "hidden") void flush();
+    // Đọc và gửi luôn NỐI ĐUÔI nhau: bản đọc về không bao giờ cũ hơn bản vừa gửi.
+    async function run() {
+      if (busy || gone) return;
+      busy = true;
+      let ok = false;
+      try {
+        ok = true;
+        if (wantPull || !ready) {
+          ok = await pull();
+          if (ok) wantPull = false;
+        }
+        if (ready) ok = (await push()) && ok;
+      } catch {
+        ok = false;
+      }
+      busy = false;
+      clearTimeout(retry);
+      if (!ok && !gone) retry = setTimeout(() => void run(), 20_000);
+    }
+
+    kick.current = () => void run();
+    void run();
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastPull > 5_000) wantPull = true;
+      void run();
     };
-    document.addEventListener("visibilitychange", onHide);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       gone = true;
-      clearTimeout(timer);
+      kick.current = null;
       clearTimeout(retry);
-      document.removeEventListener("visibilitychange", onHide);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [slug, hearts, access, enabled]);
+  }, [slug, access, enabled, setHearts]);
 }

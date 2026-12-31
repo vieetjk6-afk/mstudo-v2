@@ -219,7 +219,8 @@ export function useGalleryView({
   // TRÁI TIM: album giao khách không còn ô chọn ảnh để chia sẻ — khách chỉ xem
   // và thả tim những tấm mình thích. Tim lưu trong trình duyệt (đóng trang mở
   // lại vẫn còn), lọc "Ảnh đã thả tim" để xem lại, và chia sẻ đúng mấy tấm đó.
-  // useHeartSync gửi về studio: hiện ở tab "Khách chọn" của album.
+  // useHeartSync giữ danh sách này CHUNG trên máy chủ: trình duyệt khác mở link
+  // cũng thấy, studio thấy ở tab "Khách chọn" của album.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [onlyHearts, setOnlyHearts] = useState(false);
   const heartKey = `mstudo-hearts:${gallery.slug}`;
@@ -242,7 +243,7 @@ export function useGalleryView({
       /* ẩn danh / chặn lưu trữ → tim chỉ còn trong phiên này */
     }
   }, [heartKey, selected, shareMode]);
-  useHeartSync({ slug: gallery.slug, hearts: selected, access, enabled: !shareMode && unlocked });
+  useHeartSync({ slug: gallery.slug, hearts: selected, setHearts: setSelected, access, enabled: !shareMode && unlocked });
   // Bỏ tim tấm cuối cùng khi đang lọc ảnh đã thả tim → về lại cả album.
   useEffect(() => {
     if (onlyHearts && selected.size === 0) setOnlyHearts(false);

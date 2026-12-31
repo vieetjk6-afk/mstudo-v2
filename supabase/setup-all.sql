@@ -2971,8 +2971,8 @@ alter table public.contract_albums enable row level security;
 --
 -- Bảng RIÊNG, không gộp vào public.selections: selections là ảnh khách chọn để
 -- CHỈNH SỬA (Lọc ảnh, app desktop, nhắc Zalo… đều đọc) — cùng lý do dislikes và
--- print_picks tách riêng. Mỗi máy khách một visitor_id tự sinh, nên người thân
--- cùng cầm link không xoá tim của nhau.
+-- print_picks tách riêng. Danh sách tim là CHUNG cho mọi người cầm link (như lượt
+-- chọn ảnh); visitor_id chỉ ghi máy nào đã thả.
 --
 -- Chạy trên Supabase SQL Editor. An toàn khi chạy lại (idempotent). Thiếu bảng
 -- này thì tim vẫn lưu trên máy khách như cũ, chạy xong khách mở lại là tự gửi.
@@ -9543,6 +9543,8 @@ create index if not exists contract_albums_owner_idx on public.contract_albums (
 
 create index if not exists album_hearts_photo_idx on public.album_hearts (photo_id);
 
+notify pgrst, 'reload schema';
+
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- ▶ migrations/phan_quyen_vai_tro_hop_dong.sql — Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)
@@ -11868,6 +11870,14 @@ create policy album_hearts_owner_read on public.album_hearts
     exists (select 1 from public.albums a
             where a.id = album_id and (a.owner_id = auth.uid() or public.is_admin()))
   );
+
+-- Cấp quyền rõ ràng: project Supabase đời mới không tự mở bảng mới cho API, thiếu
+-- là mọi lượt đọc / ghi báo "permission denied" dù bảng đã có.
+revoke all on table public.album_hearts from anon;
+
+grant select on table public.album_hearts to authenticated;
+
+grant all on table public.album_hearts to service_role;
 
 
 -- ══════════════════════════════════════════════════════════════════════════

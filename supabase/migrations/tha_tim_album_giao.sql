@@ -6,8 +6,8 @@
 --
 -- Bảng RIÊNG, không gộp vào public.selections: selections là ảnh khách chọn để
 -- CHỈNH SỬA (Lọc ảnh, app desktop, nhắc Zalo… đều đọc) — cùng lý do dislikes và
--- print_picks tách riêng. Mỗi máy khách một visitor_id tự sinh, nên người thân
--- cùng cầm link không xoá tim của nhau.
+-- print_picks tách riêng. Danh sách tim là CHUNG cho mọi người cầm link (như lượt
+-- chọn ảnh); visitor_id chỉ ghi máy nào đã thả.
 --
 -- Chạy trên Supabase SQL Editor. An toàn khi chạy lại (idempotent). Thiếu bảng
 -- này thì tim vẫn lưu trên máy khách như cũ, chạy xong khách mở lại là tự gửi.
@@ -32,3 +32,11 @@ create policy album_hearts_owner_read on public.album_hearts
     exists (select 1 from public.albums a
             where a.id = album_id and (a.owner_id = auth.uid() or public.is_admin()))
   );
+
+-- Cấp quyền rõ ràng: project Supabase đời mới không tự mở bảng mới cho API, thiếu
+-- là mọi lượt đọc / ghi báo "permission denied" dù bảng đã có.
+revoke all on table public.album_hearts from anon;
+grant select on table public.album_hearts to authenticated;
+grant all on table public.album_hearts to service_role;
+
+notify pgrst, 'reload schema';

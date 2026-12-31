@@ -21,6 +21,18 @@ export function heartDiff(sent: Iterable<string>, now: Iterable<string>): { add:
   };
 }
 
+/**
+ * Danh sách tim CHUNG vừa đọc từ máy chủ, cộng những thay đổi của máy này chưa
+ * kịp gửi (chênh giữa `sent` và `mine`). `first`: lượt đọc đầu sau khi mở trang
+ * chỉ giữ tim THÊM — bộ nhớ trình duyệt hỏng không được thành "bỏ hết tim".
+ */
+export function mergeHearts(server: string[], sent: string[], mine: Iterable<string>, first: boolean): string[] {
+  const m = new Set(mine);
+  const s = new Set(sent);
+  const kept = first ? server : server.filter((id) => m.has(id) || !s.has(id));
+  return [...new Set([...kept, ...[...m].filter((id) => !s.has(id))])];
+}
+
 export type HeartRow = { photo_id: string; photo_name: string; created_at: string };
 
 /** Nhiều người cùng thả tim một ảnh → một dòng, cùng hình dạng với selections. */
@@ -39,8 +51,8 @@ export function heartPicks(rows: HeartRow[]) {
   }));
 }
 
-/** Ảnh được thả tim của album. Database chưa có bảng → rỗng, trang vẫn chạy. */
-export async function loadHeartPicks(db: SupabaseClient, albumId: string) {
+/** Mọi dòng tim của album, hoặc null khi đọc lỗi. */
+export async function loadHeartRows(db: SupabaseClient, albumId: string): Promise<HeartRow[] | null> {
   const rows: HeartRow[] = [];
   // PostgREST cắt mỗi lượt ở 1000 dòng; chặn trên để link bị spam không treo trang.
   for (let from = 0; from < 20_000; from += 1000) {
@@ -51,9 +63,17 @@ export async function loadHeartPicks(db: SupabaseClient, albumId: string) {
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + 999);
-    if (error) break;
+    if (error) {
+      console.error("album_hearts:", error.code, error.message);
+      return null;
+    }
     rows.push(...((data ?? []) as HeartRow[]));
     if (!data || data.length < 1000) break;
   }
-  return heartPicks(rows);
+  return rows;
+}
+
+/** Ảnh được thả tim của album. Database chưa có bảng → rỗng, trang vẫn chạy. */
+export async function loadHeartPicks(db: SupabaseClient, albumId: string) {
+  return heartPicks((await loadHeartRows(db, albumId)) ?? []);
 }
