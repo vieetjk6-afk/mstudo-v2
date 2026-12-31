@@ -16,6 +16,7 @@ import {
 } from "@/components/v2/kit";
 import { Menu, Modal, SearchInput, Segmented, Switch, type MenuItem } from "@/components/v2/kit-client";
 import type { Selection } from "@/lib/types";
+import { HEART_SESSION } from "@/lib/album-hearts";
 import { Thumb, Toast, shortCode } from "../album-v2-parts";
 import { useSelections, type Group, type SelectionsProps } from "./useSelections";
 
@@ -221,7 +222,7 @@ export default function SelectionsV2(props: SelectionsProps) {
                   <div className="flex flex-wrap items-center gap-2.5">
                     <Avatar name={groupName(g)} size={30} />
                     <GroupLabel count={`${items.length} ảnh · ${fmtDateTime(g.createdAt)}`}>{groupName(g)}</GroupLabel>
-                    {g.clientName && g.sessionId !== "shared" ? (
+                    {g.clientName && g.sessionId !== "shared" && g.sessionId !== HEART_SESSION ? (
                       <span className="v2-num text-[11.5px] font-semibold" style={{ color: "var(--tx3)" }}>{shortCode(g.sessionId)}</span>
                     ) : null}
                   </div>
@@ -262,14 +263,16 @@ function PickCard({ item, fileId, onNote }: { item: Selection; fileId?: string; 
             “{item.client_note}”
           </p>
         )}
-        <input
-          defaultValue={item.photographer_note ?? ""}
-          placeholder="Ghi chú của studio…"
-          onBlur={(e) => onNote(e.target.value)}
-          className={`${inputCls} mt-auto`}
-          style={{ height: 32, fontSize: 12.5, padding: "0 10px" }}
-          aria-label={`Ghi chú cho ${item.photo_name}`}
-        />
+        {item.session_id !== HEART_SESSION && (
+          <input
+            defaultValue={item.photographer_note ?? ""}
+            placeholder="Ghi chú của studio…"
+            onBlur={(e) => onNote(e.target.value)}
+            className={`${inputCls} mt-auto`}
+            style={{ height: 32, fontSize: 12.5, padding: "0 10px" }}
+            aria-label={`Ghi chú cho ${item.photo_name}`}
+          />
+        )}
       </figcaption>
     </figure>
   );

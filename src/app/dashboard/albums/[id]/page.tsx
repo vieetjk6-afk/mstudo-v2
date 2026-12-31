@@ -12,6 +12,8 @@ import { normalizeAlbumMode } from "@/lib/album-mode";
 import { categoryLabel } from "@/lib/category";
 import type { Album, AlbumSource, Photo } from "@/lib/types";
 import { doToc } from "@/lib/do-toc";
+import { loadHeartPicks } from "@/lib/album-hearts";
+import { isDeliveryPhase } from "@/lib/album-phase";
 
 
 export async function generateMetadata(props: { params: Promise<{ id: string }> }) {
@@ -50,7 +52,7 @@ export default async function AlbumEditPage(
   // qua RLS (notFound bên dưới chặn trước khi tới chỗ dùng).
   const [
     { data: album }, { data: sources }, { data: profile }, { data: picks },
-    studioHost, { data: linkedRows }, printPicksRes, sharesRes,
+    studioHost, { data: linkedRows }, printPicksRes, sharesRes, hearts,
   ] = await Promise.all([
     dt.buoc("album", Promise.resolve(supabase.from("albums").select("*").eq("id", params.id).single())),
     dt.buoc("sources", Promise.resolve(supabase.from("album_sources").select("*").eq("album_id", params.id).order("position"))),
@@ -86,6 +88,8 @@ export default async function AlbumEditPage(
       .eq("album_id", params.id)
       .order("created_at", { ascending: false })
       .limit(200)),
+    // Tim khách thả ở album giao khách — gộp vào tab "Khách chọn".
+    loadHeartPicks(supabase, params.id),
   ]);
 
   if (!album) notFound();
@@ -246,7 +250,9 @@ export default async function AlbumEditPage(
       clientPhone={linkedContract?.client_phone ?? null}
       clientName={linkedContract?.client_name ?? null}
       zaloSavedName={(album as Album).zalo_name ?? contractZaloName}
-      selections={(picks ?? []) as AlbumPick[]}
+      // Tim chỉ tính khi album đang GIAO KHÁCH: đưa về chọn ảnh thì danh sách ảnh
+      // cần chỉnh sửa không được lẫn tim của ảnh đã giao.
+      selections={[...((picks ?? []) as AlbumPick[]), ...(isDeliveryPhase(album as Album) ? hearts : [])]}
       printInfo={printInfo}
       collageInfo={collageInfo}
       customerShares={customerShares}

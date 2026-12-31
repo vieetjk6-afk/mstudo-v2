@@ -111,6 +111,7 @@ export const BACKUP_TABLES = [
   "studio_audit_log",
   "studio_crew_roles",
   "print_picks",
+  "album_hearts",
   "wedding_plans",
   "system_polls",
   "system_poll_votes",

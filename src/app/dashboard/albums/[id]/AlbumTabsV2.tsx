@@ -12,6 +12,7 @@ import { useShareLink } from "@/components/share/useShareLink";
 import { stripExtension } from "@/lib/drive";
 import { studioUrl } from "@/lib/hosts";
 import { CATEGORY_PRESETS, slugifyVi } from "@/lib/category";
+import { HEART_SESSION } from "@/lib/album-hearts";
 import { fmtDate, fmtDateTime } from "@/lib/date";
 import { albumShareMessage } from "@/lib/share-messages";
 import { storageLabel, storageState, STORAGE_EXTEND_CHOICES } from "@/lib/storage-lifecycle";
@@ -91,7 +92,7 @@ export function PicksTabV2({
               lead={<Avatar name={sessionLabel(g.id, g.name)} size={34} />}
               title={sessionLabel(g.id, g.name)}
               sub={`${g.count} ảnh · ${fmtDateTime(g.at)}`}
-              code={g.name && g.id !== "shared" ? shortCode(g.id) : undefined}
+              code={g.name && g.id !== "shared" && g.id !== HEART_SESSION ? shortCode(g.id) : undefined}
             />
           ))}
         </div>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { stripExtension } from "@/lib/drive";
+import type { heartPicks } from "@/lib/album-hearts";
 import { triggerDownload } from "@/lib/download";
 import type { Album, Dislike, Photo, Selection } from "@/lib/types";
 
@@ -23,11 +24,15 @@ export interface Group {
 export type SelectionsProps = {
   album: Album;
   selections: Selection[];
+  /** Tim ở album giao khách (xem @/lib/album-hearts) — chỉ xem, không ghi chú. */
+  hearts?: ReturnType<typeof heartPicks>;
   dislikes: Dislike[];
   photos: Photo[];
 };
 
-export function useSelections({ album, selections, dislikes, photos }: SelectionsProps) {
+const NO_HEARTS: NonNullable<SelectionsProps["hearts"]> = [];
+
+export function useSelections({ album, selections, hearts = NO_HEARTS, dislikes, photos }: SelectionsProps) {
   const supabase = createClient();
   const fileIdByPhoto = useMemo(
     () => new Map(photos.map((p) => [p.id, p.drive_file_id])),
@@ -95,7 +100,7 @@ export function useSelections({ album, selections, dislikes, photos }: Selection
 
   const groups = useMemo<Group[]>(() => {
     const map = new Map<string, Group>();
-    for (const s of rows) {
+    for (const s of [...rows, ...hearts.map((h) => ({ ...h, album_id: album.id }))]) {
       if (!map.has(s.session_id)) {
         map.set(s.session_id, {
           sessionId: s.session_id,
@@ -107,7 +112,7 @@ export function useSelections({ album, selections, dislikes, photos }: Selection
       map.get(s.session_id)!.items.push(s);
     }
     return [...map.values()];
-  }, [rows]);
+  }, [rows, hearts, album.id]);
 
   // ── Ảnh khách không thích ────────────────────────────────────────
   // Studio tick những ảnh muốn bỏ rồi xoá thẳng trên link Drive gốc (mặc định

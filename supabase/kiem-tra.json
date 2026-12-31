@@ -65,6 +65,7 @@
     "migrations/may_studio_trang_thai.sql",
     "migrations/khoa_chon_anh.sql",
     "migrations/album_theo_su_kien.sql",
+    "migrations/tha_tim_album_giao.sql",
     "migrations/phan_quyen_vai_tro_hop_dong.sql",
     "migrations/bao_mat_ra_soat_12_2026.sql"
   ],
@@ -1141,6 +1142,14 @@
       "mo_ta": "Thêm album cho sự kiện khác trong cùng hợp đồng (đính hôn + đám cưới = hai album)",
       "bang": [
         "contract_albums"
+      ],
+      "cot": []
+    },
+    {
+      "file": "migrations/tha_tim_album_giao.sql",
+      "mo_ta": "Khách thả tim ở album giao khách: lưu về studio, hiện ở tab Khách chọn",
+      "bang": [
+        "album_hearts"
       ],
       "cot": []
     }

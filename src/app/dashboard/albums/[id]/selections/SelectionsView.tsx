@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   ExternalLink,
 } from "lucide-react";
+import { HEART_SESSION } from "@/lib/album-hearts";
 import { useLang } from "@/lib/i18n";
 import { thumbnailUrl, stripExtension } from "@/lib/drive";
 import FilterPhotosButton from "@/components/FilterPhotosButton";
@@ -328,12 +329,14 @@ function SelectionsViewV1({
                             “{item.client_note}”
                           </p>
                         )}
-                        <input
-                          defaultValue={item.photographer_note ?? ""}
-                          placeholder={t("addNote")}
-                          onBlur={(e) => saveNote(item.id, e.target.value)}
-                          className="input mt-1 px-2 py-1 text-xs"
-                        />
+                        {item.session_id !== HEART_SESSION && (
+                          <input
+                            defaultValue={item.photographer_note ?? ""}
+                            placeholder={t("addNote")}
+                            onBlur={(e) => saveNote(item.id, e.target.value)}
+                            className="input mt-1 px-2 py-1 text-xs"
+                          />
+                        )}
                       </div>
                     </div>
                   );
