@@ -12,11 +12,13 @@ import {
   Languages,
   Lock,
   MessageSquarePlus,
+  MoreHorizontal,
   MousePointerClick,
   RotateCcw,
   ScanFace,
   Send,
   Share2,
+  Smartphone,
   Sparkles,
   ThumbsDown,
   Undo2,
@@ -30,7 +32,7 @@ import { useMasonry } from "@/lib/masonry";
 import { useGridThumbWidth } from "@/lib/use-img-width";
 import { watermarkLayer } from "@/lib/album-watermark";
 import { syncBadge } from "@/lib/album-offline";
-import InstallPwaButton from "@/components/InstallPwaButton";
+import { useInstallPwa } from "@/components/InstallPwaButton";
 import ShareDialog from "@/components/ShareDialog";
 import DriveFolderLinks from "@/components/DriveFolderLinks";
 import { CustomerHeaderV2, CustomerRootV2 } from "@/components/v2/customer";
@@ -112,6 +114,8 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
     return f ? img.thumb(f, gridW) : null;
   });
 
+  const pwa = useInstallPwa(t("caSaveAlbum"));
+
   const { photos, selected, disliked } = a;
   const counts = useMemo(() => {
     let kept = 0;
@@ -170,6 +174,8 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
     onClick: () => setLang(lang === "vi" ? "en" : "vi"),
   };
   const menuItems: MenuItem[] = a.shareMode ? [langItem] : [
+    // Cài album lên màn hình chính — tự ẩn khi đã cài / trình duyệt không hỗ trợ.
+    ...(pwa.available ? ([{ label: t("caSaveAlbum"), hint: t("caSaveAlbumHint"), icon: Smartphone, onClick: pwa.install }, "divider"] as MenuItem[]) : []),
     { label: a.copied ? t("copied") : t("caCopyNames"), icon: a.copied ? Check : Copy, onClick: a.copyList, disabled: n === 0 },
     { label: t("caExportTxt"), icon: FileText, onClick: a.exportList, disabled: n === 0 },
     { label: a.shareBusy ? t("caShareBusy") : t("caShareSelected"), hint: t("caShareSelectedHint"), icon: Share2, onClick: a.shareSelected, disabled: n === 0 || a.shareBusy },
@@ -265,9 +271,23 @@ export default function CustomerAlbumV2(props: CustomerAlbumProps) {
         sub={a.shareMode ? t("caSharedSub") : t("caAlbumSub")}
         right={
           <>
-            {/* Cài album lên màn hình chính — tự ẩn khi đã cài / trình duyệt không hỗ trợ. */}
-            {!a.shareMode && <InstallPwaButton variant="pill" label={t("caSaveAlbum")} />}
-            <Menu items={menuItems} label={t("caMoreActions")} width={270} />
+            {!a.shareMode && pwa.available && (
+              <button type="button" onClick={pwa.install} className={btn("secondary", "sm", "!hidden sm:!inline-flex")}>
+                <Smartphone size={15} /> {t("caSaveAlbum")}
+              </button>
+            )}
+            {/* Nút có chữ: dấu ⋯ trơ trọi khách không nhận ra là bấm được. */}
+            <Menu
+              items={menuItems}
+              label={t("caMoreActions")}
+              width={270}
+              trigger={({ open, toggle }) => (
+                <button type="button" onClick={toggle} aria-expanded={open} aria-haspopup="menu" title={t("caMoreActions")} className={btn("primary", "sm")}>
+                  <MoreHorizontal size={17} /> {t("caActions")}
+                </button>
+              )}
+            />
+            {pwa.dialog}
           </>
         }
       />
