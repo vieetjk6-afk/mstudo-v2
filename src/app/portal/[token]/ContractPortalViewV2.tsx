@@ -37,8 +37,8 @@ import { forgetThisDevice, usePortalPayment, usePortalSession } from "./usePorta
        trang album nền tối).
    ═══════════════════════════════════════════════════════════════════════════ */
 
-export default function ContractPortalViewV2({ token, brand }: { token: string; brand: StudioBrandInfo }) {
-  const s = usePortalSession(token);
+export default function ContractPortalViewV2({ token, brand, keyless = false }: { token: string; brand: StudioBrandInfo; keyless?: boolean }) {
+  const s = usePortalSession(token, keyless);
   const { theme } = useTheme();
 
   if (!s.data) {

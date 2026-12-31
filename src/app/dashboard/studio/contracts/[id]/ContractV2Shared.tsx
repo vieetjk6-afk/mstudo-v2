@@ -1,5 +1,6 @@
 "use client";
 
+import { Switch } from "@/components/v2/kit-client";
 import { Check, Copy, ExternalLink, CalendarRange, Share2, Users, type LucideIcon } from "lucide-react";
 import ZaloSendButton from "@/components/ZaloSendButton";
 import EmailSendButton from "@/components/EmailSendButton";
@@ -264,6 +265,24 @@ export function SendOptions({ ed }: { ed: Ed }) {
         {ed.copied ? "Đã chép lời nhắn" : "Chép link kèm lời nhắn"}
       </button>
     </div>
+  );
+}
+
+/** Công tắc bỏ / bật lại mật khẩu SĐT — chỉ hiện khi hợp đồng đã hoàn thành. */
+export function PortalLockSwitch({ ed }: { ed: Ed }) {
+  if (!ed.canOpenPortal) return null;
+  return (
+    <Switch
+      checked={!ed.portalOpen}
+      disabled={ed.portalOpenBusy}
+      onChange={(locked) => ed.setPortalOpen(!locked)}
+      label="Hỏi số điện thoại khi mở"
+      desc={
+        ed.portalOpen
+          ? "Đang tắt: ai có link cũng xem được hợp đồng, thanh toán và album. SĐT, địa chỉ, chữ ký được ẩn; ký hợp đồng vẫn phải nhập SĐT."
+          : "Hợp đồng đã hoàn thành — tắt để khách mở trang và album không cần mật khẩu. Bật lại lúc nào cũng được."
+      }
+    />
   );
 }
 

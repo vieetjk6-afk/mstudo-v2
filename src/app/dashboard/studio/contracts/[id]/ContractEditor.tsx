@@ -2416,7 +2416,7 @@ function ContractEditorV1(props: ContractEditorProps) {
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-bold">Gửi khách</p>
                 <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--tx3)" }}>
-                  Cổng khách: xem HĐ · lịch · ảnh · thanh toán. Mật khẩu là SĐT khách.
+                  Cổng khách: xem HĐ · lịch · ảnh · thanh toán. {ed.portalOpen ? "Không cần mật khẩu." : "Mật khẩu là SĐT khách."}
                 </p>
               </div>
               <button
@@ -2462,6 +2462,18 @@ function ContractEditorV1(props: ContractEditorProps) {
                 {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Đã chép lời nhắn" : "Chép link kèm lời nhắn"}
               </button>
             </div>
+
+            {ed.canOpenPortal && (
+              <label className="mt-3 flex cursor-pointer items-start gap-2 text-[12.5px]">
+                <input type="checkbox" className="mt-0.5" checked={!ed.portalOpen} disabled={ed.portalOpenBusy} onChange={(e) => ed.setPortalOpen(!e.target.checked)} />
+                <span>
+                  <b>Hỏi số điện thoại khi mở</b>
+                  <span className="block text-[11.5px]" style={{ color: "var(--tx3)" }}>
+                    {ed.portalOpen ? "Đang tắt: ai có link cũng xem được trang và album. SĐT, địa chỉ, chữ ký được ẩn." : "Tắt để khách mở trang và album không cần mật khẩu."}
+                  </span>
+                </span>
+              </label>
+            )}
 
             <p className="mt-3 text-[11.5px]" style={{ color: clientViewedAt ? "var(--gn)" : "var(--tx3)" }}>
               {clientViewedAt ? `Khách đã xem lần cuối · ${clientViewedAt}` : "Khách chưa mở link"}

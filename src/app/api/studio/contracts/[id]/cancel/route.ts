@@ -7,6 +7,7 @@ import { vnd, asPaymentMethod } from "@/lib/types";
 import { cancelQuote, cancelPolicyOf, cancelClientMessage } from "@/lib/contract-cancel";
 import { studioFor, loadContract, contractCrew, notifyContractChanged, netCollected } from "@/lib/contract-change";
 import { logAction } from "@/lib/audit-log";
+import { setContractOpen } from "@/lib/contract-open";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -132,6 +133,10 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     .update({ cancelled_at: new Date().toISOString(), cancel_reason: reason })
     .eq("id", contract.id)
     .then(undefined, () => undefined);
+
+  // Hợp đồng đã bỏ mật khẩu SĐT thì bật lại cho cả trang khách lẫn album.
+  const { data: openRow } = await db.from("studio_contracts").select("id, owner_id, portal_open, portal_open_albums").eq("id", contract.id).maybeSingle();
+  if (openRow?.portal_open) await setContractOpen(db, openRow, false);
 
   // 5) Ngày đó thợ rảnh lại: gỡ mốc lịch thợ của hợp đồng. Lịch hẹn (thử đồ,
   //    trang điểm…) chưa diễn ra chuyển sang "đã huỷ" chứ không xoá, còn dấu vết.

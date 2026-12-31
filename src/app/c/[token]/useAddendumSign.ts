@@ -16,11 +16,14 @@ export function useAddendumSign({
   phone,
   lang,
   onSigned,
+  onNeedPhone,
 }: {
   token: string;
   phone: string;
   lang: "vi" | "en";
   onSigned: () => void;
+  /** Trang đang mở không cần mật khẩu: hỏi SĐT trước khi ký. Trả true khi đã hỏi. */
+  onNeedPhone?: () => boolean;
 }) {
   const vi = lang === "vi";
   const [name, setName] = useState("");
@@ -49,6 +52,7 @@ export function useAddendumSign({
     const code = res?.ok ? null : await signErrorCode(res);
     setBusyId(null);
     // Lượt trước đã lưu nhưng khách không nhận được trả lời → coi như xong.
+    if (code === "wrong_phone" && onNeedPhone?.()) return;
     if (!code || code === "already_signed") onSigned();
     else setErr(signErrorText(code, lang));
   }

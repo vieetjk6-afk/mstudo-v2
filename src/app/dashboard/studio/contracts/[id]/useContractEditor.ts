@@ -49,7 +49,7 @@ import type { ContractAlbumOption } from "@/lib/contract-album";
 import { normalizeAlbumMode, type AlbumMode } from "@/lib/album-mode";
 import { depositByPercent } from "@/lib/quote-deposit";
 import { syncPlanToTotal } from "@/lib/contract-lines";
-import { PHONE_HINT, keyDigits, passcodeValid, randomPasscode, withPasscodeHint } from "@/lib/portal-key";
+import { PHONE_HINT, keyDigits, passcodeValid, randomPasscode, withPasscodeHint, withoutPhoneHint } from "@/lib/portal-key";
 import { willReplace } from "@/lib/nav-history";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -536,6 +536,32 @@ export function useContractEditor(props: ContractEditorProps) {
   // Mã số mở hợp đồng: migration ma_so_mo_hop_dong.sql. Chưa chạy thì không ghi
   // cột này (ghi cột không tồn tại là hỏng cả lượt tự lưu).
   const hasPasscodeCol = "client_passcode" in contract;
+  // Bỏ mật khẩu SĐT khi hợp đồng hoàn thành (migration bo_mat_khau_hop_dong.sql).
+  const canOpenPortal = "portal_open" in contract && f.status === "completed";
+  const [portalOpenRaw, setPortalOpenRaw] = useState(!!contract.portal_open);
+  const [portalOpenBusy, setPortalOpenBusy] = useState(false);
+  const portalOpen = canOpenPortal && portalOpenRaw;
+
+  async function setPortalOpen(open: boolean) {
+    if (portalOpenBusy) return;
+    setPortalOpenBusy(true);
+    try {
+      const res = await fetch("/api/studio/contract-open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contractId: contract.id, open }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.ok) {
+        setPortalOpenRaw(open);
+        toast(open ? "Đã bỏ mật khẩu — khách mở link là xem được" : "Đã bật lại mật khẩu số điện thoại");
+      } else toast(j.error === "not_completed" ? "Chỉ bỏ được mật khẩu khi hợp đồng đã hoàn thành." : `Lỗi: ${j.error || res.status}`);
+    } catch {
+      toast("Lỗi mạng, thử lại nhé.");
+    } finally {
+      setPortalOpenBusy(false);
+    }
+  }
 
   async function autosaveContract(data: typeof f) {
     setContractSaved("saving");
@@ -866,11 +892,12 @@ export function useContractEditor(props: ContractEditorProps) {
   const portalUrl = studioUrl(studioHost, `/portal/${contract.client_token}`);
   // Một nội dung tin duy nhất cho mọi cách gửi trong bảng "Gửi khách" — cùng một
   // link thì không được lệch câu chữ giữa Zalo, chia sẻ nhanh và chép link.
-  const clientPortalMsg = withPasscodeHint(
+  const portalMsgLocked = withPasscodeHint(
     `Xin chào ${f.client_name || "anh/chị"}, đây là hợp đồng dịch vụ của bên em. Anh/chị xem & xác nhận tại: ${shareUrl} ${PHONE_HINT}. Cảm ơn ạ!`,
     f.client_phone,
     f.client_passcode
   );
+  const clientPortalMsg = portalOpen ? withoutPhoneHint(portalMsgLocked) : portalMsgLocked;
 
   /** "Vietcombank · 0123456789 · NGUYEN VAN A" — dòng STK để khách chuyển tay. */
   const bankLine = [bank.name, (bank.account || "").replace(/\s/g, ""), bank.holder]
@@ -985,6 +1012,8 @@ export function useContractEditor(props: ContractEditorProps) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { revert(); toast(`Lỗi: ${data?.error || res.status}`); return; }
       applyAlbumIds(data);
+      // Rời "hoàn thành" là máy chủ tự bật lại mật khẩu.
+      if (status !== "completed") setPortalOpenRaw(false);
       const sentNote = data?.portalSent ? " · đã gửi link trang riêng cho khách" : "";
       if (status === "completed" && data?.deliveryAlbum) {
         setDeliveryDone(true);
@@ -2123,6 +2152,7 @@ export function useContractEditor(props: ContractEditorProps) {
   return {
     props: p,
     conflictFor, router, supabase, hasPasscodeCol, genPasscode,
+    canOpenPortal, portalOpen, portalOpenBusy, setPortalOpen,
     f, setF, set, changeService, contractSaved, autosaveContract, syncContractCalendar, contractSaveTimer,
     deliveryDone, setDeliveryDone, deliverBusy, deliverNow, albumMode, setAlbumMode,
     finalLinks, finalSaved, setFinal, printQuota, printSaved, changePrintQuota,

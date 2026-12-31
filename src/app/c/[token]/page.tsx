@@ -6,6 +6,7 @@ import ContractViewV2 from "./ContractViewV2";
 import { studioShareMetadata } from "@/lib/studio-share-meta";
 import { customerUiV2 } from "@/lib/ui-server";
 import { getStudioBrand } from "@/lib/studio-brand";
+import { isPortalOpen } from "@/lib/portal-key-server";
 
 export const dynamic = "force-dynamic";
 
@@ -39,12 +40,13 @@ export default async function PublicContractPage(props: { params: Promise<{ toke
   const params = await props.params;
   // Giao diện mới đi theo studio sở hữu hợp đồng. Chỉ đọc thêm thương hiệu khi
   // vẽ bản mới (đầu trang hiện logo + tên studio ngay ở màn nhập SĐT).
-  const ownerId = (await loadHead(params.token))?.owner_id as string | undefined;
+  const [head, keyless] = await Promise.all([loadHead(params.token), isPortalOpen(createAdminClient(), "client_token", params.token)]);
+  const ownerId = head?.owner_id as string | undefined;
   if (await customerUiV2(ownerId)) {
     const brand = ownerId
       ? await getStudioBrand(createAdminClient(), ownerId).catch(() => ({ name: "Studio", logoUrl: null }))
       : { name: "Studio", logoUrl: null };
-    return <ContractViewV2 token={params.token} brand={brand} />;
+    return <ContractViewV2 token={params.token} brand={brand} keyless={keyless} />;
   }
-  return <ContractView token={params.token} />;
+  return <ContractView token={params.token} keyless={keyless} />;
 }

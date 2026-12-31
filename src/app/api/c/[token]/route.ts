@@ -1,5 +1,6 @@
 import { NextResponse, after } from "next/server";
-import { portalGate } from "@/lib/portal-key-server";
+import { portalAccess } from "@/lib/portal-key-server";
+import { KEYLESS_ACTIONS } from "@/lib/portal-key";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { effectivePlan, planAllowsContracts, planAllowsWatermark, type Plan } from "@/lib/plans";
 import { brandFrom, type StudioBrandInfo } from "@/lib/studio-brand";
@@ -98,7 +99,7 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       .eq("client_token", params.token)
       .maybeSingle();
     if (!c) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    const denied = await portalGate(db, c as { id: string; client_phone: string | null }, body.phone);
+    const { denied } = await portalAccess(db, c as { id: string; client_phone: string | null }, body.phone);
     if (denied) return denied;
     const [{ data: pays }, { data: plan }] = await Promise.all([
       db.from("contract_payments").select("id, amount, kind, paid_at").eq("contract_id", c.id),
@@ -127,13 +128,17 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
   // profiles — sai SĐT thì khỏi tốn thêm câu đọc nào (phản hồi y hệt trước).
   // SĐT khách, hoặc MÃ SỐ studio đặt cho khách không dùng điện thoại
   // (xem @/lib/portal-key). Chưa có cái nào thì cổng vẫn khoá.
-  const denied = await portalGate(db, contract as { id: string; client_phone: string | null }, body.phone);
+  // Hợp đồng hoàn thành mà studio đã bỏ mật khẩu → vào được với `keyless`.
+  const { denied, keyless } = await portalAccess(db, contract as { id: string; client_phone: string | null }, body.phone);
   if (denied) return denied;
 
   const cId = contract.id as string;
 
   const WRITE_ACTIONS = ["paid", "edit_request", "review", "brief", "choose_quote", "set_messenger", "sign", "sign_addendum"];
   const isWrite = WRITE_ACTIONS.includes(body.action || "");
+  if (keyless && isWrite && !KEYLESS_ACTIONS.includes(body.action || "")) {
+    return NextResponse.json({ error: "wrong_phone" }, { status: 401 });
+  }
 
   // Lượt xem cổng (không phải thao tác ghi): khởi động luôn toàn bộ câu đọc dữ
   // liệu cổng SONG SONG với câu đọc chủ studio — chúng chỉ cần hợp đồng. Thao
@@ -641,7 +646,9 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
       owner: undefined,
       gallery_album_id: undefined,
       selection_album_id: undefined,
+      ...(keyless ? KEYLESS_HIDDEN : {}),
     },
+    keyless,
     plan_locked: planLocked,
     awaiting_studio: await awaitingStudio(db, contract),
     studio_name: studioName,
@@ -660,15 +667,30 @@ export async function POST(req: Request, props: { params: Promise<{ token: strin
     gallery,
     selection,
     extra_albums: extraAlbums,
-    wedding,
-    story,
+    wedding: keyless ? viewOnly(wedding) : wedding,
+    story: keyless ? viewOnly(story) : story,
     appointments: appointments ?? [],
     album,
     final_links: finalLinks,
     planner,
-    addenda,
-    loyalty,
+    addenda: keyless ? addenda.map((a) => ({ ...a, signature: null })) : addenda,
+    // Mã voucher dùng được như tiền — chỉ đưa cho người đã nhập đúng SĐT.
+    loyalty: keyless ? null : loyalty,
   });
+}
+
+/**
+ * Mở không cần mật khẩu: ai có link cũng xem được, nên không gửi thông tin liên hệ
+ * và ảnh chữ ký. SĐT khách còn là mật khẩu khi studio bật khoá lại.
+ */
+const KEYLESS_HIDDEN = {
+  client_phone: null, client_email: null, client_messenger: null, client_signature: null, studio_signature: null,
+  bride_phone: null, bride_address: null, groom_phone: null, groom_address: null,
+};
+
+/** Thiệp / love story: chỉ link xem bản đã đăng, không kèm mã sửa. */
+function viewOnly(p: { slug: string; edit_token: string; published: boolean } | null) {
+  return p?.published ? { ...p, edit_token: "" } : null;
 }
 
 /** Hợp đồng còn nháp VÀ sinh ra từ một báo giá (khách vừa đồng ý) → chờ studio hoàn thiện. */

@@ -35,10 +35,10 @@ const MONTH_SHORT = ["THG 1", "THG 2", "THG 3", "THG 4", "THG 5", "THG 6", "THG 
 
 const card: React.CSSProperties = { background: "var(--sf)", border: "1px solid var(--bd)" };
 
-export default function ContractPortalView({ token }: { token: string }) {
+export default function ContractPortalView({ token, keyless = false }: { token: string; keyless?: boolean }) {
   // Cổng SĐT, tự mở lại bằng số đã nhớ, bản chụp khi mất mạng — logic dùng
   // chung với bản giao diện mới (./usePortal).
-  const { phone, setPhone, data, loading, err, unlocked, staleAt, autoTrying, unlock } = usePortalSession(token);
+  const { phone, setPhone, data, loading, err, unlocked, staleAt, autoTrying, unlock } = usePortalSession(token, keyless);
   const { toast, toastNode } = useToast();
 
   /* ── Cổng chặn ─────────────────────────────────────────────────────────── */

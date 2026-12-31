@@ -23,7 +23,7 @@ import {
 /* Trang hợp đồng gửi khách — BẢN CŨ. Trạng thái và mọi thao tác nằm ở
    ./useContractPortal (dùng chung với ./ContractViewV2); file này chỉ vẽ. */
 
-export default function ContractView({ token }: { token: string }) {
+export default function ContractView({ token, keyless: openKeyless = false }: { token: string; keyless?: boolean }) {
   const {
     phone, setPhone, contract, studioName, studioLogo, studioPhone,
     items, payments, milestones, gallery, selection, wedding, story, quoteOptions, chosenQuote,
@@ -37,7 +37,8 @@ export default function ContractView({ token }: { token: string }) {
     fetchContract, unlock, sendEdit, reportPaid, uploadProof, chooseQuote, submitBrief, saveMessenger, sendReview, sign,
     itemsTotal, surcharge, printing, total, collected, balance, signed,
     nextDue, dueAmount, duePct, payNote, dueNote, dueQr, unpaidPlan, termLines,
-  } = useContractPortal(token);
+    keyless, autoOpening, askPhone,
+  } = useContractPortal(token, { keyless: openKeyless });
 
   /* ── Khối dùng lại của trang khách (bản thiết kế "Hợp đồng gửi khách") ──
      Thẻ bo 14–16px, chỉ có viền, không đổ bóng; nhãn viết hoa 10.5px/800. */
@@ -46,6 +47,13 @@ export default function ContractView({ token }: { token: string }) {
   const headCls = "px-5 py-4 text-[10.5px] font-extrabold uppercase";
   const headStyle = { letterSpacing: ".7px", color: "var(--tx3)", borderBottom: "1px solid var(--bd2)" } as const;
 
+  if (!contract && autoOpening) {
+    return (
+      <div className="client-doc flex min-h-screen items-center justify-center px-5 py-10">
+        <p className="text-[13px]" style={{ color: "var(--tx3)" }}>{t("opening")}</p>
+      </div>
+    );
+  }
   if (!contract) {
     return (
       <div className="client-doc flex min-h-screen items-center justify-center px-5 py-10">
@@ -130,6 +138,13 @@ export default function ContractView({ token }: { token: string }) {
               <Printer size={14} /> {t("pdf")}
             </button>
           </div>
+
+          {keyless && (
+            <p className="rounded-[12px] px-4 py-3 text-[12.5px]" style={{ ...sectionStyle, color: "var(--tx2)" }}>
+              {t("keylessNote")}{" "}
+              <button type="button" onClick={() => askPhone(null)} className="font-bold" style={{ color: "var(--ac)" }}>{t("keylessUnlock")}</button>
+            </p>
+          )}
 
           {/* Đường dẫn sang TRANG RIÊNG của khách (cùng token, cùng mật khẩu là
               SĐT): bản hợp đồng này là văn bản để đọc và ký, còn trang kia là nơi
@@ -624,7 +639,7 @@ export default function ContractView({ token }: { token: string }) {
           {/* ══ Khối phụ ═══════════════════════════════════════════════════ */}
 
           {/* Phụ lục: thêm/bớt dịch vụ sau khi đã ký — khách ký thì mới cộng tiền. */}
-          <ClientAddenda token={token} phone={phone} lang={lang} addenda={addenda} onSigned={() => fetchContract(phone)} />
+          <ClientAddenda token={token} phone={phone} lang={lang} addenda={addenda} onSigned={() => fetchContract(phone)} onNeedPhone={() => askPhone(t("needPhone"))} />
 
           {/* Chọn gói dịch vụ */}
           {quoteOptions.length > 0 && (
@@ -668,7 +683,7 @@ export default function ContractView({ token }: { token: string }) {
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-bold">{selection.phase === "delivery" ? t("viewPhotos") : t("pickPhotos")}</p>
                 <p className="mt-px truncate text-[11.5px]" style={{ color: "var(--tx3)" }}>
-                  {selection.title} · {selection.phase === "delivery" ? t("viewPhotosSub") : t("pickPhotosSub")}
+                  {selection.title} · {selection.phase === "delivery" ? t(keyless ? "viewPhotosOpen" : "viewPhotosSub") : t("pickPhotosSub")}
                 </p>
               </div>
               <span className="flex-none text-[13px] font-bold" style={{ color: "var(--ac)" }}>{t("open")}</span>
@@ -682,7 +697,7 @@ export default function ContractView({ token }: { token: string }) {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-bold">{t("viewPhotos")}</p>
-                <p className="mt-px truncate text-[11.5px]" style={{ color: "var(--tx3)" }}>{gallery.title} · {t("viewPhotosSub")}</p>
+                <p className="mt-px truncate text-[11.5px]" style={{ color: "var(--tx3)" }}>{gallery.title} · {t(keyless ? "viewPhotosOpen" : "viewPhotosSub")}</p>
               </div>
               <span className="flex-none text-[13px] font-bold" style={{ color: "var(--ac)" }}>{t("open")}</span>
             </a>
@@ -703,9 +718,11 @@ export default function ContractView({ token }: { token: string }) {
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                <a href={thiepUrl(`/sua/${wedding.edit_token}`)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-[10px] px-4 py-2.5 text-[12.5px] font-bold" style={{ background: "var(--ac)", color: "#fff" }}>
-                  <PenLine size={15} /> Chỉnh sửa thiệp của tôi
-                </a>
+                {wedding.edit_token && (
+                  <a href={thiepUrl(`/sua/${wedding.edit_token}`)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-[10px] px-4 py-2.5 text-[12.5px] font-bold" style={{ background: "var(--ac)", color: "#fff" }}>
+                    <PenLine size={15} /> Chỉnh sửa thiệp của tôi
+                  </a>
+                )}
                 {wedding.published && (
                   <a href={thiepUrl(`/${wedding.slug}`)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-[10px] px-4 py-2.5 text-[12.5px] font-semibold" style={{ border: "1px solid var(--bd)" }}>
                     <Images size={15} /> Xem thiệp
@@ -729,9 +746,11 @@ export default function ContractView({ token }: { token: string }) {
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                <a href={`/story/sua/${story.edit_token}`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-[10px] px-4 py-2.5 text-[12.5px] font-bold" style={{ background: "var(--ac)", color: "#fff" }}>
-                  <PenLine size={15} /> Chỉnh sửa trang của tôi
-                </a>
+                {story.edit_token && (
+                  <a href={`/story/sua/${story.edit_token}`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-[10px] px-4 py-2.5 text-[12.5px] font-bold" style={{ background: "var(--ac)", color: "#fff" }}>
+                    <PenLine size={15} /> Chỉnh sửa trang của tôi
+                  </a>
+                )}
                 {story.published && (
                   <a href={`/story/${story.slug}`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-[10px] px-4 py-2.5 text-[12.5px] font-semibold" style={{ border: "1px solid var(--bd)" }}>
                     <Images size={15} /> Xem trang

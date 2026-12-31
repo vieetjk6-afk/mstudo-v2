@@ -5,6 +5,7 @@ import { autoCreateContractSelectionOnProduction } from "@/lib/studio-drive";
 import { deliverContractIfReady } from "@/lib/contract-delivery";
 import { syncContractCalendar } from "@/lib/gcal-sync";
 import { logAction } from "@/lib/audit-log";
+import { setContractOpen } from "@/lib/contract-open";
 import { isBranchScopedRole, isOwnerLevel } from "@/lib/studio-roles";
 
 export const dynamic = "force-dynamic";
@@ -78,6 +79,11 @@ export async function POST(req: Request) {
 
   const { error } = await db.from("studio_contracts").update(patch).eq("id", contractId);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Rời "hoàn thành" → bật lại mật khẩu SĐT (trang khách và album) nếu đã bỏ.
+  if (status !== "completed" && contract.portal_open) {
+    const r = await setContractOpen(db, contract, false);
+    if (!r.ok) console.error(`[bo-mat-khau] ${contractId}: bật lại hỏng: ${r.error}`);
+  }
   if (contract.status !== status) {
     await logAction(db, {
       ownerId, actorId, action: "contract.status", entity: "contract", entityId: contractId,

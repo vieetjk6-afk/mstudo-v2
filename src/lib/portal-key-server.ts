@@ -32,6 +32,32 @@ export async function portalGate(
 }
 
 /**
+ * Studio đã bỏ mật khẩu cho hợp đồng này chưa. Chỉ tính khi hợp đồng ĐÃ HOÀN THÀNH:
+ * mở lại hợp đồng là tự khoá. Chưa chạy bo_mat_khau_hop_dong.sql / lỗi đọc → khoá.
+ */
+export async function isPortalOpen(db: SupabaseClient, by: "id" | "client_token", value: string): Promise<boolean> {
+  const { data, error } = await db.from("studio_contracts").select("status, portal_open").eq(by, value).maybeSingle();
+  if (error || !data) return false;
+  const c = data as { status?: string | null; portal_open?: boolean | null };
+  return c.status === "completed" && c.portal_open === true;
+}
+
+/**
+ * Như portalGate, nhưng hợp đồng đã bỏ mật khẩu thì vẫn cho vào với `keyless: true`.
+ * Người vào kiểu này CHƯA chứng minh mình là khách: route phải giấu thông tin liên
+ * hệ (SĐT chính là mật khẩu) và chặn các việc như ký, sửa.
+ */
+export async function portalAccess(
+  db: SupabaseClient,
+  contract: { id: string; client_phone: string | null },
+  input: string | null | undefined
+): Promise<{ denied: NextResponse | null; keyless: boolean }> {
+  const denied = await portalGate(db, contract, input);
+  if (!denied) return { denied: null, keyless: false };
+  return (await isPortalOpen(db, "id", contract.id)) ? { denied: null, keyless: true } : { denied, keyless: false };
+}
+
+/**
  * Kiểm tra mã khách gõ với một hợp đồng đã đọc (cần `id`, `client_phone`).
  *
  * Khớp SĐT thì xong ngay — đường quen thuộc không tốn thêm câu đọc nào. Chỉ khi

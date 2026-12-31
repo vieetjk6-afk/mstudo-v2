@@ -17,7 +17,7 @@ import { crewRoleLabel, crewRolesFor } from "@/lib/crew-roles";
 import { CREW_SIDE_LABEL, CREW_SIDES, CREW_TASK_LABEL, CREW_TASKS } from "@/lib/crew-show";
 import { shootReminderMessage } from "@/lib/zalo";
 import { QUICK_AMOUNTS, type CrewRow } from "./useContractEditor";
-import { ClientLinks, CREW_TONE, ProofThumb, SendOptions, ViewedLine, mainSessionTitle, type Ed, type V2Ctx } from "./ContractV2Shared";
+import { ClientLinks, CREW_TONE, PortalLockSwitch, ProofThumb, SendOptions, ViewedLine, mainSessionTitle, type Ed, type V2Ctx } from "./ContractV2Shared";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Hộp thoại & ngăn kéo dùng chung của màn chi tiết hợp đồng (giao diện mới).
@@ -35,13 +35,14 @@ export function SendModal({ ed, open, onClose }: { ed: Ed; open: boolean; onClos
       onClose={onClose}
       icon={Send}
       title="Gửi hợp đồng cho khách"
-      desc="Khách xem hợp đồng, lịch, ảnh và thanh toán trên cổng riêng. Mật khẩu là số điện thoại của khách."
+      desc={`Khách xem hợp đồng, lịch, ảnh và thanh toán trên cổng riêng. ${ed.portalOpen ? "Không cần mật khẩu." : "Mật khẩu là số điện thoại của khách."}`}
       width={440}
     >
       <SendOptions ed={ed} />
       <div className="mt-4 flex flex-col gap-2 border-t pt-3" style={{ borderColor: "var(--bd2)" }}>
         <ViewedLine ed={ed} />
         <ClientLinks ed={ed} className="-ml-2.5" />
+        <PortalLockSwitch ed={ed} />
       </div>
       {ed.f.status === "draft" && (
         <div className="mt-3">

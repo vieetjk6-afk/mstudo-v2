@@ -38,6 +38,7 @@
     "test:pet": "node --experimental-strip-types desktop/test/pet.mjs",
     "test:pet-command": "node --experimental-strip-types desktop/test/pet-command.mjs",
     "test:push-mot-tin": "node --experimental-strip-types desktop/test/push-mot-tin-moi-nguoi.mjs",
+    "test:bo-mat-khau-hop-dong": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/bo-mat-khau-hop-dong.mjs",
     "test:bao-mat-cong-khach": "node --experimental-strip-types --import ./desktop/test/giai-duong-ts.mjs desktop/test/bao-mat-cong-khach.mjs",
     "test:portal-key": "node --experimental-strip-types desktop/test/portal-key.mjs",
     "test:safe-next": "node --experimental-strip-types desktop/test/safe-next.mjs",

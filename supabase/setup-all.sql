@@ -9547,6 +9547,28 @@ notify pgrst, 'reload schema';
 
 
 -- ══════════════════════════════════════════════════════════════════════════
+-- ▶ migrations/bo_mat_khau_hop_dong.sql — Bỏ / bật lại mật khẩu SĐT của trang khách khi hợp đồng hoàn thành (chỉ cần studio_contracts)
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ============================================================================
+-- BỎ MẬT KHẨU SĐT KHI HỢP ĐỒNG HOÀN THÀNH (bật lại được)
+--
+-- portal_open        : studio cho khách mở trang hợp đồng / trang riêng không cần
+--                      nhập SĐT. App chỉ nghe cột này khi status = 'completed'.
+-- portal_open_albums : mật khẩu (đã băm) của các album thuộc hợp đồng lúc bỏ khoá,
+--                      {album_id: password_hash} — để bật lại đúng mật khẩu cũ.
+--
+-- Mặc định vẫn khoá. Chỉ cần studio_contracts. Chạy lại an toàn.
+-- ============================================================================
+
+alter table public.studio_contracts
+  add column if not exists portal_open boolean not null default false,
+  add column if not exists portal_open_albums jsonb;
+
+notify pgrst, 'reload schema';
+
+
+-- ══════════════════════════════════════════════════════════════════════════
 -- ▶ migrations/phan_quyen_vai_tro_hop_dong.sql — Phân quyền theo vai trò cho hợp đồng: staff chỉ hợp đồng được giao, quản lý chi nhánh chỉ chi nhánh mình, kế toán chỉ đọc, chỉ chủ studio huỷ / hoàn tiền, tài khoản bị khoá mất quyền (chạy CUỐI)
 -- ══════════════════════════════════════════════════════════════════════════
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { readPhone } from "@/lib/portal-device";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ContractAddendum } from "@/lib/contract-addenda";
 import { qrUrl, transferNote, DEFAULT_TRANSFER_NOTE_MODE, type BankInfo, type TransferNoteMode } from "@/lib/vietqr";
@@ -90,6 +91,8 @@ export type PortalPayload = {
   note_mode?: TransferNoteMode | null;
   /** Hợp đồng nháp sinh từ báo giá — studio đang hoàn thiện, chưa cho ký. */
   awaiting_studio?: boolean;
+  /** Đang xem không cần mật khẩu: máy chủ đã giấu SĐT, địa chỉ, chữ ký, mã voucher. */
+  keyless?: boolean;
 };
 
 export type Lang = "vi" | "en";
@@ -99,7 +102,9 @@ export const TR = {
     phone: "Số điện thoại / mã số", view: "Xem hợp đồng", opening: "Đang mở…", pdf: "Tải PDF / In",
     wrongPhone: "Số điện thoại hoặc mã số không khớp. Vui lòng kiểm tra lại.", notFound: "Không tìm thấy hợp đồng.", genericErr: "Có lỗi xảy ra.",
     client: "Khách hàng", schedule: "Lịch trình", pickPhotos: "Chọn ảnh của bạn", pickPhotosSub: "đánh dấu những tấm ưng ý",
-    viewPhotos: "Xem ảnh của bạn", viewPhotosSub: "mật khẩu là SĐT của bạn", open: "Mở →",
+    viewPhotos: "Xem ảnh của bạn", viewPhotosSub: "mật khẩu là SĐT của bạn", viewPhotosOpen: "xem và tải ảnh", open: "Mở →",
+    needPhone: "Việc này cần xác nhận đúng là bạn. Nhập số điện thoại đã đăng ký (hoặc mã số) để tiếp tục.",
+    keylessNote: "Trang đang mở không cần mật khẩu nên số điện thoại, địa chỉ và chữ ký được ẩn.", keylessUnlock: "Nhập SĐT để xem đủ",
     items: "Hạng mục dịch vụ", noItems: "Chưa có hạng mục.", totalVal: "Tổng giá trị", paid: "Đã thanh toán", remaining: "Còn lại",
     terms: "Ghi chú / Điều khoản", signTitle: "Xác nhận & ký hợp đồng", signedOn: "Bạn đã ký lúc",
     signAgree: "Ký xác nhận đồng ý với nội dung hợp đồng trên.", signerName: "Họ tên người ký", signature: "Chữ ký",
@@ -119,7 +124,9 @@ export const TR = {
     phone: "Phone number / code", view: "View contract", opening: "Opening…", pdf: "Save PDF / Print",
     wrongPhone: "Phone number or code doesn't match. Please check again.", notFound: "Contract not found.", genericErr: "Something went wrong.",
     client: "Client", schedule: "Schedule", pickPhotos: "Pick your photos", pickPhotosSub: "mark your favourites",
-    viewPhotos: "View your photos", viewPhotosSub: "password is your phone number", open: "Open →",
+    viewPhotos: "View your photos", viewPhotosSub: "password is your phone number", viewPhotosOpen: "view and download", open: "Open →",
+    needPhone: "Please confirm it's you: enter your registered phone number (or code) to continue.",
+    keylessNote: "This page is open without a password, so phone numbers, addresses and signatures are hidden.", keylessUnlock: "Enter phone to see everything",
     items: "Service items", noItems: "No items yet.", totalVal: "Total value", paid: "Paid", remaining: "Remaining",
     terms: "Notes / Terms", signTitle: "Confirm & sign contract", signedOn: "You signed at",
     signAgree: "Sign to agree with the contract above.", signerName: "Signer's full name", signature: "Signature",
@@ -141,9 +148,14 @@ export function useContractPortal(
   opts: {
     /** Dữ liệu dựng sẵn (màn xem trước giao diện) — bỏ qua bước nhập SĐT. */
     initial?: PortalPayload;
+    /** Studio đã bỏ mật khẩu cho hợp đồng hoàn thành → tự mở khi vào trang. */
+    keyless?: boolean;
   } = {},
 ) {
   const demo = !!opts.initial;
+  // Đang xem không cần mật khẩu (xem portalAccess ở máy chủ).
+  const [keyless, setKeyless] = useState(false);
+  const [autoOpening, setAutoOpening] = useState(!!opts.keyless && !demo);
   const [phone, setPhone] = useState("");
   const [contract, setContract] = useState<Contract | null>(null);
   const [studioName, setStudioName] = useState("Studio");
@@ -229,6 +241,7 @@ export function useContractPortal(
 
   function apply(j: PortalPayload) {
     setContract(j.contract);
+    setKeyless(!!j.keyless);
     setAwaitingStudio(!!j.awaiting_studio);
     // Điền sẵn họ tên người ký = tên khách trên hợp đồng (khách vẫn sửa được).
     setSignName((prev) => prev || j.contract.client_name || "");
@@ -284,7 +297,20 @@ export function useContractPortal(
     try { await fn(); } finally { inflight.current.delete(key); }
   }
 
-  async function fetchContract(pw: string) {
+  // Mở không cần mật khẩu mà làm việc cần đúng khách (ký, gửi ảnh CK…) → quay về
+  // ô nhập SĐT. Trả true khi đã chuyển.
+  function askPhone(msg: string | null): boolean {
+    if (!keyless) return false;
+    setContract(null);
+    setKeyless(false);
+    setErr(msg);
+    return true;
+  }
+  /** Máy chủ từ chối vì chưa nhập SĐT → hỏi SĐT; lỗi khác → false. */
+  const needsPhone = (res: Response | null) => res?.status === 401 && askPhone(t("needPhone"));
+
+  /** `strict`: gõ sai số thì báo sai, kể cả khi hợp đồng đang mở không cần mật khẩu. */
+  async function fetchContract(pw: string, strict = false) {
     const res = await post({ phone: pw });
     if (!res) return { ok: false, error: "network", signed: false };
     if (!res.ok) {
@@ -293,15 +319,28 @@ export function useContractPortal(
     }
     const j = (await res.json().catch(() => null)) as PortalPayload | null;
     if (!j) return { ok: false, error: "network", signed: false };
+    if (strict && j.keyless) return { ok: false, error: "wrong_phone", signed: false };
     apply(j);
     return { ok: true, signed: !!j.contract?.client_signed_at };
   }
+
+  // Studio đã bỏ mật khẩu → mở luôn. Máy từng nhập SĐT ở trang riêng thì dùng số đó
+  // để xem được đủ. Không mở được (vừa bật khoá lại) thì hiện ô nhập SĐT như cũ.
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!autoOpening || autoOpened.current) return;
+    autoOpened.current = true;
+    const saved = readPhone(token) ?? "";
+    if (saved) setPhone(saved);
+    void fetchContract(saved).then(() => setAutoOpening(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpening, token]);
 
   async function unlock(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
     setLoading(true);
-    const r = await fetchContract(phone);
+    const r = await fetchContract(phone, true);
     setLoading(false);
     if (!r.ok) {
       setErr(r.error === "wrong_phone" ? t("wrongPhone") : r.error === "not_found" ? t("notFound") : t("genericErr"));
@@ -355,7 +394,7 @@ export function useContractPortal(
         setProofUrls((p) => [...p, url]);
         setPayNudge((n) => n + 1);
         setPaidReported(true);
-      } else {
+      } else if (!needsPhone(res)) {
         flashToast(t("genericErr"));
       }
     } finally {
@@ -367,6 +406,7 @@ export function useContractPortal(
     await once("quote", async () => {
       const res = await post({ action: "choose_quote", phone, option_id: optionId });
       if (res?.ok) setChosenQuote(optionId);
+      else if (needsPhone(res)) return;
       else flashToast(t("genericErr"));
     });
   }
@@ -377,7 +417,7 @@ export function useContractPortal(
       if (res?.ok) {
         setBriefSent(true);
         setTimeout(() => setBriefSent(false), 3000);
-      } else flashToast(t("genericErr"));
+      } else if (!needsPhone(res)) flashToast(t("genericErr"));
     });
   }
 
@@ -387,7 +427,7 @@ export function useContractPortal(
       if (res?.ok) {
         setMsgrSaved(true);
         setTimeout(() => setMsgrSaved(false), 3000);
-      } else flashToast(t("genericErr"));
+      } else if (!needsPhone(res)) flashToast(t("genericErr"));
     });
   }
 
@@ -415,6 +455,7 @@ export function useContractPortal(
         await fetchContract(phone);
         return;
       }
+      if (needsPhone(res)) return;
       const code = await signErrorCode(res);
       // Rớt mạng / máy chủ quá giờ / đã ký ở lượt trước: chữ ký có thể ĐÃ lưu.
       // Hỏi lại hợp đồng trước khi báo lỗi — đã ký thì trang tự chuyển sang "đã ký".
@@ -480,6 +521,7 @@ export function useContractPortal(
     termCount,
     awaitingStudio,
     phone, setPhone,
+    keyless, autoOpening, askPhone,
     contract,
     studioName, studioLogo, studioPhone,
     items, payments, milestones, gallery, selection, wedding, story,

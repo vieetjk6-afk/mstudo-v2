@@ -13,7 +13,7 @@ import { intakeIsWedding } from "@/lib/types";
 import { studioUrl } from "@/lib/hosts";
 import { intakeViewHref } from "@/lib/notifications";
 import { cleanIntakeLocation, intakeDirections } from "@/lib/intake-text";
-import { ClientLinks, SendOptions, ViewedLine, type V2Ctx } from "./ContractV2Shared";
+import { ClientLinks, PortalLockSwitch, SendOptions, ViewedLine, type V2Ctx } from "./ContractV2Shared";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Tab KÝ & GỬI (giao diện mới): gửi cổng khách → chữ ký hai bên → yêu cầu
@@ -48,7 +48,7 @@ export default function ContractV2Send({ ctx }: { ctx: V2Ctx }) {
         </Section>
       )}
 
-      <Section title="Gửi hợp đồng cho khách" icon={Send} desc="Khách mở link bằng số điện thoại của mình (hoặc mã số mở hợp đồng).">
+      <Section title="Gửi hợp đồng cho khách" icon={Send} desc={ed.portalOpen ? "Khách mở link là xem được, không cần mật khẩu." : "Khách mở link bằng số điện thoại của mình (hoặc mã số mở hợp đồng)."}>
         <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <SendOptions ed={ed} />
           <div className="flex flex-col gap-3 rounded-[14px] p-4" style={{ background: "var(--sf2)" }}>
@@ -68,6 +68,7 @@ export default function ContractV2Send({ ctx }: { ctx: V2Ctx }) {
             </div>
             <ViewedLine ed={ed} />
             <ClientLinks ed={ed} className="-ml-2.5" />
+            <PortalLockSwitch ed={ed} />
           </div>
         </div>
       </Section>

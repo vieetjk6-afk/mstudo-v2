@@ -92,6 +92,8 @@ export type PortalPayload = {
   /** `combo` = chế độ Quà cưới: thẻ mở cả kế hoạch cưới lẫn thiệp cưới online. */
   planner?: { wedding_date: string | null; done: number; total: number; combo?: boolean } | null;
   plan_locked?: boolean;
+  /** Đang xem không cần mật khẩu (studio đã bỏ khoá hợp đồng hoàn thành). */
+  keyless?: boolean;
 };
 
 /** Một album khách mở được từ cổng: link đúng theo giai đoạn chọn ảnh / đã giao. */

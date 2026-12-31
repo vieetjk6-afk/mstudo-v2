@@ -18,14 +18,16 @@ export default function ClientAddenda({
   lang,
   addenda,
   onSigned,
+  onNeedPhone,
 }: {
   token: string;
   phone: string;
   lang: "vi" | "en";
   addenda: ContractAddendum[];
   onSigned: () => void;
+  onNeedPhone?: () => boolean;
 }) {
-  const { vi, name, setName, setSignatureFor, busyId, err, sign } = useAddendumSign({ token, phone, lang, onSigned });
+  const { vi, name, setName, setSignatureFor, busyId, err, sign } = useAddendumSign({ token, phone, lang, onSigned, onNeedPhone });
 
   if (!addenda.length) return null;
 

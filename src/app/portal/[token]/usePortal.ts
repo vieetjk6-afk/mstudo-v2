@@ -43,7 +43,8 @@ export function shortDue(label: string): string {
 }
 
 /* ── Cổng SĐT + tải dữ liệu ─────────────────────────────────────────────── */
-export function usePortalSession(token: string) {
+/** `keyless` = studio đã bỏ mật khẩu cho hợp đồng này → tự mở, không hỏi SĐT. */
+export function usePortalSession(token: string, keyless = false) {
   const [phone, setPhone] = useState("");
   const [data, setData] = useState<PortalPayload | null>(null);
   const [loading, setLoading] = useState(false);
@@ -60,7 +61,7 @@ export function usePortalSession(token: string) {
    */
   const [staleAt, setStaleAt] = useState<number | null>(null);
   /** Đang tự mở khoá bằng số đã nhớ trên máy → chưa vẽ cổng chặn, khỏi nháy. */
-  const [autoTrying, setAutoTrying] = useState(() => !!readPhone(token));
+  const [autoTrying, setAutoTrying] = useState(() => keyless || !!readPhone(token));
 
   /** Gọi cổng khách. Trả `true` khi mở được. */
   const open = useCallback(
@@ -82,7 +83,7 @@ export function usePortalSession(token: string) {
         setData(payload);
         setUnlocked(p);
         setStaleAt(null);
-        if (remember) rememberPhone(token, p);
+        if (remember && !payload.keyless) rememberPhone(token, p);
         saveSnapshot(token, trimForSnapshot(payload));
         return { ok: true };
       } catch {
@@ -124,16 +125,16 @@ export function usePortalSession(token: string) {
   // Máy này đã mở khoá trước đó → tự mở lại. Đây là điều biến cổng khách từ một
   // trang web phải nhập số mỗi lần thành một app bấm vào là thấy.
   useEffect(() => {
-    const saved = readPhone(token);
-    if (!saved) return;
+    const saved = readPhone(token) ?? "";
+    if (!saved && !keyless) return;
     let alive = true;
     void open(saved, false).then((r) => {
       if (!alive) return;
       setAutoTrying(false);
-      if (!r.ok && r.error === "wrong_phone") setErr("Studio đã cập nhật số điện thoại. Vui lòng nhập lại số mới.");
+      if (saved && !r.ok && r.error === "wrong_phone") setErr("Studio đã cập nhật số điện thoại. Vui lòng nhập lại số mới.");
     });
     return () => { alive = false; };
-  }, [token, open]);
+  }, [token, open, keyless]);
 
   return { phone, setPhone, data, loading, err, unlocked, staleAt, autoTrying, unlock };
 }

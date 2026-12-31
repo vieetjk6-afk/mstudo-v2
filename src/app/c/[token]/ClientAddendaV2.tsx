@@ -19,6 +19,7 @@ export default function ClientAddendaV2({
   lang,
   addenda,
   onSigned,
+  onNeedPhone,
   id,
 }: {
   token: string;
@@ -26,9 +27,10 @@ export default function ClientAddendaV2({
   lang: "vi" | "en";
   addenda: ContractAddendum[];
   onSigned: () => void;
+  onNeedPhone?: () => boolean;
   id?: string;
 }) {
-  const { vi, name, setName, setSignatureFor, busyId, err, sign } = useAddendumSign({ token, phone, lang, onSigned });
+  const { vi, name, setName, setSignatureFor, busyId, err, sign } = useAddendumSign({ token, phone, lang, onSigned, onNeedPhone });
 
   if (!addenda.length) return null;
   const waiting = addenda.filter((a) => !a.signed_at).length;

@@ -96,14 +96,17 @@ export default function ContractViewV2({
   token,
   brand,
   initial,
+  keyless = false,
 }: {
   token: string;
   /** Thương hiệu studio (page.tsx đọc theo token) — hiện cả ở màn nhập SĐT. */
   brand: StudioBrandInfo;
   /** Dữ liệu dựng sẵn cho màn xem trước giao diện. */
   initial?: PortalPayload;
+  /** Studio đã bỏ mật khẩu cho hợp đồng hoàn thành. */
+  keyless?: boolean;
 }) {
-  const p = useContractPortal(token, { initial });
+  const p = useContractPortal(token, { initial, keyless });
   const L = (vi: string, en: string) => (p.lang === "vi" ? vi : en);
   const headerBrand: StudioBrandInfo = { name: brand.name, logoUrl: brand.logoUrl ?? p.studioLogo };
   const toggleLang = () => p.setLang(p.lang === "vi" ? "en" : "vi");
@@ -232,6 +235,13 @@ type Tr = (vi: string, en: string) => string;
 
 /* ═══ Màn nhập số điện thoại ═══════════════════════════════════════════════ */
 function Gate({ p, L }: { p: ContractPortal; L: Tr }) {
+  if (p.autoOpening) {
+    return (
+      <CustomerMainV2 width={460}>
+        <p className="py-24 text-center text-[14px]" style={{ color: "var(--tx3)" }}>{p.t("opening")}</p>
+      </CustomerMainV2>
+    );
+  }
   return (
     <CustomerMainV2 width={460}>
       <div className="flex min-h-[calc(100dvh-170px)] flex-col justify-center">
@@ -316,6 +326,8 @@ function Body({
   const days = daysFromToday(c.event_date);
 
   /* ── Trạng thái bằng chữ + MỘT việc chính ── */
+  // Đang mở không cần mật khẩu thì album cũng không hỏi SĐT nữa.
+  const pwHint = p.keyless ? "" : L(" Mật khẩu là số điện thoại của bạn.", " The password is your phone number.");
   let hero: { tone: Tone; icon: LucideIcon; title: string; sub: string };
   let action: Action | null = null;
   if (cancelled) {
@@ -391,7 +403,7 @@ function Body({
       tone: "green",
       icon: ImagePlus,
       title: L("Ảnh đã sẵn sàng để bạn chọn", "Your photos are ready to pick"),
-      sub: L("Mở album và đánh dấu những tấm bạn ưng ý. Mật khẩu là số điện thoại của bạn.", "Open the album and mark your favourites. The password is your phone number."),
+      sub: L("Mở album và đánh dấu những tấm bạn ưng ý.", "Open the album and mark your favourites.") + pwHint,
     };
     action = { label: L("Chọn ảnh", "Pick photos"), icon: ImagePlus, href: photos.href, external: true, note: photos.title };
   } else if (photos) {
@@ -399,7 +411,7 @@ function Body({
       tone: "green",
       icon: Images,
       title: L("Ảnh của bạn đã sẵn sàng", "Your photos are ready"),
-      sub: L("Mở album để xem và tải ảnh. Mật khẩu là số điện thoại của bạn.", "Open the album to view and download. The password is your phone number."),
+      sub: L("Mở album để xem và tải ảnh.", "Open the album to view and download.") + pwHint,
     };
     action = { label: L("Xem ảnh", "View photos"), icon: Images, href: photos.href, external: true, note: photos.title };
   } else if (c.status === "completed") {
@@ -552,6 +564,16 @@ function Body({
             )}
           </header>
 
+          {p.keyless && (
+            <Callout
+              tone="blue"
+              icon={Lock}
+              action={<button type="button" className={btn("secondary", "sm")} onClick={() => p.askPhone(null)}>{p.t("keylessUnlock")}</button>}
+            >
+              {p.t("keylessNote")}
+            </Callout>
+          )}
+
           {/* Điện thoại: lối sang trang theo dõi (máy tính nằm ở cột phải). */}
           <TrackingLink token={token} L={L} className="lg:hidden" />
 
@@ -559,7 +581,7 @@ function Body({
             <Stack gap={16}>
               {p.quoteOptions.length > 0 && <QuoteOptionsSection p={p} />}
               <ItemsSection p={p} L={L} />
-              <ClientAddendaV2 id="v2-addenda" token={token} phone={p.phone} lang={p.lang} addenda={p.addenda} onSigned={() => p.fetchContract(p.phone)} />
+              <ClientAddendaV2 id="v2-addenda" token={token} phone={p.phone} lang={p.lang} addenda={p.addenda} onSigned={() => p.fetchContract(p.phone)} onNeedPhone={() => p.askPhone(p.t("needPhone"))} />
               {(c.event_date || p.milestones.length > 0) && <ScheduleSection p={p} L={L} />}
               {(p.balance > 0 || p.plan.length > 0) && <PaySection p={p} L={L} overdue={overdue} openPay={openPay} />}
               {p.loyalty && <PortalVoucher l={p.loyalty} studioName={p.studioName} clientName={c.client_name} />}
@@ -1158,12 +1180,12 @@ function PhotosGiftsSection({ p, L }: { p: ContractPortal; L: Tr }) {
         <GiftRow
           icon={p.selection.phase === "delivery" ? Images : ImagePlus}
           title={p.selection.phase === "delivery" ? p.t("viewPhotos") : p.t("pickPhotos")}
-          sub={`${p.selection.title} · ${p.selection.phase === "delivery" ? p.t("viewPhotosSub") : p.t("pickPhotosSub")}`}
+          sub={`${p.selection.title} · ${p.selection.phase === "delivery" ? p.t(p.keyless ? "viewPhotosOpen" : "viewPhotosSub") : p.t("pickPhotosSub")}`}
           href={`/a/${p.selection.slug}`}
           L={L}
         />
       )}
-      {p.gallery && <GiftRow icon={Images} title={p.t("viewPhotos")} sub={`${p.gallery.title} · ${p.t("viewPhotosSub")}`} href={`/album/${p.gallery.slug}`} L={L} />}
+      {p.gallery && <GiftRow icon={Images} title={p.t("viewPhotos")} sub={`${p.gallery.title} · ${p.t(p.keyless ? "viewPhotosOpen" : "viewPhotosSub")}`} href={`/album/${p.gallery.slug}`} L={L} />}
       {p.wedding && (
         <GiftRow
           icon={Heart}
@@ -1173,9 +1195,11 @@ function PhotosGiftsSection({ p, L }: { p: ContractPortal; L: Tr }) {
           L={L}
           actions={
             <>
-              <a href={thiepUrl(`/sua/${p.wedding.edit_token}`)} target="_blank" rel="noreferrer" className={btn("soft", "sm")}>
-                <PenLine size={14} /> {L("Chỉnh sửa thiệp", "Edit invitation")}
-              </a>
+              {p.wedding.edit_token && (
+                <a href={thiepUrl(`/sua/${p.wedding.edit_token}`)} target="_blank" rel="noreferrer" className={btn("soft", "sm")}>
+                  <PenLine size={14} /> {L("Chỉnh sửa thiệp", "Edit invitation")}
+                </a>
+              )}
               {p.wedding.published && (
                 <a href={thiepUrl(`/${p.wedding.slug}`)} target="_blank" rel="noreferrer" className={btn("secondary", "sm")}>
                   <Images size={14} /> {L("Xem thiệp", "View")}
@@ -1194,9 +1218,11 @@ function PhotosGiftsSection({ p, L }: { p: ContractPortal; L: Tr }) {
           L={L}
           actions={
             <>
-              <a href={`/story/sua/${p.story.edit_token}`} target="_blank" rel="noreferrer" className={btn("soft", "sm")}>
-                <PenLine size={14} /> {L("Chỉnh sửa trang", "Edit page")}
-              </a>
+              {p.story.edit_token && (
+                <a href={`/story/sua/${p.story.edit_token}`} target="_blank" rel="noreferrer" className={btn("soft", "sm")}>
+                  <PenLine size={14} /> {L("Chỉnh sửa trang", "Edit page")}
+                </a>
+              )}
               {p.story.published && (
                 <a href={`/story/${p.story.slug}`} target="_blank" rel="noreferrer" className={btn("secondary", "sm")}>
                   <Images size={14} /> {L("Xem trang", "View")}

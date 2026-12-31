@@ -48,6 +48,12 @@ export function randomPasscode(): string {
 /** Cụm "mật khẩu" chuẩn mà mọi lời nhắn gửi khách đang dùng. */
 export const PHONE_HINT = "(mật khẩu là SĐT của anh/chị)";
 
+/** Hợp đồng đã bỏ mật khẩu → lời nhắn không nhắc mật khẩu nữa. */
+export const withoutPhoneHint = (text: string): string => text.split(` ${PHONE_HINT}`).join("");
+
+/** Việc khách làm được khi mở trang KHÔNG cần mật khẩu; còn lại (ký, sửa…) vẫn phải nhập SĐT. */
+export const KEYLESS_ACTIONS: readonly string[] = ["paid", "edit_request", "review"];
+
 /**
  * Lời nhắn soạn sẵn ghi "(mật khẩu là SĐT của anh/chị)". Khách KHÔNG có SĐT
  * nhưng có mã số thì câu đó sai — đổi thành "(mã mở: 123456)" để khách mở được.
