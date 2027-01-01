@@ -59,6 +59,8 @@ export interface AlbumRow {
   selections: { count: number }[];
   // Ảnh khách đánh dấu "không thích" — studio cần xoá khỏi Drive gốc.
   dislikes?: { count: number }[];
+  /** Số ảnh tối đa MỖI khách được chọn. null = không giới hạn. */
+  selection_limit?: number | null;
   /** Hợp đồng của album (giao diện mới: tên khách, hạn giao). */
   contract?: AlbumContract | null;
 }

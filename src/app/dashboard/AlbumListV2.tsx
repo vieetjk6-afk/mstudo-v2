@@ -58,9 +58,9 @@ type View = "all" | "late" | AlbumStage;
 
 const VIEWS: [View, string][] = [
   ["all", "Tất cả"],
+  ["late", "Trễ giao"],
   ["done", "Cần lọc ảnh"],
   ["waiting", "Chờ khách"],
-  ["late", "Trễ giao"],
   ["delivery", "Giao khách"],
   ["empty", "Chưa có ảnh"],
   ["draft", "Nháp"],
@@ -415,7 +415,7 @@ function AlbumCardV2({
     a._stage === "done"
       ? `Khách chốt ${fmtDay(a.selection_done_at).slice(0, 5)} · ${picked} ảnh`
       : a._stage === "waiting"
-        ? picked ? `Khách đã chọn ${picked} ảnh` : "Khách chưa chọn ảnh nào"
+        ? `${picked ? `Khách đã chọn ${picked} ảnh` : "Khách chưa chọn ảnh nào"}${a.selection_limit ? ` · tối đa ${a.selection_limit}` : ""}`
         : a._stage === "delivery"
           ? a.status === "published" ? "Khách xem được ảnh đã chỉnh" : "Còn nháp, khách chưa xem được"
           : a._stage === "empty"

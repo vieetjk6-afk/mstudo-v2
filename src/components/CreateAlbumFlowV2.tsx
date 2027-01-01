@@ -152,6 +152,23 @@ export default function CreateAlbumFlowV2(props: CreateAlbumProps) {
                           inputMode="numeric"
                           className={inputCls}
                         />
+                        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Chọn nhanh số ảnh">
+                          {["20", "30", "50", "100"].map((n) => {
+                            const on = c.max === n;
+                            return (
+                              <button
+                                key={n}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => c.setMax(on ? "" : n)}
+                                className="rounded-full px-3 py-1 text-[12.5px] font-semibold"
+                                style={{ background: on ? "var(--acS)" : "var(--sf2)", color: on ? "var(--ac)" : "var(--tx2)", border: `1px solid ${on ? "var(--ac)" : "var(--bd)"}` }}
+                              >
+                                {n}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </Field>
                     )}
                   </div>

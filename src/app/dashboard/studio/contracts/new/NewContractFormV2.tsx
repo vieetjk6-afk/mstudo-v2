@@ -628,7 +628,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
             </Field>
             </div>
             {kindHasPhotoWork(contractKind(shootType)) && (
-              <Field label="Hạn giao ảnh" hint={eventDate ? "Chọn nhanh số ngày kể từ ngày chụp. App nhắc trước 7 ngày." : "Chọn ngày chụp trước để đặt nhanh theo số ngày."}>
+              <Field label="Hạn giao ảnh" hint={eventDate ? "App nhắc trước 7 ngày và báo khi trễ." : "Chọn ngày chụp trước để đặt nhanh theo số ngày."}>
                 <div className="sm:w-[200px]">
                   <DateInput value={f.deliveryDue} onChange={(v) => { f.setDueDays(null); f.setDueDate(v); }} className={inputCls} />
                 </div>

@@ -51,7 +51,7 @@ const conNho = (den: number) => den > Date.now();
 // `is_gallery` đi kèm `phase`: cờ cũ vẫn quyết định giai đoạn của album đời
 // đầu (phase còn null) — thư viện phải đọc CÙNG luật với trang khách, xem
 // @/lib/album-phase.
-const CORE_COLS = "id, slug, title, cover_url, status, watermark_enabled, download_enabled, phase, is_gallery, created_at";
+const CORE_COLS = "id, slug, title, cover_url, status, watermark_enabled, download_enabled, phase, is_gallery, created_at, selection_limit";
 // + mốc khách chốt chọn ảnh (migrations/album_selection_done.sql).
 const DONE_COL = "selection_done_at";
 
@@ -218,6 +218,7 @@ function toRow(
     is_gallery: a.is_gallery ?? null,
     selection_done_at: a.selection_done_at ?? null,
     created_at: a.created_at ?? null,
+    selection_limit: a.selection_limit ?? null,
     selections: [{ count: n.picks }],
     dislikes: n.dislikes === undefined ? undefined : [{ count: n.dislikes }],
     photoCount: n.photoCount,

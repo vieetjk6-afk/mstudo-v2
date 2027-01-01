@@ -86,11 +86,11 @@ const ACTIVE = new Set<ContractStatus>(["approved", "in_progress", "post_product
 
 const VIEWS: [View, string][] = [
   ["all", "Tất cả"],
+  ["late", "Trễ giao ảnh"],
   ["upcoming", "Sắp chụp"],
   ["sent", "Chờ duyệt"],
   ["active", "Đang làm"],
   ["post", "Đang hậu kỳ"],
-  ["late", "Trễ giao ảnh"],
   ["debt", "Còn phải thu"],
   ["completed", "Hoàn thành"],
 ];
@@ -183,6 +183,8 @@ function dayLabel(iso: string) {
 /** Tình trạng tiền của một hợp đồng, nói bằng chữ. */
 function payState(c: ContractRow): { total: number; collected: number; pct: number; label: string; tone: Tone } {
   const m = contractMoney(c);
+  // Đơn đã huỷ thì không còn gì để đòi — chỉ ghi tiền đã nhận (nếu có).
+  if (c.status === "cancelled") return { ...m, label: m.collected > 0 ? `Đã thu ${vndShort(m.collected)}` : "Không thu", tone: "gray" };
   if (m.total <= 0) return { ...m, label: m.collected > 0 ? `Đã thu ${vndShort(m.collected)}` : "Chưa có giá", tone: "gray" };
   if (m.collected >= m.total) return { ...m, label: "Đã thu đủ", tone: "green" };
   if (m.collected > 0) return { ...m, label: `Còn ${vndShort(m.total - m.collected)}`, tone: "amber" };
