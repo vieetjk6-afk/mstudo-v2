@@ -1824,6 +1824,17 @@ function ContractEditorV1(props: ContractEditorProps) {
                     </div>
                   )}
 
+                  {/* Link video để ngoài cho dễ thấy. */}
+                  <div>
+                    <label className="label">Link video hoàn thiện</label>
+                    <textarea
+                      className="input min-h-[84px]"
+                      placeholder={"Mỗi dòng một link (YouTube / Drive / Vimeo)\nCó thể đặt tên: Phóng sự cưới | https://youtu.be/…"}
+                      value={finalLinks.videos}
+                      onChange={(e) => setFinal("videos", e.target.value)}
+                    />
+                  </div>
+
                   {/* Link ngoài: album / video / file gốc gửi bằng nơi khác (Google
                       Photos, YouTube, Fshare…). Thu gọn mặc định — phần lớn studio
                       giao bằng album ở trên. Tự mở khi đã có link. */}
@@ -1844,15 +1855,6 @@ function ContractEditorV1(props: ContractEditorProps) {
                           placeholder="https://photos.app.goo.gl/… hoặc link Google Drive"
                           value={finalLinks.album}
                           onChange={(e) => setFinal("album", e.target.value)}
-                        />
-                      </div>
-                      <div>
-                        <label className="label">Link video hoàn thiện</label>
-                        <textarea
-                          className="input min-h-[84px]"
-                          placeholder={"Mỗi dòng một link (YouTube / Drive / Vimeo)\nCó thể đặt tên: Phóng sự cưới | https://youtu.be/…"}
-                          value={finalLinks.videos}
-                          onChange={(e) => setFinal("videos", e.target.value)}
                         />
                       </div>
                       <div>

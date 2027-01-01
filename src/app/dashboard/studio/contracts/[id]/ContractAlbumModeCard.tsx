@@ -46,6 +46,8 @@ export type ContractAlbumModeProps = {
   onAlbumIds: (d: { selectionAlbumId?: string | null; galleryAlbumId?: string | null }) => void;
   onModeChange?: (m: AlbumMode | null) => void;
   onDelivered?: () => void;
+  /** Ô link video hoàn thiện — màn hợp đồng giữ dữ liệu, thẻ này chỉ đặt chỗ (giao diện mới). */
+  videoLinks?: React.ReactNode;
   toast: (m: string) => void;
 } & ExtraAlbumsProps;
 

@@ -35,20 +35,29 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
     </Section>
   );
 
+  // Chưa đọc được album thì ô link video vẫn phải dùng được.
+  const shellEarly = (children: React.ReactNode) =>
+    shell(
+      <div className="flex flex-col gap-4">
+        {children}
+        {props.videoLinks}
+      </div>,
+    );
+
   if (loadErr)
-    return shell(
+    return shellEarly(
       <Callout tone="red" icon={AlertTriangle} title="Không tải được album của hợp đồng">
         {loadErr}
       </Callout>,
     );
   if (!snap)
-    return shell(
+    return shellEarly(
       <p className="flex items-center gap-2 text-[13px]" style={{ color: "var(--tx3)" }}>
         <Loader2 size={15} className="animate-spin" /> Đang tải album của hợp đồng…
       </p>,
     );
   if (!snap.migrated)
-    return shell(
+    return shellEarly(
       <Callout tone="amber" icon={AlertTriangle} title="Cần cập nhật cơ sở dữ liệu">
         Muốn chọn “Thư mục hợp đồng” hay “Nhập link ảnh riêng” cho từng hợp đồng: chạy <code>supabase/migrations/che_do_album_hop_dong.sql</code> (hoặc{" "}
         <code>cap-nhat.sql</code>) trên Supabase.
@@ -239,6 +248,7 @@ export default function ContractAlbumModeCardV2(props: ContractAlbumModeProps) {
                 )}
               </>
             ))}
+          {props.videoLinks}
           <ContractExtraAlbums {...props} h={h} v2 />
         </div>,
         snap.mode ? (

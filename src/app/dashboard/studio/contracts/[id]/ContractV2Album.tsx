@@ -43,7 +43,7 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
   const shown = gal && gal.phase === "delivery" ? gal : sel ?? gal;
   const noAlbum = !!ed.albumMode && !f.selection_album_id && !f.gallery_album_id;
   const count = shown ? albumPhotoCounts[shown.id] : undefined;
-  const hasLinks = !!(contract.final_album_url || contract.final_video_urls || contract.final_originals_url);
+  const hasLinks = !!(contract.final_album_url || contract.final_originals_url);
   const pkgInput = {
     shootType: f.shoot_type,
     intakeType: contract.intake?.type,
@@ -66,6 +66,28 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
         studioHost={studioHost}
         clientName={f.client_name}
         clientPhone={f.client_phone}
+        videoLinks={
+          <Field
+            label={
+              <span className="flex items-center gap-2">
+                Link video hoàn thiện
+                <span className="text-[12px] font-normal" style={{ color: ed.finalSaved === "saved" ? "var(--gn)" : "var(--tx3)" }}>
+                  {ed.finalSaved === "saving" ? "Đang lưu…" : ed.finalSaved === "saved" ? "Đã lưu" : ""}
+                </span>
+              </span>
+            }
+            htmlFor="al-f2"
+            hint="Mỗi dòng một link YouTube, Vimeo hoặc file video Google Drive, tự lưu. Đặt tên: Phóng sự cưới | https://youtu.be/… — khách xem ở trang riêng, mục Ảnh & video."
+          >
+            <textarea
+              id="al-f2"
+              className={inputCls}
+              placeholder={"https://youtu.be/…"}
+              value={finalLinks.videos}
+              onChange={(e) => ed.setFinal("videos", e.target.value)}
+            />
+          </Field>
+        }
       />
 
       <Section
@@ -221,13 +243,13 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
           {/* Khách tự ghép layout ảnh đăng mạng xã hội trong album giao khách (mặc định bật). */}
           <CollageToggleV2 contractId={contract.id} value={contract.collage_enabled} allowed={canCollage} />
 
-          {/* Link ngoài: album / video / file gốc gửi bằng nơi khác. Thu gọn mặc định. */}
+          {/* Link ngoài: album / file gốc gửi bằng nơi khác (video nằm ở thẻ album phía trên). Thu gọn mặc định. */}
           <details className="group rounded-[12px]" style={{ border: "1px solid var(--bd)" }} open={hasLinks}>
             <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3">
               <Link2 size={16} style={{ color: "var(--tx3)" }} />
               <span className="flex-1 text-[13.5px] font-semibold">Link ngoài (tuỳ chọn)</span>
               <span className="text-[12px]" style={{ color: ed.finalSaved === "saved" ? "var(--gn)" : "var(--tx3)" }}>
-                {ed.finalSaved === "saving" ? "Đang lưu…" : ed.finalSaved === "saved" ? "Đã lưu" : "Google Photos, YouTube, Drive…"}
+                {ed.finalSaved === "saving" ? "Đang lưu…" : ed.finalSaved === "saved" ? "Đã lưu" : "Google Photos, Drive, Fshare…"}
               </span>
               <ChevronDown size={16} className="transition-transform group-open:rotate-180" style={{ color: "var(--tx3)" }} />
             </summary>
@@ -240,15 +262,6 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
                   placeholder="https://photos.app.goo.gl/… hoặc link Google Drive"
                   value={finalLinks.album}
                   onChange={(e) => ed.setFinal("album", e.target.value)}
-                />
-              </Field>
-              <Field label="Link video hoàn thiện" htmlFor="al-f2" hint="Mỗi dòng một link. Có thể đặt tên: Phóng sự cưới | https://youtu.be/…">
-                <textarea
-                  id="al-f2"
-                  className={inputCls}
-                  placeholder={"https://youtu.be/…"}
-                  value={finalLinks.videos}
-                  onChange={(e) => ed.setFinal("videos", e.target.value)}
                 />
               </Field>
               <Field
