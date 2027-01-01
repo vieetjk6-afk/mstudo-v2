@@ -41,6 +41,7 @@ const isSoon = (c: BoardCard, today: string) => {
 
 /** Một nhãn hạn cho mỗi thẻ — chọn cái đáng chú ý nhất. */
 function dueOf(c: BoardCard, today: string): { text: string; tone: Tone; title: string } | null {
+  if (!closed(c) && c.delivered) return { text: "Đã giao ảnh", tone: "green", title: "Khách đã nhận album — bấm hoàn thành khi xong hết việc" };
   if (!closed(c) && c.delivery_due) {
     const d = daysToDue(c.delivery_due, today);
     if (d !== null && d < 0) return { text: `Trễ giao ${-d} ngày`, tone: "red", title: `Hạn giao ${fmtDate(c.delivery_due)}` };

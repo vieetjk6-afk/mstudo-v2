@@ -6,7 +6,7 @@ import StudioDenied from "@/components/StudioDenied";
 import { getBranchScope } from "@/lib/branches";
 
 
-export default async function NewQuotePage(props: { searchParams?: Promise<{ booking?: string }> }) {
+export default async function NewQuotePage(props: { searchParams?: Promise<{ booking?: string; name?: string; phone?: string }> }) {
   const searchParams = await props.searchParams;
   const profile = await requireStudio("plus");
   if (profile?.actingRole === "accountant") return <StudioDenied message="Kế toán chỉ truy cập mục Thu chi & Bảng lương." />;
@@ -80,6 +80,12 @@ export default async function NewQuotePage(props: { searchParams?: Promise<{ boo
       pricelist={(pricelist ?? []) as { id: string; name: string; price: number; unit: string | null; description: string | null; category: string | null; list_key: string | null }[]}
       listLabels={listLabels}
       fromBooking={fromBooking}
+      initialClient={
+        // Mở từ "Yêu cầu mới" hay hồ sơ khách: điền sẵn khách — cùng cách với form hợp đồng.
+        typeof searchParams?.name === "string" || typeof searchParams?.phone === "string"
+          ? { name: String(searchParams.name ?? "").slice(0, 120), phone: String(searchParams.phone ?? "").replace(/[^\d+ ]/g, "").slice(0, 20) }
+          : null
+      }
       depositPercent={(profile as { contract_deposit_percent?: number | null }).contract_deposit_percent ?? null}
     />
   );

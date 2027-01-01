@@ -1,8 +1,9 @@
+import { cloneElement, isValidElement, useId } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   BỘ KHỐI GIAO DIỆN MỚI (v2) — phần THUẦN, không hook, dùng được cả ở server
+   BỘ KHỐI GIAO DIỆN MỚI (v2) — phần THUẦN (chỉ có useId), dùng được cả ở server
    component. Phần có tương tác (menu ⋯, tab, ngăn kéo, popup, công tắc) ở
    ./kit-client.tsx. Kiểu dáng nằm ở globals.css, khối "BỘ KHỐI V2".
 
@@ -232,6 +233,10 @@ export function Toolbar({ children, className }: { children: React.ReactNode; cl
 /** Lớp CSS chung cho input / select / textarea của giao diện mới. */
 export const inputCls = "v2-input";
 
+const CONTROLS = new Set<unknown>(["input", "select", "textarea"]);
+
+/** Nhãn tự nối với ô nhập: con là MỘT input/select/textarea thì khỏi truyền
+ *  `htmlFor` — bấm vào nhãn là nhảy vào ô, trình đọc màn hình đọc được tên ô. */
 export function Field({
   label,
   hint,
@@ -247,14 +252,17 @@ export function Field({
   htmlFor?: string;
   className?: string;
 }) {
+  const autoId = useId();
+  const only = !htmlFor && label && isValidElement<{ id?: string }>(children) && CONTROLS.has(children.type) ? children : null;
+  const forId = htmlFor ?? (only ? (only.props.id ?? autoId) : undefined);
   return (
     <div className={cx("v2-field", className)}>
       {label ? (
-        <label className="v2-label" htmlFor={htmlFor}>
+        <label className="v2-label" htmlFor={forId}>
           {label}
         </label>
       ) : null}
-      {children}
+      {only && !only.props.id ? cloneElement(only, { id: autoId }) : children}
       {error ? <p className="v2-field-error">{error}</p> : hint ? <p className="v2-field-hint">{hint}</p> : null}
     </div>
   );

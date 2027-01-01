@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ChevronDown, ExternalLink, Gift, Images, Link2, Package, PackageCheck, Plus, Star, Trash2 } from "lucide-react";
 import DateInput from "@/components/DateInput";
+import DueChips from "@/components/v2/DueChips";
 import MoneyInput from "@/components/MoneyInput";
 import MessengerButton from "@/components/MessengerButton";
 import ZaloSendButton from "@/components/ZaloSendButton";
@@ -211,6 +212,7 @@ export default function ContractV2Album({ ctx }: { ctx: V2Ctx }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Hạn giao ảnh">
               <DateInput className={inputCls} value={f.delivery_due} onChange={(v) => ed.set("delivery_due", v)} />
+              <DueChips base={f.event_date} value={f.delivery_due} onPick={(iso) => ed.set("delivery_due", iso)} />
             </Field>
             <Field
               label={

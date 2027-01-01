@@ -264,7 +264,7 @@ export const EXTRA_COMMANDS: readonly NavItem[] = [
   { href: "/dashboard/studio/calendar?tab=team", label: "Lịch đội ngũ", icon: UsersRound, minTier: "full", roles: MANAGER_OK, keywords: "lich nhan su theo nguoi", sub: "Tab của Lịch làm việc" },
   { href: "/dashboard/studio/staff?tab=crew", label: "Đội ngũ thợ", icon: UsersRound, minTier: "full", roles: MANAGER_OK, keywords: "so tho crew doi ngu freelancer", sub: "Đã gộp vào Nhân viên & phân quyền" },
   { href: "/dashboard/studio/templates", label: "Mẫu hợp đồng", icon: FileSignature, minTier: "full", roles: MANAGER_OK, keywords: "mau hop dong dieu khoan", sub: "Đã gộp vào Dịch vụ & điều khoản" },
-  { href: "/dashboard/studio/packages", label: "Gói dịch vụ", icon: Package, minTier: "full", roles: MANAGER_OK, keywords: "goi combo dich vu", sub: "Đã gộp vào Gói & bảng giá" },
+  { href: "/dashboard/studio/packages", label: "Thẻ buổi trả trước", icon: Package, minTier: "full", roles: MANAGER_OK, keywords: "goi combo dich vu the buoi tra truoc", sub: "Khách mua nhiều buổi, mỗi lần chụp trừ một buổi" },
   { href: "/dashboard/studio/chatbox", label: "Cấu hình chatbox", icon: MessageSquare, minTier: "booking", roles: MANAGER_OK, keywords: "tro ly tra loi khach", sub: "Đã gộp vào Website & chatbox" },
   { href: "/dashboard/studio/drive-sync", label: "Đồng bộ Google Drive", icon: HardDrive, minTier: "full", roles: OWNER_OK, keywords: "drive dong bo anh", sub: "Kết nối và cấu hình đồng bộ" },
   { href: "/dashboard/studio/album-categories", label: "Danh mục album", icon: FolderTree, minTier: "full", roles: MANAGER_OK, keywords: "the loai album", sub: "Đã gộp vào Thư viện album" },

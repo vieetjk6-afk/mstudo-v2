@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getSessionUser, getProfileById } from "@/lib/auth-guards";
 import { effectivePlan, trialBlocked, planAllowsDelivery, planAllowsFaceSearch, planAllowsWatermark } from "@/lib/plans";
+import { fetchAlbumContracts, withContracts } from "@/lib/album-contracts";
 import { fetchAlbumRows } from "@/lib/album-rows";
 import { getPlanUsage } from "@/lib/plan-usage";
 import { getStudioHost } from "@/lib/studio-site";
@@ -19,7 +20,7 @@ export default async function AlbumsPage() {
   const profileP = user ? getProfileById(user.id) : Promise.resolve(null);
 
   // Mọi thứ còn lại không phụ thuộc nhau — chạy MỘT đợt song song.
-  const [rows, profile, studioHost, usage] = await Promise.all([
+  const [rows, profile, studioHost, usage, contracts] = await Promise.all([
     dt.buoc("albums", fetchAlbumRows(supabase, uid)),
     dt.buoc("profile", profileP),
     // Domain riêng của studio: link "mở album" phải mang tên miền studio,
@@ -28,6 +29,8 @@ export default async function AlbumsPage() {
     // Dòng "Gói … · đã tạo N album" tính sẵn ở máy chủ — khỏi ba truy vấn nối
     // đuôi trong trình duyệt sau khi trang đã vẽ.
     dt.buoc("usage", user ? getPlanUsage(supabase, user.id, profileP) : Promise.resolve(null)),
+    // Album của hợp đồng nào: tên khách + hạn giao trên thẻ.
+    dt.buoc("contracts", fetchAlbumContracts(supabase, uid)),
   ]);
   dt.xong();
 
@@ -37,5 +40,5 @@ export default async function AlbumsPage() {
   // Đã dùng thử, hoặc đã từng mua gói → không mời dùng thử nữa.
   const trialUsed = trialBlocked(profile);
 
-  return <AlbumList albums={rows} showTrial={showTrial} trialUsed={trialUsed} canDelivery={planAllowsDelivery(plan, isAdmin)} canWatermark={planAllowsWatermark(plan, isAdmin)} canFaceSearch={planAllowsFaceSearch(plan, isAdmin)} studioHost={studioHost} planUsage={usage} />;
+  return <AlbumList albums={withContracts(rows, contracts)} showTrial={showTrial} trialUsed={trialUsed} canDelivery={planAllowsDelivery(plan, isAdmin)} canWatermark={planAllowsWatermark(plan, isAdmin)} canFaceSearch={planAllowsFaceSearch(plan, isAdmin)} studioHost={studioHost} planUsage={usage} />;
 }

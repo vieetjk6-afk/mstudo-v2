@@ -19,6 +19,7 @@ import { VietQR } from "@/components/VietQR";
 import type { BankInfo } from "@/lib/vietqr";
 import { vnd, vndShort } from "@/lib/types";
 import { fmtDate, fmtDayMonth } from "@/lib/date";
+import { PipelineSection, StarterSection } from "./OverviewPipeline";
 import type {
   OvAct, OvBooking, OvScheduleRow, OvTask, OvTaskKind, OverviewBookingV2Data, OverviewV2Data,
 } from "./OverviewTypes";
@@ -27,6 +28,7 @@ import type {
    TỔNG QUAN — giao diện mới. Cùng dữ liệu page.tsx đã tải và tính cho bản cũ;
    khác ở cách sắp xếp, theo đúng thứ tự người ta nhìn mỗi sáng:
      1. Lời chào + một dòng tóm tắt hôm nay, 4 số liệu.
+     1b. "Tiến độ công việc" theo khâu (studio chưa có hợp đồng: thẻ "Bắt đầu").
      2. Cột trái (rộng): "Việc cần làm hôm nay" gom theo mức gấp, rồi "Tiền cần
         thu" (chờ đối soát · quá hạn · tới hạn 7 ngày) — mọi nút thu/QR/nhắc
         nằm ngay trên dòng.
@@ -315,6 +317,12 @@ export default function OverviewV2(d: OverviewV2Data) {
           href="#tien-can-thu"
         />
       </StatGrid>
+
+      {d.contractsCount > 0 ? (
+        <PipelineSection stages={d.pipeline} today={d.today} month={d.vnMonth} />
+      ) : d.canSetup ? (
+        <StarterSection />
+      ) : null}
 
       <div className="flex flex-col gap-5 min-[1180px]:grid min-[1180px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] min-[1180px]:items-start">
         {/* ── Cột trái: việc + tiền ─────────────────────────────────────── */}

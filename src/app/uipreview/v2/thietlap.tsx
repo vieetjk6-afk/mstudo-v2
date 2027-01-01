@@ -267,7 +267,7 @@ export const SCREENS_THIETLAP: Record<string, Screen> = {
     title: "Giao diện mới — Mẫu hợp đồng (tab 2 của Dịch vụ & điều khoản)",
     render: () => (
       <PreviewV2 path="/dashboard/studio/services">
-        <ServicesTemplatesTabsV2 ownerId="o1" services={serviceRows} templates={templateRows} canUseTemplates initialTab="templates" />
+        <ServicesTemplatesTabsV2 ownerId="o1" services={serviceRows} templates={templateRows} canUseTemplates showPackages initialTab="templates" />
       </PreviewV2>
     ),
     bare: true,
@@ -286,6 +286,7 @@ export const SCREENS_THIETLAP: Record<string, Screen> = {
     render: () => (
       <PreviewV2 path="/dashboard/studio/pricing">
         <PricingV2
+          showPackages
           ownerId="o1"
           initial={pricelist}
           listLabels={{ s1: "Kỷ yếu" }}

@@ -154,7 +154,8 @@ export default function ReviewsV2({
               const b = bucketOf(x);
               return (
                 <div key={x.id} className="flex items-start gap-3 px-4 py-3.5 md:px-5" style={{ borderBottom: "1px solid var(--bd2)" }}>
-                  <button type="button" onClick={() => openPeek(x.id)} className="flex min-w-0 flex-1 items-start gap-3 text-left">
+                  <div className="min-w-0 flex-1">
+                  <button type="button" onClick={() => openPeek(x.id)} className="flex w-full min-w-0 items-start gap-3 text-left">
                     <Avatar name={nameOf(x)} size={38} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -177,6 +178,13 @@ export default function ReviewsV2({
                       ) : null}
                     </div>
                   </button>
+                  {/* Điện thoại: nút duyệt xuống dưới, không giấu trong ⋯ */}
+                  {!x.approved ? (
+                    <button type="button" onClick={() => r.setApproved(x.id, true)} disabled={r.busy === x.id} className={btn("soft", "sm", "ml-[50px] mt-2.5 sm:!hidden")}>
+                      <Check size={14} /> Duyệt
+                    </button>
+                  ) : null}
+                  </div>
                   <div className="flex flex-none items-center gap-1.5">
                     {!x.approved ? (
                       <span className="hidden sm:inline-flex">

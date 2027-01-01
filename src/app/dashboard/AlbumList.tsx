@@ -32,6 +32,7 @@ import { sortAlbums, pendingSelectionCount } from "@/lib/album-order";
 import { isDeliveryPhase } from "@/lib/album-phase";
 import { storageUntil } from "@/lib/storage-lifecycle";
 import { useUiV2 } from "@/components/v2/UiV2Context";
+import type { AlbumContract } from "@/lib/album-contracts";
 import CoverImg from "@/components/CoverImg";
 
 // Bản giao diện mới tách thành chunk riêng: ai đang dùng bản cũ không phải tải nó.
@@ -58,6 +59,10 @@ export interface AlbumRow {
   selections: { count: number }[];
   // Ảnh khách đánh dấu "không thích" — studio cần xoá khỏi Drive gốc.
   dislikes?: { count: number }[];
+  /** Số ảnh tối đa MỖI khách được chọn. null = không giới hạn. */
+  selection_limit?: number | null;
+  /** Hợp đồng của album (giao diện mới: tên khách, hạn giao). */
+  contract?: AlbumContract | null;
 }
 
 type AlbumListProps = Parameters<typeof AlbumListV1>[0];

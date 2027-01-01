@@ -17,7 +17,10 @@ export type BoardCard = {
   client_name: string | null;
   status: ContractStatus;
   event_date: string | null;
+  /** null khi chưa đặt hạn HOẶC đã giao ảnh (xem `delivered`). */
   delivery_due: string | null;
+  /** Khách đã nhận album giao. */
+  delivered?: boolean;
   contract_items: { qty: number; unit_price: number }[];
   contract_tasks: { done: boolean }[];
 };

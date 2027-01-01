@@ -84,7 +84,9 @@ export default function DateInput({
   }
 
   return (
-    <div className={wrapperClassName} style={{ position: "relative", width: "100%" }}>
+    <div className={wrapperClassName} style={{ width: "100%" }}>
+      {/* Khung riêng cho ô nhập: nút lịch canh giữa Ô, không canh giữa cả dòng âm lịch bên dưới. */}
+      <div style={{ position: "relative" }}>
       <input
         id={id}
         className={className}
@@ -117,6 +119,7 @@ export default function DateInput({
         aria-hidden
         style={{ position: "absolute", right: 6, bottom: 0, width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
       />
+      </div>
       {pastWarn && (
         <p className="mt-1 text-[11px]" style={{ color: "var(--s-red, #d66)" }}>Không thể chọn ngày trong quá khứ.</p>
       )}

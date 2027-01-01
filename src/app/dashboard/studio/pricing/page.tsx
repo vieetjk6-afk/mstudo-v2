@@ -94,7 +94,7 @@ export default async function PricingPage() {
 
   // Giao diện mới: thẻ tự xác nhận chuyển khoản nằm trong tab "Liên hệ & chuyển khoản".
   if (await isUiV2()) {
-    return <PricingV2 {...pricingProps} bankAuto={isOwner ? <BankAutoCard /> : null} />;
+    return <PricingV2 {...pricingProps} showPackages={profile.studioTier === "full"} bankAuto={isOwner ? <BankAutoCard /> : null} />;
   }
 
   return (

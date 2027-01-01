@@ -6,8 +6,18 @@ import { autoAdvanceContracts } from "@/lib/contract-status";
 import { applyBranch, getBranchScope } from "@/lib/branches";
 import { doToc } from "@/lib/do-toc";
 import { fetchAllRows } from "@/lib/fetch-all-rows";
+import { deliveredContractIds } from "@/lib/live-delivery";
 
 export const dynamic = "force-dynamic";
+
+type ListRow = {
+  id: string;
+  status: string;
+  delivery_due: string | null;
+  gallery_album_id: string | null;
+  selection_album_id: string | null;
+  [k: string]: unknown;
+};
 
 /**
  * Danh sách hợp đồng cho web app (phiên đăng nhập) — để trang "Quản lý HĐ" tải
@@ -51,10 +61,10 @@ export async function GET() {
   // giới trang không trùng/sót hàng.
   const data = await dt.buoc(
     "list",
-    fetchAllRows<unknown>((from, to) => {
+    fetchAllRows<ListRow>((from, to) => {
       let q = supabase
         .from("studio_contracts")
-        .select("id, code, title, client_name, client_phone, event_date, event_time, location, status, shoot_type, branch_id, contract_items(qty, unit_price, name), contract_payments(amount), contract_crew(id, name, role, status)")
+        .select("id, code, title, client_name, client_phone, event_date, event_time, delivery_due, gallery_album_id, selection_album_id, location, status, shoot_type, branch_id, contract_items(qty, unit_price, name), contract_payments(amount), contract_crew(id, name, role, status)")
         .eq("owner_id", profile.id);
       if (profile.actingRole === "staff") q = q.eq("assigned_to", profile.actingUserId);
       return applyBranch(q, scope.selected)
@@ -63,6 +73,15 @@ export async function GET() {
         .range(from, to);
     })
   );
+  // "Đã giao" phải xét album thật (album giao riêng, hoặc album chọn ảnh đã
+  // chuyển sang giao) — cùng luật với màn chi tiết. Chỉ hỏi cho hợp đồng có hạn
+  // giao. Dùng admin vì nhân viên không đọc được bảng albums của chủ; id lấy từ
+  // danh sách đã lọc quyền ở trên và vẫn khoá theo owner_id.
+  const done = await dt.buoc("albums", deliveredContractIds(createAdminClient(), data, oid));
+  const list = data.map(({ gallery_album_id: _g, selection_album_id: _s, ...c }) => ({
+    ...c,
+    delivered: done.has(c.id),
+  }));
   dt.xong();
-  return NextResponse.json({ list: data });
+  return NextResponse.json({ list });
 }

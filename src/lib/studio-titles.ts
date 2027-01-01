@@ -34,7 +34,7 @@ export const TITLES: [string, string, string][] = [
   ["/dashboard/studio/ranking", "Xếp hạng đội ngũ", "Theo số buổi nhận và thu nhập từ studio"],
   ["/dashboard/studio/messages", "Mẫu tin nhắn", "Tin soạn sẵn gửi khách qua Zalo / SMS"],
   ["/dashboard/studio/pricing", "Gói & bảng giá", "Bảng giá và nội dung từng gói"],
-  ["/dashboard/studio/packages", "Gói dịch vụ", "Nội dung, giá và cách hiện trên website"],
+  ["/dashboard/studio/packages", "Thẻ buổi trả trước", "Khách mua nhiều buổi, mỗi lần chụp trừ một buổi"],
   ["/dashboard/studio/services", "Dịch vụ & điều khoản", "Bộ điều khoản áp dụng tự động cho từng loại dịch vụ"],
   ["/dashboard/studio/chatbox", "Website & chatbox", "Dạy trợ lý trả lời theo ý bạn"],
   ["/dashboard/studio/drive-sync", "Đồng bộ Drive", "Kết nối Google Drive & tự đồng bộ ảnh/video hợp đồng"],

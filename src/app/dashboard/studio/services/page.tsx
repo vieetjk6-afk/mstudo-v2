@@ -96,6 +96,7 @@ export default async function ServicesPage(props: { searchParams?: Promise<{ tab
         services={(services ?? []) as StudioService[]}
         templates={(templates ?? []) as unknown as TemplateWithItems[]}
         canUseTemplates={canUseTemplates}
+        showPackages={profile.studioTier === "full"}
         initialTab={initialTab}
         policy={policy}
         automations={automationsCard}

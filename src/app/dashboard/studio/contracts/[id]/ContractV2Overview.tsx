@@ -26,6 +26,7 @@ import { Callout, GroupLabel, InfoList, Section, btn, inputCls, toneBg, toneFg, 
 import { SHOOT_TYPE_LABEL, vnd } from "@/lib/types";
 import { daysFromToday, fmtDate, fmtDateLunar } from "@/lib/date";
 import { kindHasPhotoWork } from "@/lib/contract-kind";
+import { dueInfo } from "@/lib/delivery-due";
 import { LEAD_SOURCE_LABEL } from "@/lib/lead-source";
 import { INTERNAL_NOTE_MISSING, useInternalNote } from "./InternalNoteCard";
 import { RailCrew, RailShoot } from "./ContractV2Summary";
@@ -118,6 +119,27 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
       sub: firstUnpaid ? `${firstUnpaid.label} · ${vnd(firstUnpaid.amount)}${firstUnpaid.due_date ? ` · hạn ${fmtDate(firstUnpaid.due_date)}` : " · chưa đặt hạn"}` : `Còn ${vnd(ed.balance)}`,
       action: firstUnpaid ? { label: "Ghi thu", run: () => ctx.openCollect(firstUnpaid.id) } : { label: "Thanh toán", run: () => ctx.go("pay") },
     });
+  // Hạn giao ảnh: trễ hoặc còn ≤ 7 ngày. "Chưa đặt hạn" chỉ nhắc khi đã chụp xong.
+  const photoWork = kindHasPhotoWork(ed.kind);
+  const due = photoWork ? dueInfo({ delivery_due: f.delivery_due, status: f.status, delivered: ed.deliveryDone }, ed.todayStr) : null;
+  if (due && due.tone !== "gray")
+    todos.push({
+      key: "due",
+      tone: due.tone,
+      icon: PackageCheck,
+      title: due.days < 0 ? `Trễ hạn giao ảnh ${-due.days} ngày` : due.days === 0 ? "Hôm nay là hạn giao ảnh" : `Còn ${due.days} ngày tới hạn giao ảnh`,
+      sub: `Hẹn khách ${fmtDate(f.delivery_due)}. Giao ảnh, hoặc dời hạn nếu đã báo khách.`,
+      action: { label: "Giao ảnh", run: () => ctx.go("album") },
+    });
+  if (photoWork && f.status === "post_production" && !f.delivery_due && !ed.deliveryDone)
+    todos.push({
+      key: "nodue",
+      tone: "amber",
+      icon: CalendarClock,
+      title: "Chưa đặt hạn giao ảnh",
+      sub: "Có hạn thì app nhắc trước 7 ngày và báo khi trễ.",
+      action: { label: "Đặt hạn", run: () => ctx.go("album") },
+    });
   // Đang chụp / hậu kỳ, đã có album chọn ảnh mà chưa mời khách chọn.
   const invitedAt = (contract as { select_invited_at?: string | null }).select_invited_at;
   if (live && (f.status === "in_progress" || f.status === "post_production") && f.selection_album_id && !invitedAt && !ed.deliveryDone)
@@ -208,6 +230,10 @@ export default function ContractV2Overview({ ctx }: { ctx: V2Ctx }) {
       sub: "Album tự chuyển sang Giao khách khi ảnh chỉnh sửa lên Drive.",
       action: { label: "Xem album", run: () => ctx.go("album") },
     });
+
+  // Việc đỏ (trễ hạn, quá hạn thu, thiếu thông tin) lên đầu; cùng mức giữ thứ tự trên.
+  const rank = (t: Todo) => (t.tone === "red" ? 0 : 1);
+  todos.sort((a, b) => rank(a) - rank(b));
 
   /* ── Huỷ: số tiền đã hoàn / studio giữ ── */
   const refunds = ed.payments.filter((p) => p.kind === "refund");

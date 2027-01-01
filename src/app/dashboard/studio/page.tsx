@@ -17,6 +17,8 @@ import { transferNote } from "@/lib/vietqr";
 import { loadTransferNoteMode } from "@/lib/transfer-note-mode";
 import { isMissingColumn } from "@/lib/missing-column";
 import { fetchAllRows } from "@/lib/fetch-all-rows";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { deliveredContractIds } from "@/lib/live-delivery";
 import { chunk } from "@/lib/photos";
 import CollectButton from "@/components/studio/CollectButton";
 import AutoEmailToggle from "@/components/AutoEmailToggle";
@@ -41,6 +43,7 @@ import { fmtDate, fmtDow, todayVN, daysFromToday } from "@/lib/date";
 import { crewRoleLabel, loadCrewRoles } from "@/lib/crew-roles";
 import { MILESTONE_LABEL, milestoneMessage, upcomingMilestones } from "@/lib/anniversary";
 import { isUiV2 } from "@/lib/ui-server";
+import { buildPipeline } from "@/lib/studio-pipeline";
 import OverviewV2, { OverviewBookingV2 } from "./OverviewV2";
 import type { OvAct, OvTask, OvTaskKind } from "./OverviewTypes";
 
@@ -270,6 +273,7 @@ export default async function StudioOverview() {
     shoot_type: keyof typeof SHOOT_TYPE_LABEL;
     client_signed_at: string | null;
     selection_album_id: string | null;
+    gallery_album_id: string | null;
     select_invited_at: string | null;
     updated_at: string;
     contract_items: { qty: number; unit_price: number }[];
@@ -301,7 +305,7 @@ export default async function StudioOverview() {
       let q = supabase
         .from("studio_contracts")
         .select(
-          "id, code, title, client_name, client_phone, client_messenger, location, event_date, event_time, delivery_due, status, shoot_type, client_signed_at, selection_album_id, select_invited_at, updated_at, contract_items(qty, unit_price), contract_edit_requests(status), contract_payments(amount), contract_crew(id, name, phone, role, status)"
+          "id, code, title, client_name, client_phone, client_messenger, location, event_date, event_time, delivery_due, status, shoot_type, client_signed_at, selection_album_id, gallery_album_id, select_invited_at, updated_at, contract_items(qty, unit_price), contract_edit_requests(status), contract_payments(amount), contract_crew(id, name, phone, role, status)"
         )
         .eq("owner_id", profile.id)
         .neq("status", "cancelled")
@@ -412,7 +416,10 @@ export default async function StudioOverview() {
       : supabase.from("studio_bookings").select("id", { count: "exact", head: true }).eq("owner_id", profile.id).eq("status", "new"),
   ]);
 
-  const list = contracts;
+  // Khách đã nhận album giao thì hạn giao hết ý nghĩa: bỏ luôn ngày hạn ở đây để
+  // việc gấp, khối tắc, cam kết giao ảnh và dải quy trình cùng thôi báo trễ.
+  const deliveredIds = await deliveredContractIds(createAdminClient(), contracts, profile.id as string);
+  const list = contracts.map((c) => (deliveredIds.has(c.id) ? { ...c, delivery_due: null } : c));
   // Toàn bộ hợp đồng chưa huỷ (hai tập gộp lại), sắp theo ngày chụp như truy vấn
   // cũ — dùng cho những số phải tính trên MỌI hợp đồng: công nợ, yêu cầu sửa,
   // thợ chưa nhận, mốc kỷ niệm. Khối lịch/tắc/giao ảnh vẫn dùng `list`.
@@ -498,7 +505,7 @@ export default async function StudioOverview() {
       continue;
     }
     // 2) Đã mời chọn ảnh nhưng album chưa có lượt chọn nào.
-    if (c.select_invited_at && c.selection_album_id && !pickedAlbums.has(c.selection_album_id)) {
+    if (!deliveredIds.has(c.id) && c.select_invited_at && c.selection_album_id && !pickedAlbums.has(c.selection_album_id)) {
       const d = daysSince(c.select_invited_at);
       if (d >= STALL_DAYS) {
         stalled.push({ c, reason: "Khách chưa chọn ảnh", days: d, tone: "amber" });
@@ -905,6 +912,15 @@ export default async function StudioOverview() {
         revenueMonth={revenueMonth}
         revDeltaPct={revDeltaPct}
         contractsCount={allContracts.length}
+        pipeline={buildPipeline(
+          list.map((c) => ({
+            id: c.id, title: c.title, client_name: c.client_name, event_date: c.event_date, event_time: c.event_time,
+            delivery_due: c.delivery_due, status: c.status,
+            crewCount: (c.contract_crew || []).filter((cr) => cr.status !== "declined").length,
+          })),
+          today
+        )}
+        canSetup={!isStaff}
         totalDue={totalDue}
         debtsCount={debts.length}
         overdueDebtsCount={overdueDebts.length}

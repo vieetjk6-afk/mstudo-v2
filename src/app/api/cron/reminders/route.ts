@@ -7,6 +7,7 @@ import { studioLinker } from "@/lib/studio-site";
 import { vnd } from "@/lib/types";
 import { autoAdvanceContracts } from "@/lib/contract-status";
 import { STORAGE_WARN_DAYS, daysLeft } from "@/lib/storage-lifecycle";
+import { deliveredContractIds } from "@/lib/live-delivery";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { withCronLog } from "@/lib/system-runs";
 
@@ -72,7 +73,7 @@ async function run(req: NextRequest) {
       .order("id").range(from, to)).then((data) => ({ data })),
     fetchAllRows((from, to) => db
       .from("studio_contracts")
-      .select("owner_id, title, delivery_due")
+      .select("id, owner_id, title, status, delivery_due, gallery_album_id, selection_album_id")
       .not("delivery_due", "is", null)
       .lt("delivery_due", today)
       .neq("status", "completed")
@@ -104,14 +105,17 @@ async function run(req: NextRequest) {
 
   type Shoot = { id: string; owner_id: string; title: string; client_name: string | null; client_email: string | null; client_phone: string | null; event_time: string | null; location: string | null; contract_crew: { name: string; role: string; phone: string | null }[] };
   type Due = { amount: number; label: string; due_date: string; contract: { owner_id: string; title: string } | null };
-  type Late = { owner_id: string; title: string; delivery_due: string };
+  type Late = { id: string; owner_id: string; title: string; status: string; delivery_due: string; gallery_album_id: string | null; selection_album_id: string | null };
   type Done = { owner_id: string; title: string; client_name: string | null; client_email: string | null; client_token: string };
   type Storage = { id: string; owner_id: string; title: string; slug: string; storage_until: string };
   type Appt = { id: string; owner_id: string; contract_id: string | null; kind: string; title: string; appt_date: string; start_time: string | null; location: string | null; room: string | null; crew_name: string | null; client_name: string | null };
 
   const shoots = (shootsRes.data ?? []) as unknown as Shoot[];
   const dues = (duesRes.data ?? []) as unknown as Due[];
-  const late = (lateRes.data ?? []) as unknown as Late[];
+  // Ảnh đã tới tay khách mà hợp đồng chưa bấm hoàn thành thì không phải trễ giao.
+  const lateRows = (lateRes.data ?? []) as unknown as Late[];
+  const deliveredIds = await deliveredContractIds(db, lateRows, null);
+  const late = lateRows.filter((l) => !deliveredIds.has(l.id));
   const done = (doneRes.data ?? []) as unknown as Done[];
   const storage = (storageRes.data ?? []) as unknown as Storage[];
   // `apptRes.data` là null khi studio chưa chạy migration studio_appointments —

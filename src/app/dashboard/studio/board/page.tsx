@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireStudio } from "@/lib/auth-guards";
 import BoardView, { type BoardCard } from "./BoardView";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { deliveredContractIds } from "@/lib/live-delivery";
 import { applyBranch, getBranchScope } from "@/lib/branches";
 
 
@@ -21,11 +23,15 @@ export default async function BoardPage() {
   const supabase = await createClient();
   let q = supabase
     .from("studio_contracts")
-    .select("id, title, client_name, status, event_date, delivery_due, contract_items(qty, unit_price), contract_tasks(done)")
+    .select("id, title, client_name, status, event_date, delivery_due, gallery_album_id, selection_album_id, contract_items(qty, unit_price), contract_tasks(done)")
     .eq("owner_id", profile.id);
   if (profile.actingRole === "staff") q = q.eq("assigned_to", profile.actingUserId);
   q = applyBranch(q, (await getBranchScope(profile.id, profile.actingBranchId as string | null, profile.actingRole as string)).selected);
   const { data } = await q.order("event_date", { ascending: true, nullsFirst: false });
 
-  return <BoardView initial={(data ?? []) as unknown as BoardCard[]} />;
+  // Khách đã nhận album giao thì thẻ thôi báo trễ, dù hợp đồng chưa bấm hoàn thành.
+  const rows = (data ?? []) as unknown as (BoardCard & { gallery_album_id: string | null; selection_album_id: string | null })[];
+  const done = await deliveredContractIds(createAdminClient(), rows, profile.id as string);
+
+  return <BoardView initial={rows.map((c) => (done.has(c.id) ? { ...c, delivery_due: null, delivered: true } : c))} />;
 }

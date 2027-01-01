@@ -3,6 +3,7 @@
  * <PreviewV2 path="/dashboard/..."> (xem ./shell.tsx). */
 import OverviewV2, { OverviewBookingV2 } from "@/app/dashboard/studio/OverviewV2";
 import type { OverviewBookingV2Data, OverviewV2Data } from "@/app/dashboard/studio/OverviewTypes";
+import { buildPipeline } from "@/lib/studio-pipeline";
 import { PreviewV2 } from "./shell";
 
 const TODAY = "2026-10-24";
@@ -21,6 +22,21 @@ const full: OverviewV2Data = {
   revenueMonth: 186_500_000,
   revDeltaPct: 14,
   contractsCount: 42,
+  canSetup: true,
+  pipeline: buildPipeline(
+    [
+      { id: "s2", title: "Chụp profile công ty Mekong", client_name: "Mekong Tech", event_date: TODAY, event_time: "10:30", delivery_due: null, status: "sent", crewCount: 1 },
+      { id: "t1", title: "Chụp gia đình nhà anh Phong", client_name: "Trần Phong", event_date: null, event_time: null, delivery_due: null, status: "sent", crewCount: 0 },
+      { id: "s3", title: "Tiệc thôi nôi bé Bin", client_name: "Chị Hạnh", event_date: TODAY, event_time: "17:00", delivery_due: null, status: "approved", crewCount: 0 },
+      { id: "s5", title: "Chụp gia đình ngoại cảnh", client_name: "Trần Phong", event_date: "2026-10-26", event_time: "15:00", delivery_due: null, status: "approved", crewCount: 1 },
+      { id: "s6", title: "Kỷ yếu 12A3", client_name: "Thầy Long", event_date: "2026-10-28", event_time: null, delivery_due: null, status: "approved", crewCount: 3 },
+      { id: "s1", title: "Pre-wedding phố cổ — Thảo & Nam", client_name: "Thảo Nguyễn", event_date: TODAY, event_time: "06:00", delivery_due: null, status: "in_progress", crewCount: 2 },
+      { id: "a1", title: "Kỷ yếu 12A1 THPT Chu Văn An", client_name: "Cô Hương", event_date: "2026-10-10", event_time: null, delivery_due: "2026-10-21", status: "post_production", crewCount: 2 },
+      { id: "a2", title: "Cưới Ngọc & Khang", client_name: "Ngọc Trần", event_date: "2026-10-12", event_time: null, delivery_due: "2026-10-26", status: "post_production", crewCount: 3 },
+      { id: "a3", title: "Sinh nhật bé Na", client_name: "Hoàng Yến", event_date: "2026-10-19", event_time: null, delivery_due: "2026-11-02", status: "post_production", crewCount: 1 },
+    ],
+    TODAY
+  ),
   totalDue: 238_000_000,
   debtsCount: 17,
   overdueDebtsCount: 4,
@@ -89,7 +105,7 @@ const full: OverviewV2Data = {
 const empty: OverviewV2Data = {
   ...full,
   greeting: "Chào buổi tối",
-  todayJobs: 0, jobsDelta: 0, revenueMonth: 0, revDeltaPct: null, contractsCount: 0, totalDue: 0, debtsCount: 0, overdueDebtsCount: 0,
+  todayJobs: 0, jobsDelta: 0, revenueMonth: 0, revDeltaPct: null, contractsCount: 0, pipeline: buildPipeline([], TODAY), totalDue: 0, debtsCount: 0, overdueDebtsCount: 0,
   tasks: [], dueSoon: [], schedule: [], warns: [], sla: [], slaLate: 0, stalled: [], milestones: [], milestonesTotal: 0,
   revBars: full.revBars.map((b) => ({ ...b, value: 0 })),
 };
