@@ -44,6 +44,9 @@ export type ContractRow = {
   client_phone: string | null;
   event_date: string | null;
   event_time: string | null;
+  /** Hạn giao ảnh + đã có album giao chưa. Thiếu ở bản cache cũ trên máy. */
+  delivery_due?: string | null;
+  delivered?: boolean;
   status: ContractStatus;
   shoot_type: ShootType;
   contract_items: { qty: number; unit_price: number; name?: string | null }[];

@@ -28,6 +28,7 @@ import {
   Save,
 } from "lucide-react";
 import DateInput from "@/components/DateInput";
+import DueChips from "@/components/v2/DueChips";
 import TimeInput from "@/components/TimeInput";
 import MoneyInput from "@/components/MoneyInput";
 import AlbumModePicker from "@/components/AlbumModePicker";
@@ -73,7 +74,7 @@ const LAST = VIEWS.length - 1;
 const viewOf = (step: number) => (step <= 1 ? 0 : step === 2 ? 1 : step === 3 ? 2 : 3);
 
 /** Chữ giữ chỗ ở bảng soát lại (bước Kiểm tra) — hiện nhạt. */
-const EMPTY_REVIEW = new Set(["Chưa có tên", "Chưa chọn", "Không có", "Chưa chọn ngày", "Chưa đặt giờ", "Chưa có", "Chưa phân công", "Chưa chia đợt"]);
+const EMPTY_REVIEW = new Set(["Chưa có tên", "Chưa chọn", "Không có", "Chưa chọn ngày", "Chưa đặt giờ", "Chưa có", "Chưa phân công", "Chưa chia đợt", "Chưa đặt"]);
 
 const fmtPhone = (s: string) => {
   const d = s.replace(/\D/g, "");
@@ -626,6 +627,14 @@ export default function NewContractFormV2(props: NewContractFormProps) {
               <textarea id="nc2-evnote" rows={1} className={inputCls} style={{ minHeight: 40 }} value={f.eventNote} onChange={(e) => f.setEventNote(e.target.value)} placeholder="VD: 6h makeup cô dâu, 9h rước dâu…" />
             </Field>
             </div>
+            {kindHasPhotoWork(contractKind(shootType)) && (
+              <Field label="Hạn giao ảnh" hint={eventDate ? "Chọn nhanh số ngày kể từ ngày chụp. App nhắc trước 7 ngày." : "Chọn ngày chụp trước để đặt nhanh theo số ngày."}>
+                <div className="sm:w-[200px]">
+                  <DateInput value={f.deliveryDue} onChange={(v) => { f.setDueDays(null); f.setDueDate(v); }} className={inputCls} />
+                </div>
+                <DueChips base={eventDate} value={f.deliveryDue} onPick={(_, days) => f.setDueDays(days)} />
+              </Field>
+            )}
 
             {conflictCallout}
 
@@ -827,6 +836,7 @@ export default function NewContractFormV2(props: NewContractFormProps) {
                   .filter((d) => d.date)
                   .map((d) => [3, d.label.trim() || "Ngày phụ", `${fmtDow(d.date)} · ${fmtDate(d.date)}${d.time ? ` · ${d.time}` : ""}`] as [number, string, string]),
                 [3, "Địa điểm", location || "Chưa có"],
+                ...(kindHasPhotoWork(contractKind(shootType)) ? [[3, "Hạn giao ảnh", f.deliveryDue ? fmtDate(f.deliveryDue) : "Chưa đặt"] as [number, string, string]] : []),
                 [3, "Nhân sự", picked.length ? picked.map((c) => c.name || c.phone).join(", ") : "Chưa phân công"],
               ] as [number, string, string][]).map(([goto, label, value], i) => {
                 // Chữ giữ chỗ (chưa nhập gì) thì nhạt đi — có dữ liệu thật thì đậm.

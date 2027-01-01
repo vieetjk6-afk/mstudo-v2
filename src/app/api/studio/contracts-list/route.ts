@@ -5,9 +5,18 @@ import { requireStudio } from "@/lib/auth-guards";
 import { autoAdvanceContracts } from "@/lib/contract-status";
 import { applyBranch, getBranchScope } from "@/lib/branches";
 import { doToc } from "@/lib/do-toc";
-import { fetchAllRows } from "@/lib/fetch-all-rows";
+import { fetchAllRows, fetchInChunks } from "@/lib/fetch-all-rows";
+import { isLiveDelivery } from "@/lib/contract-album";
 
 export const dynamic = "force-dynamic";
+
+type ListRow = {
+  status: string;
+  delivery_due: string | null;
+  gallery_album_id: string | null;
+  selection_album_id: string | null;
+  [k: string]: unknown;
+};
 
 /**
  * Danh sách hợp đồng cho web app (phiên đăng nhập) — để trang "Quản lý HĐ" tải
@@ -51,10 +60,10 @@ export async function GET() {
   // giới trang không trùng/sót hàng.
   const data = await dt.buoc(
     "list",
-    fetchAllRows<unknown>((from, to) => {
+    fetchAllRows<ListRow>((from, to) => {
       let q = supabase
         .from("studio_contracts")
-        .select("id, code, title, client_name, client_phone, event_date, event_time, location, status, shoot_type, branch_id, contract_items(qty, unit_price, name), contract_payments(amount), contract_crew(id, name, role, status)")
+        .select("id, code, title, client_name, client_phone, event_date, event_time, delivery_due, gallery_album_id, selection_album_id, location, status, shoot_type, branch_id, contract_items(qty, unit_price, name), contract_payments(amount), contract_crew(id, name, role, status)")
         .eq("owner_id", profile.id);
       if (profile.actingRole === "staff") q = q.eq("assigned_to", profile.actingUserId);
       return applyBranch(q, scope.selected)
@@ -63,6 +72,33 @@ export async function GET() {
         .range(from, to);
     })
   );
+  // "Đã giao" phải xét album thật (album giao riêng, hoặc album chọn ảnh đã
+  // chuyển sang giao) — cùng luật với màn chi tiết. Chỉ hỏi cho hợp đồng có hạn
+  // giao. Dùng admin vì nhân viên không đọc được bảng albums của chủ; id lấy từ
+  // danh sách đã lọc quyền ở trên và vẫn khoá theo owner_id.
+  const albumIds = [
+    ...new Set(
+      data
+        .filter((c) => c.delivery_due && c.status !== "completed" && c.status !== "cancelled")
+        .flatMap((c) => [c.gallery_album_id, c.selection_album_id])
+        .filter((x): x is string => !!x)
+    ),
+  ];
+  const live = new Set<string>();
+  if (albumIds.length) {
+    const admin = createAdminClient();
+    const albums = await dt.buoc(
+      "albums",
+      fetchInChunks<{ id: string; status: string; phase: string | null; is_gallery: boolean | null }>(albumIds, (chunk, from, to) =>
+        admin.from("albums").select("id, status, phase, is_gallery").eq("owner_id", profile.id).in("id", chunk).order("id").range(from, to)
+      )
+    );
+    for (const a of albums) if (isLiveDelivery(a)) live.add(a.id);
+  }
+  const list = data.map(({ gallery_album_id, selection_album_id, ...c }) => ({
+    ...c,
+    delivered: live.has(gallery_album_id ?? "") || live.has(selection_album_id ?? ""),
+  }));
   dt.xong();
-  return NextResponse.json({ list: data });
+  return NextResponse.json({ list });
 }

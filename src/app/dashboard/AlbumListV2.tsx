@@ -5,7 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
   Plus, Image as ImageIcon, ExternalLink, Globe, Tag, Filter, HeartOff, CheckCircle2,
-  Images, Clock, MousePointerClick, Settings2, Pencil, ListChecks, ChevronDown, Camera, Send,
+  Images, Clock, MousePointerClick, Settings2, Pencil, ListChecks, ChevronDown, Camera, Send, CalendarClock, Copy, FileText,
 } from "lucide-react";
 import { studioUrl } from "@/lib/hosts";
 import { thumbnailUrl } from "@/lib/drive";
@@ -14,16 +14,17 @@ import PlanUsage from "@/components/PlanUsage";
 import type { PlanUsageData } from "@/lib/plan-usage";
 import StudioTrialButton from "@/components/StudioTrialButton";
 import FaceSetupNotice from "@/components/FaceSetupNotice";
-import { pendingSelectionCount, sortAlbums } from "@/lib/album-order";
-import { isDeliveryPhase } from "@/lib/album-phase";
+import { sortAlbums } from "@/lib/album-order";
+import { albumStage, type AlbumStage } from "@/lib/album-stage";
+import { matchesQuery } from "@/lib/contract-filter";
+import { DUE_SOON_DAYS, dueInfo, type DueInfo } from "@/lib/delivery-due";
 import { storageUntil } from "@/lib/storage-lifecycle";
-import { noAccent } from "@/lib/studio-nav";
 import {
-  Badge, Callout, Empty, GroupLabel, PageHead, Progress, Stat, StatGrid, Stack, Toolbar, btn, iconBtn, inputCls,
+  Badge, Callout, Empty, GroupLabel, PageHead, Stat, StatGrid, Stack, Toolbar, btn, iconBtn, inputCls,
 } from "@/components/v2/kit";
 import { Drawer, Menu, SearchInput, Segmented, Switch } from "@/components/v2/kit-client";
 import type { AlbumRow } from "./AlbumList";
-import { fmtDate } from "@/lib/date";
+import { fmtDate, todayVN } from "@/lib/date";
 import CoverImg from "@/components/CoverImg";
 
 const FilterDialog = dynamic(() => import("@/components/FilterDialog"), { ssr: false });
@@ -31,12 +32,13 @@ const FilterDialog = dynamic(() => import("@/components/FilterDialog"), { ssr: f
 /* ═══════════════════════════════════════════════════════════════════════════
    THƯ VIỆN ALBUM — giao diện mới. Cùng dữ liệu, cùng thao tác với AlbumList
    (bản cũ); khác ở cách sắp xếp:
-     • 4 số liệu đầu trang: tổng album · khách đã chốt · đang chờ khách · ảnh đã chọn.
-     • Một thanh lọc: tìm theo tên · nhóm (tất cả / chọn ảnh / giao khách) ·
-       trạng thái · tháng tạo.
+     • 4 số liệu đầu trang, bấm vào là lọc ngay: tổng · cần lọc ảnh · đang chờ
+       khách · trễ hạn giao (studio chưa dùng hợp đồng thì là tổng ảnh đã chọn).
+     • Một thanh lọc: tìm theo tên album / khách / SĐT / mã hợp đồng · tháng tạo ·
+       khâu (có số đếm, mỗi album thuộc đúng một khâu — @/lib/album-stage).
      • Album khách đã chốt nổi lên nhóm "Cần lọc ảnh"; còn lại nhóm theo tháng.
-     • Thẻ: bìa lớn có nhãn trạng thái + số ảnh, MỘT nút chính theo việc tiếp
-       theo, còn lại vào menu ⋯. Bật/tắt nhanh mở ngăn kéo bên phải.
+     • Thẻ: MỘT nút chính theo việc tiếp theo, còn lại vào menu ⋯. Điện thoại thì
+       thẻ nằm ngang (bìa nhỏ bên trái) để một màn thấy được nhiều album.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 type Props = {
@@ -51,16 +53,20 @@ type Props = {
 };
 
 type Phase = "selection" | "delivery";
-type Live = AlbumRow & { _phase: Phase; _done: boolean };
-type StatusFilter = "all" | "done" | "waiting" | "empty" | "draft";
+type Live = AlbumRow & { _phase: Phase; _done: boolean; _stage: AlbumStage; _due: DueInfo | null };
+type View = "all" | "late" | AlbumStage;
 
-const STATUS_OPTIONS: [StatusFilter, string][] = [
-  ["all", "Mọi trạng thái"],
-  ["done", "Khách đã chốt"],
-  ["waiting", "Đang chờ khách"],
+const VIEWS: [View, string][] = [
+  ["all", "Tất cả"],
+  ["done", "Cần lọc ảnh"],
+  ["waiting", "Chờ khách"],
+  ["late", "Trễ giao"],
+  ["delivery", "Giao khách"],
   ["empty", "Chưa có ảnh"],
   ["draft", "Nháp"],
 ];
+
+const inView = (a: Live, v: View) => v === "all" || (v === "late" ? (a._due?.days ?? 0) < 0 : a._stage === v);
 
 /** "2026-11" theo giờ VN — cắt chuỗi UTC thì album tạo 0h–7h sáng ngày 1 rơi sang tháng trước. */
 function monthKey(iso?: string | null) {
@@ -90,8 +96,7 @@ export default function AlbumListV2({
   // dữ liệu server để thẻ chuyển nhóm NGAY, không phải tải lại trang.
   const [patches, setPatches] = useState<Record<string, Partial<AlbumRow>>>({});
   const [q, setQ] = useState("");
-  const [group, setGroup] = useState<"all" | Phase>("all");
-  const [status, setStatus] = useState<StatusFilter>("all");
+  const [view, setView] = useState<View>("all");
   const [month, setMonth] = useState("");
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [filterFor, setFilterFor] = useState<AlbumRow | null>(null);
@@ -102,47 +107,56 @@ export default function AlbumListV2({
     return () => clearTimeout(t);
   }, [toast]);
 
+  const today = useMemo(() => todayVN(), []);
   const live: Live[] = useMemo(
     () =>
       albums.map((a) => {
         const p = { ...a, ...patches[a.id] };
-        return { ...p, _phase: isDeliveryPhase(p) ? "delivery" : "selection", _done: !!p.selection_done_at && (p.photoCount ?? 0) > 0 };
+        const stage = albumStage(p);
+        return {
+          ...p,
+          _stage: stage,
+          _phase: stage === "delivery" ? "delivery" : "selection",
+          _done: stage === "done",
+          _due: p.contract ? dueInfo({ ...p.contract, delivered: stage === "delivery" && p.status === "published" }, today) : null,
+        };
       }),
-    [albums, patches],
+    [albums, patches, today],
   );
 
-  const stats = useMemo(() => {
-    const picks = live.reduce((n, a) => n + (a.selections?.[0]?.count ?? 0), 0);
-    const waiting = live.filter((a) => a._phase === "selection" && a.status === "published" && !a._done && (a.photoCount ?? 0) > 0).length;
-    return {
-      total: live.length,
+  const stats = useMemo(
+    () => ({
       published: live.filter((a) => a.status === "published").length,
-      done: pendingSelectionCount(live),
-      waiting,
-      picks,
-      selection: live.filter((a) => a._phase === "selection").length,
-      delivery: live.filter((a) => a._phase === "delivery").length,
-    };
-  }, [live]);
+      done: live.filter((a) => a._stage === "done").length,
+      waiting: live.filter((a) => a._stage === "waiting").length,
+      untouched: live.filter((a) => a._stage === "waiting" && !(a.selections?.[0]?.count ?? 0)).length,
+      late: live.filter((a) => inView(a, "late")).length,
+      soon: live.filter((a) => a._due && a._due.days >= 0 && a._due.days <= DUE_SOON_DAYS).length,
+      picks: live.reduce((n, a) => n + (a.selections?.[0]?.count ?? 0), 0),
+      linked: live.some((a) => a.contract),
+    }),
+    [live],
+  );
 
   const months = useMemo(() => {
     const set = new Set(live.map((a) => monthKey(a.created_at)).filter(Boolean));
     return [...set].sort().reverse();
   }, [live]);
 
-  const filtered = useMemo(() => {
-    const needle = noAccent(q.trim());
-    return live.filter((a) => {
-      if (group !== "all" && a._phase !== group) return false;
-      if (month && monthKey(a.created_at) !== month) return false;
-      if (status === "done" && !a._done) return false;
-      if (status === "waiting" && !(a._phase === "selection" && a.status === "published" && !a._done && (a.photoCount ?? 0) > 0)) return false;
-      if (status === "empty" && (a.photoCount ?? 0) > 0) return false;
-      if (status === "draft" && a.status !== "draft") return false;
-      if (needle && !noAccent(`${a.title} ${a.slug}`).includes(needle)) return false;
-      return true;
-    });
-  }, [live, q, group, month, status]);
+  // Lọc chung TRƯỚC khi chia khâu, để số đếm trên từng khâu đúng với ô tìm.
+  const matched = useMemo(
+    () =>
+      live.filter((a) => {
+        if (month && monthKey(a.created_at) !== month) return false;
+        const c = a.contract;
+        return matchesQuery(q, [a.title, a.slug, c?.client_name, c?.code], [c?.client_phone]);
+      }),
+    [live, q, month],
+  );
+  const filtered = useMemo(() => matched.filter((a) => inView(a, view)), [matched, view]);
+  const views = VIEWS.map(([value, label]) => ({ value, label, count: matched.filter((a) => inView(a, value)).length })).filter(
+    (o) => o.value === "all" || o.value === view || live.some((a) => inView(a, o.value)),
+  );
 
   // Nhóm hiển thị: album chờ lọc lên đầu (đúng thứ tự ưu tiên của sortAlbums),
   // phần còn lại theo tháng tạo, mới nhất trước.
@@ -162,7 +176,7 @@ export default function AlbumListV2({
     return out;
   }, [filtered]);
 
-  const filtering = q || group !== "all" || status !== "all" || month;
+  const filtering = q || view !== "all" || month;
   const settingsAlbum = settingsFor ? live.find((a) => a.id === settingsFor) ?? null : null;
 
   function patchLocal(id: string, p: Partial<AlbumRow>) {
@@ -216,10 +230,22 @@ export default function AlbumListV2({
       )}
 
       <StatGrid>
-        <Stat icon={Images} tone="brand" label="Tổng số album" value={stats.total} sub={`${stats.published} đang xuất bản`} />
-        <Stat icon={CheckCircle2} tone="green" label="Khách đã chốt" value={stats.done} valueTone={stats.done ? "green" : undefined} sub="Sẵn sàng lọc ảnh" />
-        <Stat icon={Clock} tone="amber" label="Đang chờ khách" value={stats.waiting} valueTone={stats.waiting ? "amber" : undefined} sub="Khách đang duyệt ảnh" />
-        <Stat icon={ListChecks} tone="blue" label="Ảnh đã chọn" value={stats.picks.toLocaleString("vi-VN")} sub="Tổng lượt khách chọn" />
+        <StatButton label="Xem mọi album" onClick={() => setView("all")}>
+          <Stat icon={Images} tone="brand" label="Tổng số album" value={live.length} sub={`${stats.published} đang xuất bản`} />
+        </StatButton>
+        <StatButton label="Xem album cần lọc ảnh" onClick={() => setView("done")}>
+          <Stat icon={CheckCircle2} tone="green" label="Cần lọc ảnh" value={stats.done} valueTone={stats.done ? "green" : undefined} sub="Khách đã chốt xong" />
+        </StatButton>
+        <StatButton label="Xem album đang chờ khách" onClick={() => setView("waiting")}>
+          <Stat icon={Clock} tone="amber" label="Đang chờ khách" value={stats.waiting} valueTone={stats.waiting ? "amber" : undefined} sub={stats.untouched ? `${stats.untouched} album chưa chọn ảnh nào` : "Khách đang duyệt ảnh"} />
+        </StatButton>
+        {stats.linked ? (
+          <StatButton label="Xem album trễ hạn giao" onClick={() => setView("late")}>
+            <Stat icon={CalendarClock} tone="red" label="Trễ hạn giao" value={stats.late} valueTone={stats.late ? "red" : undefined} sub={`${stats.soon} album tới hạn trong ${DUE_SOON_DAYS} ngày`} />
+          </StatButton>
+        ) : (
+          <Stat icon={ListChecks} tone="blue" label="Ảnh đã chọn" value={stats.picks.toLocaleString("vi-VN")} sub="Tổng lượt khách chọn" />
+        )}
       </StatGrid>
 
       {albums.length === 0 ? (
@@ -240,23 +266,6 @@ export default function AlbumListV2({
           <div className="v2-card v2-card-pad flex flex-col gap-3">
             <Toolbar>
               <SearchInput value={q} onChange={setQ} placeholder="Tìm theo tên album, khách…" className="min-w-[220px] flex-1" />
-              {(canDelivery || stats.delivery > 0) && (
-                <Segmented
-                  label="Nhóm album"
-                  value={group}
-                  onChange={setGroup}
-                  options={[
-                    { value: "all", label: "Tất cả", count: stats.total },
-                    { value: "selection", label: "Chọn ảnh", count: stats.selection },
-                    { value: "delivery", label: "Giao khách", count: stats.delivery },
-                  ]}
-                />
-              )}
-              <select aria-label="Trạng thái" className={`${inputCls} w-auto`} value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}>
-                {STATUS_OPTIONS.map(([v, l]) => (
-                  <option key={v} value={v}>{l}</option>
-                ))}
-              </select>
               {months.length > 1 && (
                 <select aria-label="Tháng tạo" className={`${inputCls} w-auto`} value={month} onChange={(e) => setMonth(e.target.value)}>
                   <option value="">Mọi tháng</option>
@@ -265,11 +274,14 @@ export default function AlbumListV2({
                   ))}
                 </select>
               )}
+              <div className="max-w-full basis-full overflow-x-auto">
+                <Segmented label="Khâu" value={view} onChange={setView} options={views} />
+              </div>
             </Toolbar>
             {filtering ? (
               <p className="text-[12.5px]" style={{ color: "var(--tx3)" }}>
                 {filtered.length} / {albums.length} album khớp bộ lọc ·{" "}
-                <button type="button" className="font-semibold" style={{ color: "var(--ac)" }} onClick={() => { setQ(""); setGroup("all"); setStatus("all"); setMonth(""); }}>
+                <button type="button" className="font-semibold" style={{ color: "var(--ac)" }} onClick={() => { setQ(""); setView("all"); setMonth(""); }}>
                   Xoá lọc
                 </button>
               </p>
@@ -293,7 +305,7 @@ export default function AlbumListV2({
                       key={a.id}
                       a={a}
                       eager={i < 4 && g === groups[0]}
-                      canDelivery={canDelivery}
+                      onCopied={(ok) => setToast(ok ? `Đã sao chép link “${a.title}”` : "Trình duyệt không cho sao chép — mở trang khách rồi chép link.")}
                       studioHost={studioHost}
                       onSettings={() => setSettingsFor(a.id)}
                       onFilter={() => setFilterFor(a)}
@@ -346,11 +358,28 @@ export default function AlbumListV2({
   );
 }
 
+const STAGE_BADGE: Record<AlbumStage, { label: string; tone: "green" | "amber" | "gray" | "blue"; icon: typeof Clock }> = {
+  delivery: { label: "Giao khách", tone: "blue", icon: Send },
+  done: { label: "Khách đã chốt", tone: "green", icon: CheckCircle2 },
+  draft: { label: "Nháp", tone: "gray", icon: Pencil },
+  empty: { label: "Chưa có ảnh", tone: "gray", icon: ImageIcon },
+  waiting: { label: "Đang chờ khách", tone: "amber", icon: Clock },
+};
+
+/** Ô số liệu bấm được — lọc thư viện theo đúng con số đó. */
+function StatButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-label={label} onClick={onClick} className="block w-full rounded-[16px] text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--ac)]">
+      {children}
+    </button>
+  );
+}
+
 /* ── Thẻ album ──────────────────────────────────────────────────────────── */
 function AlbumCardV2({
   a,
   eager,
-  canDelivery,
+  onCopied,
   studioHost,
   onSettings,
   onFilter,
@@ -358,7 +387,7 @@ function AlbumCardV2({
 }: {
   a: Live;
   eager: boolean;
-  canDelivery: boolean;
+  onCopied: (ok: boolean) => void;
   studioHost: string | null;
   onSettings: () => void;
   onFilter: () => void;
@@ -368,24 +397,34 @@ function AlbumCardV2({
   const picked = a.selections?.[0]?.count ?? 0;
   const photos = a.photoCount ?? 0;
   const dislikes = a.dislikes?.[0]?.count ?? 0;
-  const pct = photos > 0 ? Math.min(100, (picked / photos) * 100) : 0;
   const publicUrl = studioUrl(studioHost, `/a/${a.slug}`);
 
-  // Nhãn trạng thái trên bìa: nói đúng VIỆC đang ở đâu.
-  const state: { label: string; tone: "green" | "amber" | "gray" | "blue"; icon: typeof Clock } =
-    a._phase === "delivery"
-      ? { label: "Giao khách", tone: "blue", icon: Send }
-      : a._done
-        ? { label: "Khách đã chốt", tone: "green", icon: CheckCircle2 }
-        : a.status !== "published"
-          ? { label: "Nháp", tone: "gray", icon: Pencil }
-          : photos === 0
-            ? { label: "Chưa có ảnh", tone: "gray", icon: ImageIcon }
-            : { label: "Đang chờ khách", tone: "amber", icon: Clock };
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(new URL(publicUrl, window.location.origin).href);
+      onCopied(true);
+    } catch {
+      onCopied(false);
+    }
+  }
+
+  const state = STAGE_BADGE[a._stage];
+  // Một dòng nói đúng tình hình, thay thanh % — khách không phải chọn hết ảnh nên
+  // "15/344" trông như mới xong 4% dù khách đã chọn đủ.
+  const fact =
+    a._stage === "done"
+      ? `Khách chốt ${fmtDay(a.selection_done_at).slice(0, 5)} · ${picked} ảnh`
+      : a._stage === "waiting"
+        ? picked ? `Khách đã chọn ${picked} ảnh` : "Khách chưa chọn ảnh nào"
+        : a._stage === "delivery"
+          ? a.status === "published" ? "Khách xem được ảnh đã chỉnh" : "Còn nháp, khách chưa xem được"
+          : a._stage === "empty"
+            ? "Cần thêm ảnh để gửi khách"
+            : "Khách chưa xem được";
 
   return (
-    <article className="v2-card v2-card-link group flex flex-col overflow-hidden">
-      <Link href={`/dashboard/albums/${a.id}`} className="relative block aspect-[4/3] overflow-hidden" style={{ background: "var(--sf2)" }}>
+    <article className="v2-card v2-card-link group flex overflow-hidden min-[560px]:flex-col">
+      <Link href={`/dashboard/albums/${a.id}`} className="relative block w-[116px] flex-none overflow-hidden min-[560px]:aspect-[4/3] min-[560px]:w-auto" style={{ background: "var(--sf2)" }}>
         {cover ? (
           <CoverImg
             src={cover}
@@ -393,14 +432,14 @@ function AlbumCardV2({
             loading={eager ? "eager" : "lazy"}
             fetchPriority={eager ? "high" : "auto"}
             decoding="async"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
           />
         ) : (
           <span className="flex h-full items-center justify-center" style={{ color: "var(--tx3)" }}>
             <Camera size={30} />
           </span>
         )}
-        <span className="absolute left-3 top-3">
+        <span className="absolute left-3 top-3 hidden min-[560px]:block">
           <span className="v2-badge" style={{ background: "rgba(255,255,255,.94)", color: `var(--${{ green: "gn", amber: "am", gray: "tx2", blue: "bl" }[state.tone]})`, boxShadow: "0 1px 3px rgba(0,0,0,.15)" }}>
             <state.icon size={12} strokeWidth={2.4} /> {state.label}
           </span>
@@ -410,23 +449,17 @@ function AlbumCardV2({
           style={{ background: "linear-gradient(to top, rgba(0,0,0,.62), transparent)" }}
         >
           <span>{photos} ảnh</span>
-          {a._phase === "selection" && photos > 0 ? (
-            <span>
-              Đã chọn <span style={{ color: picked ? "#8ff0bd" : "#fff" }}>{picked}</span>
-            </span>
-          ) : null}
         </span>
       </Link>
 
-      <div className="flex flex-1 flex-col gap-2 px-4 pb-4 pt-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 px-3 pb-3 pt-2.5 min-[560px]:px-4 min-[560px]:pb-4 min-[560px]:pt-3">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <Link href={`/dashboard/albums/${a.id}`} className="block truncate text-[15px] font-semibold" title={a.title}>
               {a.title}
             </Link>
-            <p className="mt-0.5 flex items-center gap-1.5 truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>
-              {fmtDay(a.created_at)}
-              {canDelivery ? <>· {a._phase === "delivery" ? "Album giao khách" : "Album chọn ảnh"}</> : null}
+            <p className="mt-0.5 truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>
+              {[a.contract?.code, a.contract?.client_name].filter(Boolean).join(" · ") || `Tạo ${fmtDay(a.created_at)}`}
             </p>
           </div>
           <Menu
@@ -434,6 +467,8 @@ function AlbumCardV2({
               { label: "Chỉnh sửa album", icon: Pencil, href: `/dashboard/albums/${a.id}` },
               { label: "Lựa chọn của khách", icon: ListChecks, href: `/dashboard/albums/${a.id}/selections` },
               { label: "Mở trang khách", icon: ExternalLink, href: publicUrl, external: true },
+              { label: "Sao chép link gửi khách", icon: Copy, onClick: copyLink },
+              ...(a.contract ? [{ label: "Mở hợp đồng", icon: FileText, href: `/dashboard/studio/contracts/${a.contract.id}` }] : []),
               "divider",
               { label: "Lọc ảnh · gom khuôn mặt", icon: Filter, onClick: onFilter },
               { label: "Cài đặt nhanh", icon: Settings2, onClick: onSettings },
@@ -442,26 +477,29 @@ function AlbumCardV2({
           />
         </div>
 
-        {a._phase === "selection" && photos > 0 ? (
-          <div className="flex items-center gap-2">
-            <div className="flex-1">
-              <Progress value={pct} tone={a._done ? "green" : "brand"} />
-            </div>
-            <span className="v2-num text-[12px] font-semibold" style={{ color: "var(--tx2)" }}>
-              {picked}/{photos}
-            </span>
-          </div>
-        ) : null}
+        <p className="text-[12.5px] font-medium" style={{ color: "var(--tx2)" }}>{fact}</p>
 
+        <div className="flex flex-wrap gap-1.5 empty:hidden">
+          <span className="min-[560px]:hidden"><Badge tone={state.tone} icon={state.icon}>{state.label}</Badge></span>
+          {a._due ? <Badge tone={a._due.tone} icon={CalendarClock}>{a._due.label}</Badge> : null}
         {dislikes > 0 ? (
-          <Badge tone="red" icon={HeartOff}>{dislikes} ảnh khách không thích</Badge>
+          <Badge tone="red" icon={HeartOff}>{dislikes} ảnh không thích</Badge>
         ) : null}
+        </div>
 
         <div className="mt-auto flex items-center gap-2 pt-1">
           {a._done ? (
             <button type="button" onClick={onFilter} className={btn("primary", "sm", "flex-1")}>
               <Filter size={15} /> Lọc ảnh
             </button>
+          ) : (a._stage === "delivery" && a.status === "published") || (a._stage === "waiting" && !picked) ? (
+            <button type="button" onClick={copyLink} className={btn("secondary", "sm", "flex-1")}>
+              <Copy size={15} /> Sao chép link
+            </button>
+          ) : a._stage !== "waiting" ? (
+            <Link href={`/dashboard/albums/${a.id}`} className={btn("secondary", "sm", "flex-1")}>
+              {a._stage === "empty" ? <><Plus size={15} /> Thêm ảnh</> : <><Pencil size={15} /> Hoàn thiện album</>}
+            </Link>
           ) : (
             <Link href={`/dashboard/albums/${a.id}/selections`} className={btn("secondary", "sm", "flex-1")}>
               <ListChecks size={15} /> Xem lựa chọn

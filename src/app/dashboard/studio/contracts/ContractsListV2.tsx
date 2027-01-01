@@ -29,7 +29,8 @@ import {
   addDaysIso, DATE_PRESETS, datePresetOf, datePresetRange, filterContracts, sortContracts, upcomingContracts, UPCOMING_DAYS,
   type ContractListPreset, type ContractSort, type DatePreset,
 } from "@/lib/contract-filter";
-import { contractKind, CONTRACT_KIND_LABEL, type ContractKind } from "@/lib/contract-kind";
+import { contractKind, kindHasPhotoWork, CONTRACT_KIND_LABEL, type ContractKind } from "@/lib/contract-kind";
+import { dueInfo } from "@/lib/delivery-due";
 import { crewRoleLabel } from "@/lib/crew-roles";
 import { exportContracts, contractsCsvRows, downloadCsv, type ExportStudio } from "@/lib/studio-export";
 import {
@@ -77,7 +78,7 @@ type Props = {
   preset?: ContractListPreset;
 };
 
-type View = "all" | "upcoming" | "sent" | "active" | "post" | "completed";
+type View = "all" | "upcoming" | "sent" | "active" | "post" | "late" | "debt" | "completed";
 /** "default" = hợp đồng mới tạo lên trước (mặc định); "schedule" = nhóm theo lịch chụp. */
 type Sort = "schedule" | ContractSort;
 
@@ -89,6 +90,8 @@ const VIEWS: [View, string][] = [
   ["sent", "Chờ duyệt"],
   ["active", "Đang làm"],
   ["post", "Đang hậu kỳ"],
+  ["late", "Trễ giao ảnh"],
+  ["debt", "Còn phải thu"],
   ["completed", "Hoàn thành"],
 ];
 
@@ -121,10 +124,17 @@ const CREW_STATUS: Record<string, [string, Tone]> = {
 const CREW_ALL = "";
 const CREW_NONE = "__none__";
 
+/** Hạn giao ảnh — chỉ hợp đồng có hậu kỳ ảnh (makeup, thuê đồ thì không). */
+const due = (c: ContractRow, today: string) => (kindHasPhotoWork(contractKind(c.shoot_type)) ? dueInfo(c, today) : null);
+
 /** Hợp đồng có thuộc nhóm trạng thái `v` không ("upcoming" lọc riêng theo ngày). */
-const inView = (c: ContractRow, v: View) =>
+const inView = (c: ContractRow, v: View, today: string) =>
   v === "all" || v === "upcoming"
     ? true
+    : v === "late"
+      ? (due(c, today)?.days ?? 0) < 0
+    : v === "debt"
+      ? c.status !== "cancelled" && contractMoney(c).total > contractMoney(c).collected
     : v === "sent"
       ? c.status === "sent"
       : v === "active"
@@ -235,6 +245,7 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
       collected,
       sent: rows.filter((c) => c.status === "sent").length,
       draft: rows.filter((c) => c.status === "draft").length,
+      late: rows.filter((c) => inView(c, "late", today)).length,
     };
   }, [rows, today]);
 
@@ -259,10 +270,13 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
 
   const upcoming = useMemo(() => upcomingContracts(matched, today), [matched, today]);
 
-  const countOf = (v: View) => (v === "upcoming" ? upcoming.length : matched.filter((c) => inView(c, v)).length);
+  const countOf = (v: View) => (v === "upcoming" ? upcoming.length : matched.filter((c) => inView(c, v, today)).length);
 
   const groups: Group[] = useMemo(() => {
-    const list = view === "upcoming" ? upcoming : matched.filter((c) => inView(c, view));
+    const list = view === "upcoming" ? upcoming : matched.filter((c) => inView(c, view, today));
+    // Trễ giao: trễ lâu nhất lên đầu.
+    if (view === "late" && sort === "default" && list.length)
+      return [{ key: "late", label: "Trễ lâu nhất trước", dot: "var(--rd)", rows: [...list].sort((a, b) => (a.delivery_due ?? "").localeCompare(b.delivery_due ?? "")) }];
     // Nhóm "Sắp chụp" luôn xếp theo ngày gần nhất, trừ khi người dùng tự đổi kiểu
     // sắp xếp — xếp theo ngày tạo ở đây thì buổi mai chụp nằm lẫn xuống dưới.
     if (sort !== "schedule" && !(sort === "default" && view === "upcoming")) {
@@ -423,14 +437,16 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
             }
           />
         </button>
-        <Stat
-          icon={Wallet}
-          tone="green"
-          label="Còn phải thu"
-          value={vndShort(stats.remain)}
-          valueTone={stats.remain > 0 ? "amber" : undefined}
-          sub={`Đã thu ${vndShort(stats.collected)}`}
-        />
+        <button type="button" className={statBtn} onClick={() => setView("debt")} aria-label="Xem hợp đồng còn phải thu">
+          <Stat
+            icon={Wallet}
+            tone="green"
+            label="Còn phải thu"
+            value={vndShort(stats.remain)}
+            valueTone={stats.remain > 0 ? "amber" : undefined}
+            sub={`Đã thu ${vndShort(stats.collected)}`}
+          />
+        </button>
         <button type="button" className={statBtn} onClick={() => setView("sent")} aria-label="Xem hợp đồng chờ khách duyệt">
           <Stat
             icon={FileSignature}
@@ -498,7 +514,7 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
               label="Nhóm hợp đồng"
               value={view}
               onChange={setView}
-              options={VIEWS.map(([v, l]) => ({ value: v, label: l, count: countOf(v) }))}
+              options={VIEWS.filter(([v]) => v !== "late" || v === view || stats.late > 0).map(([v, l]) => ({ value: v, label: l, count: countOf(v) }))}
             />
           </div>
         </Toolbar>
@@ -544,8 +560,8 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
         <div className="v2-card overflow-hidden">
           {/* Chỉ dựng MỘT kiểu (bảng ≥ lg, thẻ < lg). Trước khi biết khổ màn (lượt
               dựng đầu) thì dựng cả hai, CSS ẩn bớt — như cũ, không nháy. */}
-          {wide !== false && <ContractTable groups={groups} onPeek={setPeekId} menu={rowMenu} />}
-          {wide !== true && <ContractCards groups={groups} onPeek={setPeekId} menu={rowMenu} />}
+          {wide !== false && <ContractTable today={today} groups={groups} onPeek={setPeekId} menu={rowMenu} />}
+          {wide !== true && <ContractCards today={today} groups={groups} onPeek={setPeekId} menu={rowMenu} />}
           {totalLine && (
             <p
               className="px-4 py-3 text-[12.5px] sm:px-5"
@@ -633,6 +649,9 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
 /* ── Ô dùng chung giữa bảng và thẻ ─────────────────────────────────────── */
 function CrewStack({ c, size = 26 }: { c: ContractRow; size?: number }) {
   const crew = liveCrew(c);
+  // Đơn đã xong / đã huỷ thì không còn ai để phân công — đừng nhắc.
+  if (crew.length === 0 && (c.status === "completed" || c.status === "cancelled"))
+    return <span style={{ color: "var(--tx3)" }}>—</span>;
   if (crew.length === 0)
     return (
       <Badge tone="amber" icon={UserPlus}>
@@ -702,7 +721,7 @@ function GroupHead({ g }: { g: Group }) {
 }
 
 /* ── Bảng (máy tính) ────────────────────────────────────────────────────── */
-function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id: string) => void; menu: (c: ContractRow) => MenuItem[] }) {
+function ContractTable({ today, groups, onPeek, menu }: { today: string; groups: Group[]; onPeek: (id: string) => void; menu: (c: ContractRow) => MenuItem[] }) {
   return (
     <div className="v2-table-wrap hidden lg:block">
       <table className="v2-table" style={{ tableLayout: "fixed" }}>
@@ -735,6 +754,9 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
             {g.rows.map((c) => {
               const rel = relDay(c.event_date);
               const svc = c.contract_items?.[0]?.name?.trim();
+              // Chụp xong rồi thì "93 ngày trước" không giúp gì — nói hạn giao.
+              const d = rel && (daysFromToday(c.event_date) ?? 0) < 0 ? due(c, today) : null;
+              const sub = d ?? rel;
               return (
                 <tr key={c.id} className="cursor-pointer" onClick={() => onPeek(c.id)}>
                   <td>
@@ -766,9 +788,9 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
                         </p>
                         <p
                           className="whitespace-nowrap text-[12px]"
-                          style={{ color: rel && rel.tone !== "gray" ? `var(--${rel.tone === "red" ? "rd" : "am"})` : "var(--tx3)" }}
+                          style={{ color: sub && sub.tone !== "gray" ? `var(--${sub.tone === "red" ? "rd" : "am"})` : "var(--tx3)", fontWeight: d && d.tone !== "gray" ? 600 : undefined }}
                         >
-                          {[c.event_time, rel?.text].filter(Boolean).join(" · ")}
+                          {d ? d.label : [c.event_time, rel?.text].filter(Boolean).join(" · ")}
                         </p>
                       </>
                     ) : (
@@ -808,7 +830,7 @@ function ContractTable({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
 }
 
 /* ── Thẻ gọn (điện thoại, máy tính bảng) ────────────────────────────────── */
-function ContractCards({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id: string) => void; menu: (c: ContractRow) => MenuItem[] }) {
+function ContractCards({ today, groups, onPeek, menu }: { today: string; groups: Group[]; onPeek: (id: string) => void; menu: (c: ContractRow) => MenuItem[] }) {
   return (
     <div className="lg:hidden">
       {groups.map((g) => (
@@ -820,6 +842,7 @@ function ContractCards({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
             const rel = relDay(c.event_date);
             const p = payState(c);
             const crew = liveCrew(c);
+            const d = due(c, today);
             return (
               <li key={c.id} className="relative flex gap-3 px-4 py-3.5" style={{ borderBottom: "1px solid var(--bd2)" }}>
                 {/* Lớp bấm phủ cả thẻ → mở xem nhanh; menu ⋯ nằm trên lớp này. */}
@@ -847,6 +870,11 @@ function ContractCards({ groups, onPeek, menu }: { groups: Group[]; onPeek: (id:
                     {rel && rel.tone !== "gray" && (
                       <span className="whitespace-nowrap font-semibold" style={{ color: `var(--${rel.tone === "red" ? "rd" : "am"})` }}>
                         {rel.text}
+                      </span>
+                    )}
+                    {d && d.tone !== "gray" && (
+                      <span className="whitespace-nowrap font-semibold" style={{ color: `var(--${d.tone === "red" ? "rd" : "am"})` }}>
+                        {d.label}
                       </span>
                     )}
                     {crew.length === 0 && c.status !== "cancelled" && c.status !== "completed" && (

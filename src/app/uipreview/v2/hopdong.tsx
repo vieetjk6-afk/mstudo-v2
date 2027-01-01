@@ -37,7 +37,7 @@ function contractsNow(): ContractRow[] {
         { id: "k11", name: "Minh", role: "assistant", status: "accepted" },
       ],
     },
-    c2, c5, c3, c4,
+    c2, { ...c5, delivery_due: d(-12) }, c3, c4,
   ];
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { addDaysIso } from "@/lib/contract-filter";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { User, Package, CalendarDays, Wallet, ClipboardCheck, ReceiptText } from "lucide-react";
@@ -215,6 +216,11 @@ export function useNewContractForm({
   // Ngày chính tự đặt tên ("Lễ nhà gái", "Ngày cưới"…) + ghi chú riêng cho ngày.
   const [eventLabel, setEventLabel] = useState("");
   const [eventNote, setEventNote] = useState("");
+  // Hạn giao ảnh: chọn "sau N ngày" thì bám theo ngày chụp (đổi ngày chụp, hạn đổi
+  // theo); chọn ngày cụ thể thì giữ nguyên.
+  const [dueDays, setDueDays] = useState<number | null>(null);
+  const [dueDate, setDueDate] = useState("");
+  const deliveryDue = dueDays !== null ? addDaysIso(eventDate, dueDays) : dueDate;
   // Ngày phụ (đám hai ngày, thử đồ, đãi tiệc…) — mỗi ngày một tên, ngày, giờ, ghi chú.
   const [extraDays, setExtraDays] = useState<ExtraDay[]>([]);
   const [picked, setPicked] = useState<CrewPick[]>([]);
@@ -782,6 +788,7 @@ export function useNewContractForm({
       event_time: startTime || null,
       ...(eventLabel.trim() ? { event_label: eventLabel.trim() } : {}),
       ...(eventNote.trim() ? { event_note: eventNote.trim() } : {}),
+      ...(deliveryDue && kindHasPhotoWork(contractKind(shootType)) ? { delivery_due: deliveryDue } : {}),
       location: location.trim() || null,
       note,
       client_token: token,
@@ -1001,7 +1008,7 @@ export function useNewContractForm({
     lines, total, subtotal, discount, discountMode, setDiscountMode, discountValue, setDiscountValue, payroll, profit, marginPct, marginTone, thinMargin,
     // lịch & nhân sự
     eventDate, setEventDate, startTime, setStartTime, endTime, setEndTime, location, setLocation,
-    eventLabel, setEventLabel, eventNote, setEventNote,
+    eventLabel, setEventLabel, eventNote, setEventNote, deliveryDue, setDueDays, setDueDate,
     extraDays, addExtraDay, patchExtraDay, removeExtraDay, extraClashes,
     picked, toggleCrew, setCrewSalary, sameDayAll, sameDay, clashes,
     // thanh toán
