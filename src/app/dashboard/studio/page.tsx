@@ -41,6 +41,7 @@ import { fmtDate, fmtDow, todayVN, daysFromToday } from "@/lib/date";
 import { crewRoleLabel, loadCrewRoles } from "@/lib/crew-roles";
 import { MILESTONE_LABEL, milestoneMessage, upcomingMilestones } from "@/lib/anniversary";
 import { isUiV2 } from "@/lib/ui-server";
+import { buildPipeline } from "@/lib/studio-pipeline";
 import OverviewV2, { OverviewBookingV2 } from "./OverviewV2";
 import type { OvAct, OvTask, OvTaskKind } from "./OverviewTypes";
 
@@ -905,6 +906,15 @@ export default async function StudioOverview() {
         revenueMonth={revenueMonth}
         revDeltaPct={revDeltaPct}
         contractsCount={allContracts.length}
+        pipeline={buildPipeline(
+          list.map((c) => ({
+            id: c.id, title: c.title, client_name: c.client_name, event_date: c.event_date, event_time: c.event_time,
+            delivery_due: c.delivery_due, status: c.status,
+            crewCount: (c.contract_crew || []).filter((cr) => cr.status !== "declined").length,
+          })),
+          today
+        )}
+        canSetup={!isStaff}
         totalDue={totalDue}
         debtsCount={debts.length}
         overdueDebtsCount={overdueDebts.length}

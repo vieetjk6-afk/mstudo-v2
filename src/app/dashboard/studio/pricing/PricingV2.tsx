@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
 import { Badge, Callout, Empty, Field, PageHead, Stack, btn, iconBtn, inputCls } from "@/components/v2/kit";
+import ServiceHubNav from "@/components/v2/ServiceHubNav";
 import { Drawer, Menu, Tabs } from "@/components/v2/kit-client";
 import { vnd, type PricelistItem } from "@/lib/types";
 import { PaneItemV2, SaveBarV2 } from "../services/settings-v2";
@@ -30,7 +31,7 @@ import { AppearanceTabV2, ContactTabV2 } from "./PricingSettingsV2";
 type Tab = "lists" | "contact" | "look";
 type Sheet = null | "add-pkg" | "add-note";
 
-export default function PricingV2(props: PricingProps & { bankAuto?: React.ReactNode }) {
+export default function PricingV2(props: PricingProps & { bankAuto?: React.ReactNode; showPackages?: boolean }) {
   const { canQuote = false, bankAuto } = props;
   const p = usePricing(props);
   const [tab, setTab] = useState<Tab>("lists");
@@ -66,6 +67,7 @@ export default function PricingV2(props: PricingProps & { bankAuto?: React.React
 
   return (
     <Stack>
+      <ServiceHubNav current="pricing" showPackages={!!props.showPackages} />
       <PageHead
         desc={
           tab === "lists"

@@ -1,5 +1,6 @@
 import type { ContractStatus } from "@/lib/types";
 import type { BankInfo } from "@/lib/vietqr";
+import type { PipelineStage } from "@/lib/studio-pipeline";
 
 /* Kiểu dữ liệu THUẦN dùng chung giữa page.tsx (tải dữ liệu, vẽ bản cũ) và
    OverviewV2.tsx (vẽ giao diện mới) — để bản V2 nhận đúng dữ liệu đã tính ở
@@ -67,6 +68,10 @@ export type OverviewV2Data = {
   revenueMonth: number;
   revDeltaPct: number | null;
   contractsCount: number;
+  /** Hợp đồng chia theo khâu (khối "Tiến độ công việc"). */
+  pipeline: PipelineStage[];
+  /** Người xem được thiết lập studio → hiện thẻ "Bắt đầu" khi chưa có hợp đồng. */
+  canSetup: boolean;
   totalDue: number;
   debtsCount: number;
   overdueDebtsCount: number;

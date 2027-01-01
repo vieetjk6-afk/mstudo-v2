@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ClipboardList, FileText, Lock, Plus, ShieldCheck, Zap } from "lucide-react";
 import { Empty, PageHead, Stack, btn } from "@/components/v2/kit";
+import ServiceHubNav from "@/components/v2/ServiceHubNav";
 import { Tabs } from "@/components/v2/kit-client";
 import type { StudioService } from "@/lib/types";
 import type { TemplateWithItems } from "../templates/TemplatesManager";
@@ -32,6 +33,7 @@ export default function ServicesTemplatesTabsV2({
   services,
   templates,
   canUseTemplates,
+  showPackages = false,
   initialTab = "services",
   policy,
   automations,
@@ -40,6 +42,8 @@ export default function ServicesTemplatesTabsV2({
   services: StudioService[];
   templates: TemplateWithItems[];
   canUseTemplates: boolean;
+  /** Thẻ buổi chỉ có ở gói Studio (mẫu hợp đồng thì từ Plus). */
+  showPackages?: boolean;
   initialTab?: "services" | "templates";
   /** Thẻ chính sách studio (chỉ chủ studio) — page.tsx dựng sẵn. */
   policy?: React.ReactNode;
@@ -72,6 +76,7 @@ export default function ServicesTemplatesTabsV2({
 
   return (
     <Stack>
+      <ServiceHubNav current="services" showPackages={showPackages} />
       <PageHead desc={desc[tab]} actions={action} />
 
       <Tabs<Tab>

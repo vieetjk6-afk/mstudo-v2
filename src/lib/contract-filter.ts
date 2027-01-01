@@ -210,3 +210,62 @@ export function upcomingContracts<T extends FilterableContract>(
       return cmpCode(a.code || a.title, b.code || b.title);
     });
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   LỌC NHANH THEO THỜI GIAN CHỤP + mở danh sách với bộ lọc sẵn từ đường dẫn.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+export type DatePreset = "today" | "week" | "month" | "next_month" | "past";
+
+export const DATE_PRESETS: [DatePreset, string][] = [
+  ["today", "Hôm nay"],
+  ["week", "Tuần này"],
+  ["month", "Tháng này"],
+  ["next_month", "Tháng sau"],
+  ["past", "Đã qua"],
+];
+
+/** Khoảng ngày của một lựa chọn nhanh. Tuần tính từ thứ Hai tới Chủ nhật. */
+export function datePresetRange(preset: DatePreset, today: string): { from: string; to: string } {
+  if (preset === "today") return { from: today, to: today };
+  if (preset === "past") return { from: "", to: addDaysIso(today, -1) };
+  if (preset === "week") {
+    const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7; // 0 = thứ Hai
+    return { from: addDaysIso(today, -dow), to: addDaysIso(today, 6 - dow) };
+  }
+  const y = +today.slice(0, 4);
+  const m = +today.slice(5, 7) - 1 + (preset === "next_month" ? 1 : 0);
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return { from: iso(Date.UTC(y, m, 1)), to: iso(Date.UTC(y, m + 1, 0)) };
+}
+
+/** Khoảng ngày đang lọc khớp lựa chọn nhanh nào ("" = không lọc, "custom" = tự chọn). */
+export function datePresetOf(from: string, to: string, today: string): DatePreset | "" | "custom" {
+  if (!from && !to) return "";
+  const hit = DATE_PRESETS.find(([k]) => {
+    const r = datePresetRange(k, today);
+    return r.from === from && r.to === to;
+  });
+  return hit ? hit[0] : "custom";
+}
+
+const PRESET_VIEWS = ["all", "upcoming", "sent", "active", "post", "completed"] as const;
+const PRESET_STATUSES = ["draft", "sent", "approved", "in_progress", "post_production", "completed", "cancelled"] as const;
+
+export type ContractListPreset = {
+  view?: (typeof PRESET_VIEWS)[number];
+  status?: (typeof PRESET_STATUSES)[number];
+  from?: string;
+  to?: string;
+};
+
+/** Đọc bộ lọc mở sẵn từ query. Giá trị lạ thì bỏ qua, không làm hỏng màn. */
+export function contractListPreset(sp: Record<string, string | string[] | undefined>): ContractListPreset {
+  const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  return {
+    view: PRESET_VIEWS.find((v) => v === sp.view),
+    status: PRESET_STATUSES.find((v) => v === sp.status),
+    from: day(sp.from),
+    to: day(sp.to),
+  };
+}

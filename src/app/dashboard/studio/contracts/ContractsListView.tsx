@@ -21,6 +21,7 @@ import { fmtDate, fmtDow, todayVN } from "@/lib/date";
 import {
   filterContracts, sortContracts, upcomingContracts, UPCOMING_DAYS,
   type ContractSort,
+  type ContractListPreset,
 } from "@/lib/contract-filter";
 import { contractKind, type ContractKind } from "@/lib/contract-kind";
 import {
@@ -84,6 +85,7 @@ const HEADS = ["Khách / Tên job", "Dịch vụ", "Nhân sự", "Lịch chụp"
 export default function ContractsListView({
   studio,
   branchKey = "",
+  preset,
 }: {
   studio: ExportStudio;
   /**
@@ -93,6 +95,8 @@ export default function ContractsListView({
    * cơ sở, mà lại trông như đã tải xong.
    */
   branchKey?: string;
+  /** Bộ lọc mở sẵn từ đường dẫn (bấm từ Tổng quan). Chỉ giao diện mới dùng. */
+  preset?: ContractListPreset;
 }) {
   const { data, loading, fromCache } = useCachedJson<{ list: ContractRow[] }>(
     branchKey ? `contracts-list:${branchKey}` : "contracts-list",
@@ -102,6 +106,9 @@ export default function ContractsListView({
   const rows = data.list;
   return (
     <ContractsList
+      // Đổi bộ lọc trên đường dẫn thì dựng lại màn với bộ lọc mới.
+      key={JSON.stringify(preset ?? {})}
+      preset={preset}
       rows={rows}
       // Lần đầu chưa có cache và đang tải → hiện trạng thái tải thay vì "chưa có HĐ".
       initialLoading={loading && !fromCache && rows.length === 0}
@@ -114,6 +121,7 @@ type ContractsListProps = {
   rows: ContractRow[];
   initialLoading?: boolean;
   studio: ExportStudio;
+  preset?: ContractListPreset;
 };
 
 /**

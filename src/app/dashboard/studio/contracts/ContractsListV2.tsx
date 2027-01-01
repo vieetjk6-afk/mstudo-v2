@@ -25,7 +25,10 @@ import {
 } from "lucide-react";
 import { vnd, vndShort, CONTRACT_STATUS_LABEL, SHOOT_TYPE_LABEL, type ContractStatus } from "@/lib/types";
 import { daysFromToday, fmtDate, fmtDayMonth, fmtDow, todayVN } from "@/lib/date";
-import { addDaysIso, filterContracts, sortContracts, upcomingContracts, UPCOMING_DAYS, type ContractSort } from "@/lib/contract-filter";
+import {
+  addDaysIso, DATE_PRESETS, datePresetOf, datePresetRange, filterContracts, sortContracts, upcomingContracts, UPCOMING_DAYS,
+  type ContractListPreset, type ContractSort, type DatePreset,
+} from "@/lib/contract-filter";
 import { contractKind, CONTRACT_KIND_LABEL, type ContractKind } from "@/lib/contract-kind";
 import { crewRoleLabel } from "@/lib/crew-roles";
 import { exportContracts, contractsCsvRows, downloadCsv, type ExportStudio } from "@/lib/studio-export";
@@ -70,6 +73,8 @@ type Props = {
   rows: ContractRow[];
   initialLoading?: boolean;
   studio: ExportStudio;
+  /** Bộ lọc mở sẵn từ đường dẫn (bấm một khâu ở Tổng quan). */
+  preset?: ContractListPreset;
 };
 
 type View = "all" | "upcoming" | "sent" | "active" | "post" | "completed";
@@ -189,16 +194,16 @@ function useIsLg(): boolean | null {
   return on;
 }
 
-export default function ContractsListV2({ rows, initialLoading = false, studio }: Props) {
+export default function ContractsListV2({ rows, initialLoading = false, studio, preset }: Props) {
   const [q, setQ] = useState("");
-  const [view, setView] = useState<View>("all");
+  const [view, setView] = useState<View>(preset?.view ?? "all");
   const [nghe, setNghe] = useState<string>("all");
   const [sort, setSort] = useState<Sort>("default");
   // Lọc hiếm dùng — trong ngăn kéo "Bộ lọc".
   const [code, setCode] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [status, setStatus] = useState<"" | ContractStatus>("");
+  const [from, setFrom] = useState(preset?.from ?? "");
+  const [to, setTo] = useState(preset?.to ?? "");
+  const [status, setStatus] = useState<"" | ContractStatus>(preset?.status ?? "");
   const [crewF, setCrewF] = useState(CREW_ALL);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [peekId, setPeekId] = useState<string | null>(null);
@@ -305,8 +310,11 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
 
   const visible = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
 
-  const drawerFilterCount = (code.trim() ? 1 : 0) + (from ? 1 : 0) + (to ? 1 : 0) + (status ? 1 : 0) + (crewF ? 1 : 0);
-  const filtering = !!q.trim() || nghe !== "all" || drawerFilterCount > 0;
+  /* Khoảng ngày khớp một lựa chọn nhanh thì ô "Thời gian chụp" đã nói rồi, không
+     đếm thêm vào nút "Bộ lọc". */
+  const when = datePresetOf(from, to, today);
+  const drawerFilterCount = (code.trim() ? 1 : 0) + (when === "custom" ? 1 : 0) + (status ? 1 : 0) + (crewF ? 1 : 0);
+  const filtering = !!q.trim() || nghe !== "all" || when !== "" || drawerFilterCount > 0;
 
   function clearFilters() {
     setQ("");
@@ -449,6 +457,26 @@ export default function ContractsListV2({ rows, initialLoading = false, studio }
               ))}
             </select>
           )}
+          <select
+            aria-label="Thời gian chụp"
+            className={`${inputCls} max-sm:order-1`}
+            value={when}
+            onChange={(e) => {
+              const v = e.target.value as DatePreset | "" | "custom";
+              if (v === "custom") return setFiltersOpen(true);
+              const r = v ? datePresetRange(v, today) : { from: "", to: "" };
+              setFrom(r.from);
+              setTo(r.to);
+            }}
+          >
+            <option value="">Chụp mọi lúc</option>
+            {DATE_PRESETS.map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+            <option value="custom">Chọn khoảng ngày…</option>
+          </select>
           <select aria-label="Sắp xếp" className={`${inputCls} max-sm:order-1`} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             {SORTS.map(([k, l]) => (
               <option key={k} value={k}>

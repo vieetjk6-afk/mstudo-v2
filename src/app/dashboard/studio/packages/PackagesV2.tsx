@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { CircleDollarSign, Layers, Minus, Phone, Plus, RotateCcw, Search, Ticket, Trash2, Wallet, CheckCircle2 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
 import { Avatar, Badge, Empty, Field, PageHead, Progress, Stack, Stat, StatGrid, Toolbar, btn, inputCls } from "@/components/v2/kit";
+import ServiceHubNav from "@/components/v2/ServiceHubNav";
 import { Drawer, Menu, SearchInput, Segmented } from "@/components/v2/kit-client";
 import { fmtDate } from "@/lib/date";
 import { noAccent } from "@/lib/studio-nav";
@@ -78,6 +79,7 @@ export default function PackagesV2({ ownerId, initial }: PackagesProps) {
 
   return (
     <Stack>
+      <ServiceHubNav current="packages" showPackages />
       <PageHead
         desc="Khách mua gói nhiều buổi trả trước — mỗi lần chụp trừ một buổi, hết buổi là thẻ tự chuyển sang “đã dùng hết”."
         actions={
