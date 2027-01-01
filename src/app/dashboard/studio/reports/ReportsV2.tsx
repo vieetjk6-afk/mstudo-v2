@@ -316,12 +316,11 @@ export default function ReportsV2(props: ReportsProps) {
           sub={debt.count != null ? `${debt.count} hợp đồng chưa thu đủ` : "Hợp đồng chưa thu đủ"}
         />
         <div
-          className="v2-card v2-stat"
-          style={{ background: "var(--tx)", color: "var(--sf)", borderColor: "transparent" }}
+          className="v2-card v2-stat v2-stat-hero"
         >
           <div className="flex items-start justify-between gap-2">
             <p className="text-[12.5px] font-semibold" style={{ opacity: 0.72 }}>Lợi nhuận dòng tiền</p>
-            <span className="v2-stat-icon" style={{ background: "color-mix(in srgb, var(--sf) 14%, transparent)" }}>
+            <span className="v2-stat-icon" style={{ background: "color-mix(in srgb, currentColor 14%, transparent)" }}>
               <Wallet size={16} />
             </span>
           </div>
@@ -332,7 +331,7 @@ export default function ReportsV2(props: ReportsProps) {
                 className="v2-badge"
                 style={{
                   background: `color-mix(in srgb, ${margin >= 45 ? "var(--gn)" : margin >= 0 ? "var(--am)" : "var(--rd)"} 30%, transparent)`,
-                  color: "var(--sf)",
+                  color: "inherit",
                 }}
               >
                 Biên {margin}%

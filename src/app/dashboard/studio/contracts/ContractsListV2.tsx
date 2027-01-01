@@ -329,6 +329,11 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
   /* Khoảng ngày khớp một lựa chọn nhanh thì ô "Thời gian chụp" đã nói rồi, không
      đếm thêm vào nút "Bộ lọc". */
   const when = datePresetOf(from, to, today);
+  const ngheOptions = NGHE.filter(([k]) => k === "all" || k === nghe || ngheCoMat.has(k as ContractKind)).map(([k, l]) => (
+    <option key={k} value={k}>
+      {l}
+    </option>
+  ));
   const drawerFilterCount = (code.trim() ? 1 : 0) + (when === "custom" ? 1 : 0) + (status ? 1 : 0) + (crewF ? 1 : 0);
   const filtering = !!q.trim() || nghe !== "all" || when !== "" || drawerFilterCount > 0;
 
@@ -467,12 +472,9 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
             <SearchInput value={q} onChange={setQ} placeholder="Tìm tên, khách, mã, SĐT, ngày…" className="w-full" />
           </div>
           {ngheCoMat.size > 1 && (
-            <select aria-label="Nghề" className={`${inputCls} max-sm:order-1`} value={nghe} onChange={(e) => setNghe(e.target.value)}>
-              {NGHE.filter(([k]) => k === "all" || k === nghe || ngheCoMat.has(k as ContractKind)).map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
+            /* Điện thoại: ô này nằm trong ngăn "Bộ lọc" cho thanh lọc gọn còn ba hàng. */
+            <select aria-label="Nghề" className={`${inputCls} max-sm:!hidden`} value={nghe} onChange={(e) => setNghe(e.target.value)}>
+              {ngheOptions}
             </select>
           )}
           <select
@@ -509,6 +511,7 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
                 {drawerFilterCount}
               </span>
             )}
+            {nghe !== "all" && <span className="h-2 w-2 rounded-full sm:hidden" style={{ background: "var(--ac)" }} title="Đang lọc theo nghề" />}
           </button>
           {/* Nhóm trạng thái đứng riêng một hàng: là bộ lọc dùng nhiều nhất. */}
           <div className="w-full min-w-0 max-sm:order-2">
@@ -594,6 +597,15 @@ export default function ContractsListV2({ rows, initialLoading = false, studio, 
         }
       >
         <div className="flex flex-col gap-4">
+          {ngheCoMat.size > 1 && (
+            <div className="sm:hidden">
+              <Field label="Nghề" htmlFor="cf-kind">
+                <select id="cf-kind" className={inputCls} value={nghe} onChange={(e) => setNghe(e.target.value)}>
+                  {ngheOptions}
+                </select>
+              </Field>
+            </div>
+          )}
           <Field label="Mã hợp đồng" htmlFor="cf-code">
             <input id="cf-code" className={inputCls} placeholder="Nhập mã…" value={code} onChange={(e) => setCode(e.target.value)} />
           </Field>

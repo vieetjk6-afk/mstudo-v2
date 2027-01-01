@@ -440,7 +440,7 @@ function AlbumCardV2({
           </span>
         )}
         <span className="absolute left-3 top-3 hidden min-[560px]:block">
-          <span className="v2-badge" style={{ background: "rgba(255,255,255,.94)", color: `var(--${{ green: "gn", amber: "am", gray: "tx2", blue: "bl" }[state.tone]})`, boxShadow: "0 1px 3px rgba(0,0,0,.15)" }}>
+          <span className="v2-badge" style={{ background: "var(--sf)", color: `var(--${{ green: "gn", amber: "am", gray: "tx2", blue: "bl" }[state.tone]})`, boxShadow: "0 1px 3px rgba(0,0,0,.15)" }}>
             <state.icon size={12} strokeWidth={2.4} /> {state.label}
           </span>
         </span>

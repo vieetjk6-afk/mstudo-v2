@@ -1207,10 +1207,13 @@ body {
   .ui-v2 .v2-statgrid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .ui-v2 .v2-statgrid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-.ui-v2 .v2-statgrid-3 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-@media (min-width: 1024px) {
-  .ui-v2 .v2-statgrid-3 > :last-child:nth-child(odd) { grid-column: auto; }
+/* Số ô lẻ trên lưới 2 cột: ô cuối trải hết hàng, không để hổng một góc. */
+@media (max-width: 1023.98px) {
+  .ui-v2 .v2-statgrid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+/* Ô nhấn: nền đảo màu ở giao diện sáng. Nền tối mà đảo thì thành mảng trắng chói. */
+.ui-v2 .v2-stat-hero { background: var(--tx); color: var(--sf); border-color: transparent; }
+.ui-v2[data-theme="dark"] .v2-stat-hero { background: var(--sf2); color: var(--tx); border-color: var(--bdS); }
 .ui-v2 .v2-stat { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
 .ui-v2 .v2-stat-label { font-size: 12.5px; font-weight: 550; color: var(--tx2); }
 .ui-v2 .v2-stat-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; flex: none; }

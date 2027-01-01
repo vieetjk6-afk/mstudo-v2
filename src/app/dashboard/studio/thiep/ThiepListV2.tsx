@@ -251,7 +251,7 @@ function ThiepCardV2({
           <span className="absolute left-3 top-3 hidden min-[560px]:block">
             <span
               className="v2-badge"
-              style={{ background: "rgba(255,255,255,.94)", color: r.published ? "var(--gn)" : "var(--tx2)", boxShadow: "0 1px 3px rgba(0,0,0,.15)" }}
+              style={{ background: "var(--sf)", color: r.published ? "var(--gn)" : "var(--tx2)", boxShadow: "0 1px 3px rgba(0,0,0,.15)" }}
             >
               <span className="v2-badge-dot" style={{ background: r.published ? "var(--gn)" : "var(--tx3)" }} />
               {r.published ? "Đang hiển thị" : "Nháp"}

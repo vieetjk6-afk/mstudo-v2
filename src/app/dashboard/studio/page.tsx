@@ -912,14 +912,7 @@ export default async function StudioOverview() {
         revenueMonth={revenueMonth}
         revDeltaPct={revDeltaPct}
         contractsCount={allContracts.length}
-        pipeline={buildPipeline(
-          list.map((c) => ({
-            id: c.id, title: c.title, client_name: c.client_name, event_date: c.event_date, event_time: c.event_time,
-            delivery_due: c.delivery_due, status: c.status,
-            crewCount: (c.contract_crew || []).filter((cr) => cr.status !== "declined").length,
-          })),
-          today
-        )}
+        pipeline={buildPipeline(list, today)}
         canSetup={!isStaff}
         totalDue={totalDue}
         debtsCount={debts.length}

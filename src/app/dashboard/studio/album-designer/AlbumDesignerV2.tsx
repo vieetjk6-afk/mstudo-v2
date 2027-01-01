@@ -420,7 +420,7 @@ function DesignCardV2({
           <span className="truncate px-3" style={{ fontFamily: s.tpl?.font, color: ink, fontSize: 18, opacity: 0.85 }}>{s.tpl?.name}</span>
         </span>
         <span className="absolute left-3 top-3">
-          <span className="v2-badge" style={{ background: "rgba(255,255,255,.94)", color: "var(--tx2)", boxShadow: "0 1px 3px rgba(0,0,0,.15)" }}>
+          <span className="v2-badge" style={{ background: "var(--sf)", color: "var(--tx2)", boxShadow: "0 1px 3px rgba(0,0,0,.15)" }}>
             <Ruler size={12} strokeWidth={2.4} /> {s.size?.name}
           </span>
         </span>
