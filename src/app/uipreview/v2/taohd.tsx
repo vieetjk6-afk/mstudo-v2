@@ -87,7 +87,7 @@ export const SCREENS_TAOHD: Record<string, { title: string; render: () => React.
     title: "Giao diện mới — Tạo báo giá",
     render: () => (
       <PreviewV2 path="/dashboard/studio/quotes/new">
-        <NewQuoteForm ownerId="o1" services={f.dichVu} pricelist={f.goiDichVu} />
+        <NewQuoteForm ownerId="o1" services={f.dichVu} pricelist={f.goiDichVu} initialClient={{ name: "Chị Hằng", phone: "0933444555" }} />
       </PreviewV2>
     ),
     bare: true,

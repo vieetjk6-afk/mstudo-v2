@@ -65,6 +65,18 @@ export function ToastV2({ children }: { children: React.ReactNode }) {
 }
 
 /** Một dòng trong cột danh sách bên trái của màn cấu hình (danh sách | trình sửa). */
+/** Màn nhỏ: danh sách nằm TRÊN khung nội dung, chọn mục xong mà không cuộn thì
+ *  trông như bấm không ăn. Hai khung cạnh nhau thì thôi. */
+function revealPane(from: HTMLElement) {
+  const list = from.closest<HTMLElement>(".v2-card");
+  requestAnimationFrame(() => {
+    const pane = list?.nextElementSibling;
+    if (!list || !pane) return;
+    const top = pane.getBoundingClientRect().top;
+    if (top >= list.getBoundingClientRect().bottom - 1) window.scrollTo({ top: top + window.scrollY - 76, behavior: "smooth" });
+  });
+}
+
 export function PaneItemV2({
   icon: Icon,
   title,
@@ -86,7 +98,10 @@ export function PaneItemV2({
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={(e) => {
+        onClick();
+        revealPane(e.currentTarget);
+      }}
       aria-current={active ? "true" : undefined}
       className="v2-row v2-row-link w-full text-left"
       style={{

@@ -52,17 +52,19 @@ export type NewQuoteFormProps = {
   listLabels?: Record<string, string>;
   /** Mở từ một yêu cầu đặt lịch: điền sẵn khách, ngày, gói. */
   fromBooking?: { id: string; name: string; phone: string; facebook: string; eventDate: string; packageNames: string[] } | null;
+  /** Mở từ "Yêu cầu mới" / hồ sơ khách: điền sẵn tên + SĐT. */
+  initialClient?: { name: string; phone: string } | null;
   /** % cọc studio đặt (null = cách tính cũ) — cọc tạm tính khớp hợp đồng sẽ tạo. */
   depositPercent?: number | null;
 };
 
-export function useNewQuoteForm({ ownerId, branchId = null, services = [], pricelist = [], listLabels = {}, fromBooking = null, depositPercent = null }: NewQuoteFormProps) {
+export function useNewQuoteForm({ ownerId, branchId = null, services = [], pricelist = [], listLabels = {}, fromBooking = null, initialClient = null, depositPercent = null }: NewQuoteFormProps) {
   const router = useRouter();
   const supabase = createClient();
   const [title, setTitle] = useState("");
   const [serviceId, setServiceId] = useState("");
-  const [clientName, setClientName] = useState(fromBooking?.name ?? "");
-  const [clientPhone, setClientPhone] = useState(fromBooking?.phone ?? "");
+  const [clientName, setClientName] = useState(fromBooking?.name ?? initialClient?.name ?? "");
+  const [clientPhone, setClientPhone] = useState(fromBooking?.phone ?? initialClient?.phone ?? "");
   const [clientEmail, setClientEmail] = useState("");
   const [clientFacebook, setClientFacebook] = useState(fromBooking?.facebook ?? "");
   const [eventDate, setEventDate] = useState(fromBooking?.eventDate ?? "");

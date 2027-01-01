@@ -111,7 +111,7 @@ export default function ClientDetailV2({
             items={[
               ...(email ? [{ label: "Gửi email", hint: email, icon: Mail, href: `mailto:${email}`, external: true }] : []),
               { label: "Tạo hợp đồng mới", icon: FilePlus, href: `/dashboard/studio/contracts/new?${new URLSearchParams({ name, phone }).toString()}` },
-              { label: "Tạo báo giá", icon: ReceiptText, href: "/dashboard/studio/quotes/new" },
+              { label: "Tạo báo giá", icon: ReceiptText, href: `/dashboard/studio/quotes/new?${new URLSearchParams({ name, phone }).toString()}` },
             ]}
           />
         </div>

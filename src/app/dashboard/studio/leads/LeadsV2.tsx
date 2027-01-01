@@ -25,6 +25,10 @@ import { useLeads, fmtLeadTime, zaloUrl } from "./useLeads";
 
 type Filter = "new" | "contacted" | "closed" | "all";
 
+/** Mở form tạo kèm sẵn tên + SĐT khách, khỏi gõ lại. */
+const newHref = (kind: "quotes" | "contracts", r: Lead) =>
+  `/dashboard/studio/${kind}/new?${new URLSearchParams({ name: r.name?.trim() ?? "", phone: r.phone ?? "" }).toString()}`;
+
 const STATUS: Record<Lead["status"], { label: string; tone: Tone }> = {
   new: { label: "Chờ gọi lại", tone: "amber" },
   contacted: { label: "Đã liên hệ", tone: "green" },
@@ -83,8 +87,8 @@ export default function LeadsV2({ leads }: { leads: Lead[] }) {
       ? { label: "Đánh dấu đã liên hệ", icon: Check, onClick: () => void setStatus(r.id, "contacted") }
       : { label: "Đánh dấu lại là mới", icon: RotateCcw, onClick: () => void setStatus(r.id, "new") },
     "divider",
-    { label: "Tạo báo giá", icon: ReceiptText, href: "/dashboard/studio/quotes/new" },
-    { label: "Tạo hợp đồng", icon: FilePlus, href: "/dashboard/studio/contracts/new" },
+    { label: "Tạo báo giá", icon: ReceiptText, href: newHref("quotes", r) },
+    { label: "Tạo hợp đồng", icon: FilePlus, href: newHref("contracts", r) },
     ...(r.status !== "closed"
       ? (["divider", { label: "Đóng yêu cầu", hint: "Không cần theo dõi nữa", icon: Archive, onClick: () => void setStatus(r.id, "closed") }] as MenuItem[])
       : []),
@@ -232,26 +236,33 @@ export default function LeadsV2({ leads }: { leads: Lead[] }) {
                       <GroupLabel count={g.rows.length}>{g.label}</GroupLabel>
                     </div>
                     {g.rows.map((r) => (
-                      <div key={r.id} className="flex items-center gap-1 pr-3" style={{ borderBottom: "1px solid var(--bd2)" }}>
-                        <button type="button" onClick={() => setPeekId(r.id)} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left">
-                          <Avatar name={r.name || r.phone || "?"} size={38} />
-                          <div className="min-w-0 flex-1">
-                            <p className="flex items-center gap-1.5">
-                              {r.status === "new" ? <span className="h-2 w-2 flex-none rounded-full" style={{ background: "var(--am)" }} aria-label="Chờ gọi lại" /> : null}
-                              <span className="truncate text-[14px] font-semibold">{displayName(r)}</span>
-                            </p>
-                            <p className="truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>
-                              {r.interest || r.phone || "Chưa nói nhu cầu"}
-                            </p>
-                            <p className="text-[12px]" style={{ color: "var(--tx3)" }}>{fmtLeadTime(r.created_at)}</p>
-                          </div>
-                        </button>
-                        {r.phone ? (
-                          <a href={`tel:${r.phone}`} className={iconBtn()} aria-label={`Gọi ${r.phone}`}>
-                            <Phone size={16} />
-                          </a>
+                      <div key={r.id} style={{ borderBottom: "1px solid var(--bd2)" }}>
+                        <div className="flex items-center gap-1 pr-3">
+                          <button type="button" onClick={() => setPeekId(r.id)} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left">
+                            <Avatar name={r.name || r.phone || "?"} size={38} />
+                            <div className="min-w-0 flex-1">
+                              <p className="flex items-center gap-1.5">
+                                {r.status === "new" ? <span className="h-2 w-2 flex-none rounded-full" style={{ background: "var(--am)" }} aria-label="Chờ gọi lại" /> : null}
+                                <span className="truncate text-[14px] font-semibold">{displayName(r)}</span>
+                              </p>
+                              <p className="truncate text-[12.5px]" style={{ color: "var(--tx3)" }}>
+                                {r.interest || r.phone || "Chưa nói nhu cầu"}
+                              </p>
+                              <p className="text-[12px]" style={{ color: "var(--tx3)" }}>{fmtLeadTime(r.created_at)}</p>
+                            </div>
+                          </button>
+                          {r.phone ? (
+                            <a href={`tel:${r.phone}`} className={iconBtn()} aria-label={`Gọi ${r.phone}`}>
+                              <Phone size={16} />
+                            </a>
+                          ) : null}
+                          <Menu label="Thêm thao tác" width={230} items={menuFor(r)} />
+                        </div>
+                        {r.status === "new" ? (
+                          <button type="button" onClick={() => void setStatus(r.id, "contacted")} className={btn("soft", "sm", "mb-3 ml-[66px]")}>
+                            <Check size={14} /> Đã liên hệ
+                          </button>
                         ) : null}
-                        <Menu label="Thêm thao tác" width={230} items={menuFor(r)} />
                       </div>
                     ))}
                   </div>
@@ -342,10 +353,10 @@ export default function LeadsV2({ leads }: { leads: Lead[] }) {
             <div>
               <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--tx3)" }}>Bước tiếp theo</p>
               <div className="flex flex-wrap gap-2">
-                <Link href="/dashboard/studio/quotes/new" className={btn("secondary", "sm")}>
+                <Link href={newHref("quotes", peek)} className={btn("secondary", "sm")}>
                   <ReceiptText size={14} /> Tạo báo giá
                 </Link>
-                <Link href="/dashboard/studio/contracts/new" className={btn("secondary", "sm")}>
+                <Link href={newHref("contracts", peek)} className={btn("secondary", "sm")}>
                   <FilePlus size={14} /> Tạo hợp đồng
                 </Link>
                 {peek.status !== "closed" ? (

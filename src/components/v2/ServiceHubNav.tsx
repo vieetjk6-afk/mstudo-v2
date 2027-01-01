@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import { Gavel, Package, Ticket, type LucideIcon } from "lucide-react";
 
@@ -16,6 +18,15 @@ const ITEMS: { key: Key; href: string; label: string; icon: LucideIcon }[] = [
   { key: "packages", href: "/dashboard/studio/packages", label: "Thẻ buổi", icon: Ticket },
 ];
 
+/** Điện thoại: dải dài hơn màn nên kéo cho mục đang mở nằm trong tầm nhìn. */
+function centerInNav(el: HTMLElement | null) {
+  const nav = el?.parentElement;
+  if (!el || !nav) return;
+  const a = el.getBoundingClientRect();
+  const b = nav.getBoundingClientRect();
+  if (a.right > b.right || a.left < b.left) nav.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
+}
+
 /** `showPackages`: thẻ buổi chỉ có ở gói Studio, gói thấp hơn thì không hiện link. */
 export default function ServiceHubNav({ current, showPackages }: { current: Key; showPackages: boolean }) {
   return (
@@ -25,6 +36,7 @@ export default function ServiceHubNav({ current, showPackages }: { current: Key;
         return (
           <Link
             key={key}
+            ref={on ? centerInNav : undefined}
             href={href}
             prefetch={false}
             aria-current={on ? "page" : undefined}

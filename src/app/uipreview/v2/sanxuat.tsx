@@ -53,7 +53,7 @@ const board: BoardCard[] = [
   { id: "b1", title: "Phóng sự cưới nhà trai — Hà Nội", client_name: "Đỗ Quang Huy", status: "approved", event_date: inDays(1), delivery_due: null, contract_items: items(34_000_000), contract_tasks: tasks(1, 4) },
   { id: "b2", title: "Chụp gia đình cuối tuần", client_name: "Lê Minh Khang", status: "sent", event_date: inDays(4), delivery_due: null, contract_items: items(6_500_000), contract_tasks: [] },
   { id: "b3", title: "Chụp cưới Đà Lạt + phóng sự ngày cưới", client_name: "Vũ Ngọc Ánh", status: "in_progress", event_date: inDays(0), delivery_due: inDays(30), contract_items: items(52_000_000), contract_tasks: tasks(2, 6) },
-  { id: "b4", title: "Quay phóng sự kỷ niệm 1 năm", client_name: "Hoàng Yến", status: "post_production", event_date: inDays(-6), delivery_due: inDays(2), contract_items: items(8_000_000), contract_tasks: tasks(3, 3) },
+  { id: "b4", title: "Quay phóng sự kỷ niệm 1 năm", client_name: "Hoàng Yến", status: "post_production", event_date: inDays(-6), delivery_due: null, delivered: true, contract_items: items(8_000_000), contract_tasks: tasks(3, 3) },
   { id: "b5", title: "Chụp ảnh bầu tại studio", client_name: "Phạm Thu Hà", status: "completed", event_date: inDays(-40), delivery_due: inDays(-20), contract_items: items(12_000_000), contract_tasks: tasks(4, 4) },
   { id: "b6", title: "Chụp lookbook thu đông", client_name: "Công ty TNHH Hạ Vy", status: "approved", event_date: inDays(12), delivery_due: null, contract_items: items(18_000_000), contract_tasks: [] },
 ];

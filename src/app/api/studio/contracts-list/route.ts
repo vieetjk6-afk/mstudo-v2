@@ -5,12 +5,13 @@ import { requireStudio } from "@/lib/auth-guards";
 import { autoAdvanceContracts } from "@/lib/contract-status";
 import { applyBranch, getBranchScope } from "@/lib/branches";
 import { doToc } from "@/lib/do-toc";
-import { fetchAllRows, fetchInChunks } from "@/lib/fetch-all-rows";
-import { isLiveDelivery } from "@/lib/contract-album";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
+import { deliveredContractIds } from "@/lib/live-delivery";
 
 export const dynamic = "force-dynamic";
 
 type ListRow = {
+  id: string;
   status: string;
   delivery_due: string | null;
   gallery_album_id: string | null;
@@ -76,28 +77,10 @@ export async function GET() {
   // chuyển sang giao) — cùng luật với màn chi tiết. Chỉ hỏi cho hợp đồng có hạn
   // giao. Dùng admin vì nhân viên không đọc được bảng albums của chủ; id lấy từ
   // danh sách đã lọc quyền ở trên và vẫn khoá theo owner_id.
-  const albumIds = [
-    ...new Set(
-      data
-        .filter((c) => c.delivery_due && c.status !== "completed" && c.status !== "cancelled")
-        .flatMap((c) => [c.gallery_album_id, c.selection_album_id])
-        .filter((x): x is string => !!x)
-    ),
-  ];
-  const live = new Set<string>();
-  if (albumIds.length) {
-    const admin = createAdminClient();
-    const albums = await dt.buoc(
-      "albums",
-      fetchInChunks<{ id: string; status: string; phase: string | null; is_gallery: boolean | null }>(albumIds, (chunk, from, to) =>
-        admin.from("albums").select("id, status, phase, is_gallery").eq("owner_id", profile.id).in("id", chunk).order("id").range(from, to)
-      )
-    );
-    for (const a of albums) if (isLiveDelivery(a)) live.add(a.id);
-  }
-  const list = data.map(({ gallery_album_id, selection_album_id, ...c }) => ({
+  const done = await dt.buoc("albums", deliveredContractIds(createAdminClient(), data, oid));
+  const list = data.map(({ gallery_album_id: _g, selection_album_id: _s, ...c }) => ({
     ...c,
-    delivered: live.has(gallery_album_id ?? "") || live.has(selection_album_id ?? ""),
+    delivered: done.has(c.id),
   }));
   dt.xong();
   return NextResponse.json({ list });
