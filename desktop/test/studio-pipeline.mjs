@@ -1,4 +1,4 @@
-/* Kiểm thử khối "Tiến độ công việc" ở Tổng quan (src/lib/studio-pipeline.ts).
+/* Kiểm thử dải tiến độ ở Tổng quan (src/lib/studio-pipeline.ts).
  * Bẫy chính: số trên mỗi khâu phải BẰNG số hợp đồng thấy sau khi bấm vào khâu,
  * nên test đi qua đúng link của khâu rồi lọc lại bằng contract-filter. */
 import { buildPipeline, monthRange } from "../../src/lib/studio-pipeline.ts";
@@ -27,15 +27,10 @@ const list = [
   c("completed", "2026-10-01"), c("completed", "2026-10-31"), c("completed", "2026-09-30"), c("completed", "2026-11-01"), c("completed", null),
   c("cancelled", T),
 ];
-const p = buildPipeline(list, T, 9);
-const ids = (k) => p.find((s) => s.key === k).rows.map((r) => r.id);
+const p = buildPipeline(list, T);
 
 check("đủ 5 khâu theo thứ tự quy trình", p.map((s) => s.key), ["sent", "approved", "in_progress", "post_production", "completed"]);
 check("số đếm từng khâu (nháp, huỷ không tính)", p.map((s) => s.count), [4, 3, 1, 3, 2]);
-check("chờ duyệt: sắp tới → đã qua → chưa có ngày", ids("sent"), ["c5", "c4", "c2", "c3"]);
-check("cùng ngày xếp theo giờ, thiếu giờ xuống cuối", ids("approved"), ["c7", "c6", "c8"]);
-check("hậu kỳ: trễ hạn giao lên đầu, chưa đặt hạn xuống cuối", ids("post_production"), ["c12", "c11", "c10"]);
-check("chỉ mang perStage thẻ nhưng đếm đủ", ((s) => [s.rows.length, s.count])(buildPipeline(list, T, 2)[0]), [2, 4]);
 
 const VIEW_STATUS = { sent: "sent", post: "post_production", completed: "completed" };
 for (const s of p) {

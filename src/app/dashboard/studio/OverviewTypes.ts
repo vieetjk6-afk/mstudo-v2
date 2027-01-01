@@ -68,7 +68,7 @@ export type OverviewV2Data = {
   revenueMonth: number;
   revDeltaPct: number | null;
   contractsCount: number;
-  /** Hợp đồng chia theo khâu (khối "Tiến độ công việc"). */
+  /** Hợp đồng chia theo khâu (dải tiến độ). */
   pipeline: PipelineStage[];
   /** Người xem được thiết lập studio → hiện thẻ "Bắt đầu" khi chưa có hợp đồng. */
   canSetup: boolean;

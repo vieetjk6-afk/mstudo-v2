@@ -207,7 +207,7 @@ export function Badge({
   dot?: boolean;
   icon?: LucideIcon;
   children: React.ReactNode;
-  /** Nền đặc (đặt trên ảnh bìa). */
+  /** Nền đặc (đặt trên ảnh bìa). Chữ theo --sf: nền tối có màu nhấn sáng, chữ trắng sẽ chìm. */
   solid?: boolean;
   title?: string;
 }) {
@@ -215,9 +215,9 @@ export function Badge({
     <span
       title={title}
       className="v2-badge"
-      style={solid ? { background: toneFg(tone), color: "#fff" } : { background: toneBg(tone), color: toneFg(tone) }}
+      style={solid ? { background: toneFg(tone), color: "var(--sf)" } : { background: toneBg(tone), color: toneFg(tone) }}
     >
-      {dot ? <span className="v2-badge-dot" style={{ background: solid ? "#fff" : toneFg(tone) }} /> : null}
+      {dot ? <span className="v2-badge-dot" style={{ background: solid ? "var(--sf)" : toneFg(tone) }} /> : null}
       {Icon ? <Icon size={12} strokeWidth={2.4} /> : null}
       {children}
     </span>
