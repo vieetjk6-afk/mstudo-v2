@@ -15,8 +15,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import StudioBrandMark from "@/components/StudioBrandMark";
 import { buildAlbumMetadata } from "@/lib/album-meta";
 import { getAlbumOwner, getAlbumOwnerHost } from "@/lib/album-owner";
-import { pickFolderLinks, type DriveFolderLink } from "@/lib/album-original";
-import { isLocalPhotoAlbum } from "@/lib/studio-drive";
+import { getCustomerOriginals, type DriveFolderLink } from "@/lib/album-original";
 import { resolveDeliveredAlbum } from "@/lib/contract-album";
 import { faceChips, type PersonChip } from "@/lib/face-people";
 import { tienDoChoKhach, type TienDoQuet } from "@/lib/face-pending";
@@ -261,9 +260,7 @@ export default async function PublicAlbumPage(
     sources = shown.map(({ id, name, position }) => ({ id, name, position }));
     // Link thư mục mở ra CẢ album nên vẫn theo cờ "cho phép tải" của album, chỉ
     // không còn theo gói (xem allowDrive ở trên).
-    // Album lấy ảnh từ máy studio: thư mục nguồn chỉ có ảnh thu nhỏ → không có nút
-    // "Tải ảnh gốc" (cùng luật với /api/a/[slug]/access).
-    if (allowDrive && !hasPassword && !(await isLocalPhotoAlbum(admin, album.id))) driveFolders = pickFolderLinks(shown);
+    if (allowDrive && !hasPassword) driveFolders = await getCustomerOriginals(admin, album.id, shown, !!folders);
     selected = (sel ?? []).map((r) => r.photo_id);
     disliked = (dis ?? []).map((r) => r.photo_id);
     for (const r of sel ?? []) if (r.client_note) notes[r.photo_id] = r.client_note;

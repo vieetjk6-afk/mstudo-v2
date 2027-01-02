@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { limitByIpDurable } from "@/lib/rate-limit";
-import { pickFolderLinks } from "@/lib/album-original";
-import { isLocalPhotoAlbum } from "@/lib/studio-drive";
+import { getCustomerOriginals } from "@/lib/album-original";
 import { faceChips } from "@/lib/face-people";
 import { tienDoChoKhach } from "@/lib/face-pending";
 import { effectivePlan, planAllowsFaceSearch, type Plan } from "@/lib/plans";
@@ -91,9 +90,8 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
     owner?.role === "admin",
   );
   const folders = parseFolders(f);
-  // Album lấy ảnh từ máy studio: thư mục nguồn chỉ có ảnh thu nhỏ → không đưa link.
-  const driveFolders = allowDrive && !(await isLocalPhotoAlbum(admin, album.id))
-    ? pickFolderLinks((sources ?? []).filter((x) => x.stage !== "delivery" && (!folders || folders.includes(x.id))))
+  const driveFolders = allowDrive
+    ? await getCustomerOriginals(admin, album.id, (sources ?? []).filter((x) => x.stage !== "delivery" && (!folders || folders.includes(x.id))), !!folders)
     : [];
 
   const [{ data: sel }, { data: dis }, peopleData, local, lock] = await Promise.all([

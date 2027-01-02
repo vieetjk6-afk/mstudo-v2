@@ -802,6 +802,23 @@ function AlbumEditorV1({
                 Cho phép khách tải ảnh xuống
               </label>
 
+              <div>
+                <label className="label" htmlFor="al-original-url">Link ảnh gốc (tuỳ chọn)</label>
+                <input
+                  id="al-original-url"
+                  className="input"
+                  inputMode="url"
+                  placeholder="https://drive.google.com/drive/folders/…"
+                  value={form.original_url}
+                  onChange={(e) => setForm({ ...form, original_url: e.target.value })}
+                />
+                <p className="mt-1 text-xs" style={{ color: "var(--text3)" }}>
+                  {form.original_url.trim() && !form.download_enabled
+                    ? "Đang tắt “Cho phép khách tải ảnh xuống” nên khách chưa thấy nút này ở trang chọn ảnh."
+                    : "Nút “Tải ảnh gốc” trên trang khách sẽ mở link này. Nhớ chia sẻ thư mục ở chế độ “Bất kỳ ai có đường liên kết”."}
+                </p>
+              </div>
+
               {canDelivery && canWatermark && (
                 <label className="flex items-center gap-2 rounded-md border border-ink-800 p-3 text-sm text-accent">
                   <input

@@ -13,7 +13,7 @@
  *
  * Nạp thẳng code thật ở src/lib/album-original.ts.
  */
-import { getOriginalFolders, pickFolderLinks, pickOriginalLinks } from "../../src/lib/album-original.ts";
+import { cleanOriginalUrl, getCustomerOriginals, getOriginalFolders, pickFolderLinks, pickOriginalLinks } from "../../src/lib/album-original.ts";
 import { placeThumbs } from "../../src/lib/thumb-places.ts";
 
 let fail = 0;
@@ -91,7 +91,7 @@ check(
 );
 
 // ── Album lấy ảnh từ máy studio: thư mục nguồn chỉ có ảnh thu nhỏ ──
-const fakeDb = (thumbAlbums) => ({
+const fakeDb = (thumbAlbums, pasted = {}) => ({
   from: (t) => {
     let id;
     const q = {
@@ -99,7 +99,7 @@ const fakeDb = (thumbAlbums) => ({
       eq: (_c, v) => { id = v; return q; },
       order: () => q,
       limit: async () => ({ data: [{ selection_album_id: "sel" }] }),
-      maybeSingle: async () => ({ data: thumbAlbums.includes(id) ? { fallback: "thumb" } : null }),
+      maybeSingle: async () => t === "albums" ? (pasted === null ? { data: null, error: { code: "42703" } } : { data: { original_url: pasted[id] ?? null } }) : ({ data: thumbAlbums.includes(id) ? { fallback: "thumb" } : null }),
       then: (ok) => ok({ data: t === "album_sources" ? [folder("Gốc", "https://drive.google.com/drive/folders/SEL")] : [] }),
     };
     return q;
@@ -109,6 +109,19 @@ const own = [folder("Gốc", "https://drive.google.com/drive/folders/OWN")];
 const names = async (thumbs, sources) => (await getOriginalFolders(fakeDb(thumbs), "gal", sources)).map((f) => f.url.split("/").pop());
 check("album Drive → có file gốc", [await names([], own), await names([], [])], [["OWN"], ["SEL"]]);
 check("album từ máy studio → KHÔNG có nút file gốc", [await names(["gal"], own), await names(["sel"], [])], [[], []]);
+
+// ── Link ảnh gốc studio tự dán ──
+const DAN = "https://drive.google.com/drive/folders/DAN";
+const khach = async (thumbs, pasted, scoped = false) => (await getCustomerOriginals(fakeDb(thumbs, pasted), "gal", own, scoped)).map((f) => f.url.split("/").pop());
+check("album từ máy + link dán → mở link dán", await khach(["gal"], { gal: DAN }), ["DAN"]);
+check("album Drive + link dán → link dán thay thư mục nguồn", await khach([], { gal: DAN }), ["DAN"]);
+check("không dán: album Drive như cũ, album từ máy không có nút", [await khach([], {}), await khach(["gal"], {})], [["OWN"], []]);
+check("link riêng từng thư mục → không lộ link cả album", [await khach([], { gal: DAN }, true), await khach(["gal"], { gal: DAN }, true)], [["OWN"], []]);
+check("database chưa có cột → như cũ", await khach([], null), ["OWN"]);
+check("album giao khách dùng link dán của album chọn ảnh", (await getOriginalFolders(fakeDb(["sel"], { sel: DAN }), "gal", [])).map((f) => f.url), [DAN]);
+check("link dán: chỉ nhận http(s) Google Drive", [
+  cleanOriginalUrl(` ${DAN} `), cleanOriginalUrl("1AbCdEfGhIjKlMnOpQrStUv"), cleanOriginalUrl("javascript://drive.google.com/%0aalert(1)?id=abc"), cleanOriginalUrl("https://example.com/folders/abc"), cleanOriginalUrl(""),
+], [DAN, "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUv", null, null, null]);
 
 // ── Ảnh thu nhỏ về đúng thư mục mục, lượt dở thì lượt sau làm tiếp ──
 const FOLDER = "application/vnd.google-apps.folder";

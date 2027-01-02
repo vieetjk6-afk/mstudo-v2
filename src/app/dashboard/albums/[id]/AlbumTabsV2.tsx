@@ -790,6 +790,25 @@ export function SettingsTabV2({
               checked={form.download_enabled}
               onChange={(v) => setForm({ ...form, download_enabled: v })}
             />
+            <Field
+              label="Link ảnh gốc (tuỳ chọn)"
+              htmlFor="al-original-url"
+              hint={
+                form.original_url.trim() && !form.download_enabled
+                  ? "Đang tắt “Cho phép khách tải ảnh xuống” nên khách chưa thấy nút này ở trang chọn ảnh."
+                  : "Nút “Tải ảnh gốc” trên trang khách sẽ mở link này. Nhớ chia sẻ thư mục ở chế độ “Bất kỳ ai có đường liên kết”."
+              }
+              className="pb-3"
+            >
+              <input
+                id="al-original-url"
+                className={inputCls}
+                inputMode="url"
+                placeholder="https://drive.google.com/drive/folders/…"
+                value={form.original_url}
+                onChange={(ev) => setForm({ ...form, original_url: ev.target.value })}
+              />
+            </Field>
           </div>
           {canWatermark ? (
             <>

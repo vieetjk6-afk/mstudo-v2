@@ -64,6 +64,8 @@ export interface Album {
   watermark_enabled: boolean;
   watermark_text: string | null;
   download_enabled: boolean;
+  /** Link thư mục ảnh gốc studio tự dán (migrations/link_anh_goc_album.sql). */
+  original_url?: string | null;
   status: AlbumStatus;
   is_showcase: boolean;
   is_pinned: boolean;

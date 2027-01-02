@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/client";
 import { isDeliveryPhase } from "@/lib/album-phase";
 import { studioUrl } from "@/lib/hosts";
 import { isDriveUrl, isFolderLink, stripExtension, coverImageUrl } from "@/lib/drive";
+import { cleanOriginalUrl } from "@/lib/album-original";
+import { isMissingColumn } from "@/lib/missing-column";
 import { fetchAllPhotos, PHOTO_COLS } from "@/lib/photos";
 import { storageUntil } from "@/lib/storage-lifecycle";
 import type { AlbumPrintInfo } from "./AlbumPrintPanel";
@@ -131,6 +133,7 @@ function formOf(album: Album, studioName: string) {
     watermark_delivery: album.watermark_delivery ?? false,
     gallery_pinned: album.gallery_pinned ?? false,
     download_enabled: album.download_enabled ?? true,
+    original_url: album.original_url ?? "",
     status: album.status,
     cover_url: album.cover_url,
     is_showcase: album.is_showcase,
@@ -377,7 +380,21 @@ export function useAlbumEditor({
   }
 
   async function saveSettings() {
+    const originalUrl = cleanOriginalUrl(form.original_url);
+    if (form.original_url.trim() && !originalUrl) {
+      return flash("Link ảnh gốc chưa đúng. Dán link Google Drive đã chia sẻ “Bất kỳ ai có đường liên kết”.", 8000);
+    }
+    const saved = { ...form, original_url: originalUrl ?? "" };
     setSaving(true);
+    // Cột mới: lưu riêng, và chỉ khi có đổi — database chưa cập nhật thì các cài
+    // đặt khác vẫn lưu bình thường.
+    if (saved.original_url !== savedForm.original_url) {
+      const { error } = await supabase.from("albums").update({ original_url: originalUrl }).eq("id", album.id);
+      if (error) {
+        setSaving(false);
+        return flash(isMissingColumn(error, "original_url") ? "Chưa lưu được link ảnh gốc: cơ sở dữ liệu chưa cập nhật. Xoá ô này để lưu các cài đặt khác." : error.message, 8000);
+      }
+    }
     const { error } = await supabase
       .from("albums")
       .update({
@@ -403,7 +420,8 @@ export function useAlbumEditor({
     setSaving(false);
     if (error) flash(error.message);
     else {
-      setSavedForm(form);
+      setForm((f) => (f.original_url === form.original_url ? { ...f, original_url: saved.original_url } : f));
+      setSavedForm(saved);
       flash(t("saved"));
     }
   }
