@@ -82,9 +82,14 @@ export async function getOriginalFolders(
   galleryAlbumId: string,
   ownSources: SourceRow[]
 ): Promise<DriveFolderLink[]> {
+  // Album lấy ảnh từ máy studio: thư mục nguồn chỉ chứa ẢNH THU NHỎ (1280px) trên
+  // Drive mstudo — không bao giờ được đưa cho khách dưới tên "file gốc".
+  const thumbOnly = async (albumId: string) =>
+    (await admin.from("album_local").select("fallback").eq("album_id", albumId).maybeSingle()).data?.fallback === "thumb";
+
   // (A) folder giai đoạn chọn ảnh nằm ngay trên album này.
   const own = pickOriginalLinks(ownSources.filter((x) => x.stage === "selection"));
-  if (own.length > 0) return own;
+  if (own.length > 0) return (await thumbOnly(galleryAlbumId)) ? [] : own;
 
   // (B) album chọn ảnh riêng, liên kết qua hợp đồng.
   // Hai hợp đồng cùng gắn một album → .maybeSingle() lỗi và trả null; lấy hợp
@@ -96,7 +101,7 @@ export async function getOriginalFolders(
     .order("created_at", { ascending: false })
     .limit(1);
   const selectionAlbumId = (contracts?.[0] as { selection_album_id?: string | null } | undefined)?.selection_album_id;
-  if (!selectionAlbumId) return [];
+  if (!selectionAlbumId || (await thumbOnly(selectionAlbumId))) return [];
 
   const { data: selSources } = await admin
     .from("album_sources")

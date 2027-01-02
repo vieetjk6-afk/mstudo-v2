@@ -13,7 +13,8 @@
  *
  * Nạp thẳng code thật ở src/lib/album-original.ts.
  */
-import { pickFolderLinks, pickOriginalLinks } from "../../src/lib/album-original.ts";
+import { getOriginalFolders, pickFolderLinks, pickOriginalLinks } from "../../src/lib/album-original.ts";
+import { placeThumbs } from "../../src/lib/thumb-places.ts";
 
 let fail = 0;
 const check = (name, got, want) => {
@@ -88,6 +89,55 @@ check(
   pickOriginalLinks([file("goc.jpg", "https://drive.google.com/file/d/A/view", null)]),
   []
 );
+
+// ── Album lấy ảnh từ máy studio: thư mục nguồn chỉ có ảnh thu nhỏ ──
+const fakeDb = (thumbAlbums) => ({
+  from: (t) => {
+    let id;
+    const q = {
+      select: () => q,
+      eq: (_c, v) => { id = v; return q; },
+      order: () => q,
+      limit: async () => ({ data: [{ selection_album_id: "sel" }] }),
+      maybeSingle: async () => ({ data: thumbAlbums.includes(id) ? { fallback: "thumb" } : null }),
+      then: (ok) => ok({ data: t === "album_sources" ? [folder("Gốc", "https://drive.google.com/drive/folders/SEL")] : [] }),
+    };
+    return q;
+  },
+});
+const own = [folder("Gốc", "https://drive.google.com/drive/folders/OWN")];
+const names = async (thumbs, sources) => (await getOriginalFolders(fakeDb(thumbs), "gal", sources)).map((f) => f.url.split("/").pop());
+check("album Drive → có file gốc", [await names([], own), await names([], [])], [["OWN"], ["SEL"]]);
+check("album từ máy studio → KHÔNG có nút file gốc", [await names(["gal"], own), await names(["sel"], [])], [[], []]);
+
+// ── Ảnh thu nhỏ về đúng thư mục mục, lượt dở thì lượt sau làm tiếp ──
+const FOLDER = "application/vnd.google-apps.folder";
+const at = new Map([["mucA", "root"], ["mucB", "root"], ["x", "root"], ["cu", "mucB"], ["la", "ngoai"]]);
+for (let i = 0; i < 1091; i++) at.set("p" + i, i < 700 ? "mucA" : "root");
+let broken = true;
+const drive = {
+  files: {
+    list: async ({ q, pageToken }) => {
+      const parent = q.split("'")[1];
+      const all = [...at].filter(([, p]) => p === parent).map(([id]) => ({ id, mimeType: id.startsWith("muc") ? FOLDER : "image/jpeg" }));
+      const from = Number(pageToken || 0);
+      return { data: { files: all.slice(from, from + 300), nextPageToken: from + 300 < all.length ? String(from + 300) : null } };
+    },
+    update: async ({ fileId, addParents, removeParents }) => {
+      if (broken && Number(fileId.slice(1)) >= 900) throw new Error("rate");
+      if (at.get(fileId) !== removeParents) throw new Error("sai thư mục cũ");
+      at.set(fileId, addParents);
+    },
+  },
+};
+const want = new Map([["cu", null], ["la", "mucA"], ["x", "ngoai"]]);
+for (let i = 0; i < 1091; i++) want.set("p" + i, "mucA");
+check("lượt đầu dở dang → báo đúng số còn lại", await placeThumbs(drive, "root", want, 10_000), { moved: 201, left: 191 });
+broken = false;
+check("hết giờ → không chuyển, không mất", await placeThumbs(drive, "root", want, 0), { moved: 0, left: 191 });
+check("lượt sau chuyển nốt phần còn lại", await placeThumbs(drive, "root", want, 10_000), { moved: 191, left: 0 });
+check("đủ 1091 ảnh trong mục", [...at.values()].filter((p) => p === "mucA").length, 1091);
+check("không đụng file ngoài thư mục studio, không chuyển ra thư mục lạ", [at.get("la"), at.get("x"), at.get("cu")], ["ngoai", "root", "root"]);
 
 console.log(fail === 0 ? "\nTất cả kiểm thử đạt" : `\n${fail} kiểm thử KHÔNG đạt`);
 process.exit(fail === 0 ? 0 : 1);

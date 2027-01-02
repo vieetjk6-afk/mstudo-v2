@@ -7,6 +7,8 @@ import { revalidateAlbumData } from "@/lib/album-data-cache";
 import { cleanLocalId, cleanPending, cleanSection, isFolderAlbum, loadStudioLocal, publishFallback, publishFolderAlbum, publishLocal, type PublishFile } from "@/lib/local-album";
 
 export const dynamic = "force-dynamic";
+/** Sau khi trả lời app còn chuyển ảnh thu nhỏ về đúng mục (moveThumbs, tối đa 200 giây). */
+export const maxDuration = 300;
 
 /** Album lớn nhất nhận một lượt (album cưới vài nghìn ảnh). */
 const MAX_FILES = 20_000;
